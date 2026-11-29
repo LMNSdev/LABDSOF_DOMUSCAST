@@ -22,9 +22,9 @@ Aqui ficam as sessões de refinamento do Sprint C. Em cada uma, a equipa prepara
 |---|---|---|---|
 | Pedro Costa | US-06, US-14, US-32, US-34 | 6 | Avisos e ações do administrador sobre reportes; continua a US-05 e a US-22, que a US-14 e a US-32 reutilizam |
 | Luis Santos | US-19, US-30, US-33, US-12, US-21 | 5 | Administradores, papéis e identidade; continua a US-01, a US-20 e a US-23 |
-| Marco Garcia | US-11, US-17, US-16, US-08 | 6 | Notificações, seguir, indicador e acessibilidade, quase tudo na app |
+| Marco Garcia | US-11, US-17, US-08 | 5 | Notificações, seguir e acessibilidade, quase tudo na app |
 | Leonardo Costa | US-26, T-01, T-02 | 6 | Atas e avaliação da IA; continua a US-10 |
-| Pedro Soares | T-03, T-04, T-05 | 6 | Operação: resiliência, carga e dashboard; continua o Worker e o simulador da US-28 |
+| Pedro Soares | T-03, T-04, T-05, US-16 | 7 | Operação: resiliência, carga e dashboard; continua o Worker e o simulador da US-28. A US-16 passou para aqui a 2026-11-29 (ver abaixo) |
 
 **Wireframes:** os 13 wireframes abaixo, em `design/`, foram revistos e aprovados na sessão. Seguem o estilo dos do Sprint B. A US-08 e os itens técnicos não criam ecrãs.
 
@@ -191,3 +191,14 @@ Sem wireframe: a história não cria ecrãs, corrige os da US-02 e da US-03.
 - **Dependência nova:** o T-05 depende do T-07, que fecha no Sprint B.
 
 **Resultado:** DoR do T-05 revista e cumprida.
+
+## 2026-11-29
+
+### US-16: troca de responsável
+
+- **Porquê:** a review do Sprint B pede uma apresentação detalhada (análise e critérios de aceitação) de uma user story por membro da equipa, e o Pedro Soares só tinha itens técnicos (T-03, T-04 e T-05).
+- **Troca:** a US-16 (Indicador de progresso do prédio, 1 SP, Could) passa do Marco Garcia para o Pedro Soares. É independente das outras histórias do Marco (só partilha o ecrã Definições da US-11), por isso não parte nenhum grupo de dependências.
+- **Carga:** Marco Garcia fica com 5 SP (US-11, US-17, US-08) e Pedro Soares com 7 SP (T-03, T-04, T-05, US-16). O compromisso do sprint não muda, porque a US-16 é Could.
+- **DoR:** não muda; o contrato, o wireframe e a validação planeada da US-16 continuam os de 2026-11-26.
+
+**Decisão:** Pedro Soares (Scrum Master).
