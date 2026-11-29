@@ -149,16 +149,6 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 
 **Sincronização documental:** o Product Backlog mantém os critérios de aceitação existentes; esta sessão acrescenta detalhes técnicos, sem os substituir. Foram atualizados o Sprint Backlog e o modelo `ata` do Technical Design. US-18 e US-29 continuam dependências por refinar para fechar o percurso offline e o fallback iCal. Depois de a equipa aprovar os contratos, atualizar também as issues GitHub das sete US para manter os registos consistentes. As colunas DoR permanecem por confirmar até essa validação.
 
-## 2026-11-19: aprovação da US-10 (adenda registada em 2026-11-26)
-
-**Participantes e aprovação:** Pedro Costa, Pedro Soares, Luis Santos, Leonardo Costa e Marco Garcia aprovaram as decisões abaixo na sessão de 2026-11-19. Leonardo Costa confirmou em 2026-11-26 a participação e a decisão dos cinco. O registo inicial da sessão mencionava apenas os três primeiros participantes e deixava estes pontos como propostas; o texto original acima foi preservado para tornar a correção visível.
-
-- **Formatos e limites:** MP3, M4A e WAV, até 200 MB e 3 horas por gravação. O Worker envia à OpenAI partes de até 15 minutos e 25 MB.
-- **Tentativas:** até 5 tentativas no total para falhas transitórias, com 4 esperas de 1, 2, 4 e 8 minutos. A espera de 16 minutos da proposta inicial não se aplica. Falhas definitivas terminam sem novas tentativas.
-- **Diferenças ao wireframe:** aprovados o aviso sobre o envio à OpenAI antes da escolha do ficheiro, a consulta de reuniões passadas, a repetição sem novo upload e a substituição de áudio inválido ou em falta. Estas diferenças estão descritas nas [evidências da US-10](us-10.md#desenho-da-interface).
-
-**Resultado:** DoR da US-10 cumprida em 2026-11-19. A escuta dos anúncios do TalkBack em PT-PT foi confirmada separadamente em 2026-11-26 nas [evidências da US-10](us-10.md#talkback).
-
 ## 2026-11-24
 
 **Participantes:** Pedro Soares, Luis Santos, Pedro Costa, Marco Garcia e Leonardo Costa.
@@ -204,6 +194,12 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 | Validação planeada | Sim: testes de API e da app, e TalkBack em PT-PT. Os resultados estão em [us-05.md](us-05.md). |
 
 **Resultado:** DoR da US-05 cumprida e diferenças ao wireframe aprovadas, por Pedro Soares. A DoR foi registada depois da implementação, que já seguia estas regras; nenhuma alteração ao código foi necessária.
+
+## 2026-11-29: verificação documental da US-10
+
+Leonardo Costa informou que a decisão sobre MP3/M4A/WAV, 200 MB, 3 horas, partes de até 15 minutos e 25 MB, 5 tentativas com 4 esperas (1, 2, 4 e 8 minutos) e as diferenças ao wireframe ocorreu em 2026-11-19, com Pedro Costa, Pedro Soares, Luis Santos, Marco Garcia e Leonardo Costa. O registo original de 2026-11-19, preservado acima, lista apenas os três primeiros e deixa os limites por decidir. Ainda faltam confirmações individuais de Pedro Costa, Pedro Soares, Luis Santos e Marco Garcia para corrigir essa ata e registar a aprovação da equipa. Até lá, a DoR da US-10 permanece pendente no [Sprint Backlog](backlog.md).
+
+A escuta dos dois anúncios do TalkBack em PT-PT foi confirmada separadamente por Leonardo Costa em 2026-11-26 nas [evidências da US-10](us-10.md#talkback).
 
 ## 2026-11-27
 
