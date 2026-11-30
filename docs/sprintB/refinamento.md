@@ -96,6 +96,13 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 - **Respostas:** `200` ao marcar; `403` residente; `404` para reporte inexistente ou de outro condomínio; `409` para relação inválida ou duplicação já efetuada; `422` para pedido inválido. Distinguir conflitos por `codigo`.
 - **Validação:** autor visível em "Os meus reportes", relação única, histórico, reporte/original iguais, original já duplicado, origem já duplicada, autorização, isolamento do condomínio e anúncio de falha com TalkBack.
 
+**Proposta acrescentada a 2026-11-26:** casos que a sessão não fechou, preparados por Pedro Costa antes da implementação e aprovados na [sessão de 2026-11-26](#2026-11-26).
+
+- **Estados:** o reporte e o original têm de estar Aberto ou Em curso; caso contrário, `409` `reporte_resolvido` ou `original_resolvido`. Um reporte Resolvido já não gera ruído, e ligar a um original Resolvido esconderia uma avaria que voltou.
+- **Co-reporter:** não se acrescenta nada se o autor for o do original, já for co-reporter ou tiver a identidade removida (US-23); quem já segue o original (US-17) passa a co-reporter.
+- **Reporters do original:** `GET /reportes/{id}` devolve `co_reporters` (nome e fração) só ao administrador, para cumprir o critério «Só o administrador vê todos os reporters do original».
+- **Concorrência e falhas:** a API bloqueia os dois reportes por ordem de id, para dois pedidos simultâneos não criarem um ciclo; o segundo recebe `409`. Sem confirmação da API, a app não diz que marcou nem reenvia o pedido, como na US-05. O ecrã 4 do wireframe passa a mostrar «Resolvido» em vez de «Fechado».
+
 ### US-13: Agendar reunião
 
 [Wireframe](design/us-13.html) ([PNG](design/us-13.png)) aprovado.
@@ -171,29 +178,23 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 
 **Participantes:** Pedro Costa e Pedro Soares.
 
-**Objetivo:** aprovar a DoR da US-05, preparada a 2026-11-25 depois da implementação (PR da issue #82), e as diferenças da implementação face ao wireframe. A [sessão de 2026-11-19](#us-05-mudar-estado--histórico) tinha aprovado o wireframe, mas deixou as regras abaixo como proposta.
+**Objetivo:** aprovar as propostas da US-05 e da US-22 que a sessão de 2026-11-19 deixou por confirmar e, na US-05, as diferenças da implementação face ao wireframe.
 
-### US-05: Regras aprovadas e DoR
+### US-05: Mudar estado + histórico
 
-1. **Transições:** só se avança Aberto -> Em curso -> Resolvido, um passo de cada vez. Não se recua, não se repete o estado e não se reabre um reporte resolvido. Reabrir precisa de uma história própria. A API responde `409` com `codigo` `transicao_invalida` ou `reporte_resolvido`.
-2. **Nota:** obrigatória em todas as mudanças, com 1 a 500 caracteres depois de retirados os espaços nas pontas. Fora destes limites, a API responde `422`. O backlog pedia uma nota, mas não dizia se era obrigatória nem o limite.
-3. **Histórico:** só de inserção. Cada mudança grava o estado anterior e o novo, a nota, a data e o administrador (`autor_id`). Não há forma de alterar nem apagar entradas. Por agora, a app não mostra o nome do administrador.
-4. **Quem pode mudar:** só o administrador do condomínio do reporte. Um residente recebe `403`, e um reporte de outro condomínio dá `404`.
-5. **Sem confirmação, sem sucesso:** não há fila offline (a US-18 não abrange esta alteração). Sem ligação, sem resposta em 15 segundos ou com qualquer outra falha, a app não diz que guardou e só oferece «Voltar ao detalhe», sem reenviar o pedido.
-6. **Fora de âmbito:** o arquivo do aviso ligado quando o reporte fica Resolvido (US-14) e a notificação aos residentes (US-11).
-7. **Diferenças ao wireframe:** aprovadas as que estão em [us-05.md](us-05.md#desenho-da-interface): cores e ícones do estado iguais aos da lista, «Novo estado» só de leitura, botão «Mudar estado» fixo no fundo (como na US-13), cartão com o autor e as datas, nota numa linha própria no histórico, contador de caracteres e confirmação por baixo do histórico.
+- **Transições:** aprovado só Aberto -> Em curso -> Resolvido, sem recuar, repetir nem reabrir; `409` `transicao_invalida` ou `reporte_resolvido`.
+- **Nota:** aprovada como obrigatória, com 1 a 500 caracteres.
+- **Sem confirmação, sem sucesso:** sem fila offline; sem resposta em 15 segundos ou com outra falha, a app não diz que guardou nem reenvia o pedido.
+- **Diferenças ao wireframe:** aprovadas as que estão em [us-05.md](us-05.md#desenho-da-interface), como as cores do estado iguais às da lista e o botão «Mudar estado» fixo no fundo.
 
-| Critério da DoR | Resultado |
-|---|---|
-| Valor e âmbito claros | Sim: o administrador torna o tratamento auditável. Fora de âmbito: editar ou apagar o histórico, reabrir, US-11 e US-14. 2 SP. |
-| Percurso completo | Sim: detalhe -> «Atualizar reporte» -> `PATCH /reportes/{id}/estado` -> `reporte` e `reporte_historico` -> `GET /reportes/{id}` (US-03). |
-| Comportamento definido | Sim: regras 1 a 6 acima. |
-| Desenho da interface | Sim: [wireframe](design/us-05.html) aprovado a 2026-11-19 e diferenças aprovadas nesta sessão (ponto 7). |
-| Contrato técnico conhecido | Sim: `PATCH /reportes/{id}/estado` no [8.4](../sprintA/sprintA.md#84-api-esboço), com os códigos `409` acima. |
-| Dependências tratadas | Sim: US-03 concluída. A US-22 fica para depois e reutiliza o registo no histórico. |
-| Validação planeada | Sim: testes de API e da app, e TalkBack em PT-PT. Os resultados estão em [us-05.md](us-05.md). |
+### US-22: Marcar reporte como duplicado
 
-**Resultado:** DoR da US-05 cumprida e diferenças ao wireframe aprovadas, por Pedro Soares. A DoR foi registada depois da implementação, que já seguia estas regras; nenhuma alteração ao código foi necessária.
+- **Contrato de 2026-11-19:** aprovado: mesmo condomínio, reportes diferentes, sem cadeias; o duplicado fica Resolvido com "Reporte duplicado do #<id>" no histórico e o autor passa a co-reporter do original.
+- **Estados:** aprovado recusar reporte ou original Resolvido, com `409` `reporte_resolvido` ou `original_resolvido`.
+- **Co-reporter, reporters do original e concorrência:** aprovados como na [proposta de 2026-11-26](#us-22-marcar-reporte-como-duplicado): casos especiais do co-reporter, `co_reporters` só para o administrador e bloqueio dos dois reportes por ordem de id.
+- **Wireframe:** o ecrã 4 mostra «Resolvido» em vez de «Fechado».
+
+**Resultado:** DoR da US-05 e da US-22 cumprida, aprovada por Pedro Soares. A da US-05 foi registada depois da implementação, que já seguia estas propostas; a da US-22, antes.
 
 ## 2026-11-27
 
