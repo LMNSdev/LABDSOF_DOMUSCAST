@@ -87,6 +87,26 @@ class ApiService {
   /// Tempo máximo à espera da confirmação de `mudarEstado`.
   static const timeoutMudarEstado = Duration(seconds: 15);
 
+  /// US-22: o administrador fecha [reporteId] como duplicado de [originalId].
+  /// Devolve o detalhe do reporte, já Resolvido e ligado ao original.
+  /// Erros: 403 residente, 404 reporte ou original inexistente ou de outro
+  /// condomínio, 409 com `codigo` `reporte_igual`, `reporte_ja_duplicado`,
+  /// `original_ja_duplicado`, `reporte_resolvido` ou `original_resolvido`, 503.
+  Future<Map<String, dynamic>> marcarDuplicado({
+    required String credencial,
+    required int reporteId,
+    required int originalId,
+  }) async {
+    final r = await _client
+        .post(
+          Uri.parse('$baseUrl/reportes/$reporteId/duplicado'),
+          headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+          body: jsonEncode({'original_id': originalId}),
+        )
+        .timeout(timeoutMudarEstado);
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
   Future<Uint8List> getReporteFoto(int id, {String? credencial}) async {
     final r = await _client.get(
       Uri.parse('$baseUrl/reportes/$id/foto'),

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
 import '../widgets/estado_badge.dart';
+import 'marcar_duplicado_screen.dart';
 import 'mudar_estado_screen.dart';
 
 class ReporteDetalheScreen extends StatefulWidget {
@@ -40,8 +41,9 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
   bool _refreshing = false;
   Timer? _timer;
 
-  /// Ecrã 3 do wireframe: confirmação depois de a API guardar a alteração.
-  bool _alteracaoGuardada = false;
+  /// Confirmação depois de a API guardar uma alteração (US-05, ecrã 3) ou uma
+  /// marcação como duplicado (US-22, ecrã 4). Nunca aparece sem confirmação.
+  String? _confirmacao;
 
   /// «Atualizar reporte» está aberto por cima deste ecrã.
   bool _formularioAberto = false;
@@ -149,37 +151,71 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
     }
   }
 
-  /// US-05: abre «Atualizar reporte» e, se a API confirmou, mostra logo o novo
-  /// estado e histórico. Sem confirmação, volta a carregar o detalhe.
-  Future<void> _mudarEstado(Map<String, dynamic> reporte) async {
+  /// Abre um ecrã de ação do administrador (US-05 ou US-22) e, se a API
+  /// confirmou, mostra logo o reporte devolvido e a [confirmacao]. Sem
+  /// confirmação, volta a carregar o detalhe.
+  Future<void> _abrirAcao(Widget ecra, String confirmacao) async {
     _timer?.cancel();
     _timer = null;
     _formularioAberto = true;
     // A confirmação anterior deixa de valer: só volta a aparecer se a API
-    // confirmar esta nova alteração.
-    setState(() => _alteracaoGuardada = false);
-    final atualizado = await Navigator.of(context).push<Map<String, dynamic>>(
-      MaterialPageRoute(
-        builder: (_) => MudarEstadoScreen(
-          api: widget.api,
-          credencial: widget.credencial!,
-          reporteId: widget.reporteId,
-          estadoAtual: reporte['estado'] as String,
-        ),
-      ),
+    // confirmar esta nova ação.
+    setState(() => _confirmacao = null);
+    final resultado = await Navigator.of(context).push<Object>(
+      MaterialPageRoute(builder: (_) => ecra),
     );
     _formularioAberto = false;
     if (!mounted) return;
     _iniciarTimer();
-    if (atualizado == null) {
+    if (resultado is! Map<String, dynamic>) {
       await _load();
       return;
     }
     setState(() {
-      _reporte = atualizado;
-      _alteracaoGuardada = true;
+      _reporte = resultado;
+      _confirmacao = confirmacao;
     });
   }
+
+  /// US-05: «Atualizar reporte».
+  Future<void> _mudarEstado(Map<String, dynamic> reporte) => _abrirAcao(
+    MudarEstadoScreen(
+      api: widget.api,
+      credencial: widget.credencial!,
+      reporteId: widget.reporteId,
+      estadoAtual: reporte['estado'] as String,
+    ),
+    'Alteração guardada. O histórico não pode ser editado.',
+  );
+
+  /// US-22: escolher o original e confirmar.
+  Future<void> _marcarDuplicado(Map<String, dynamic> reporte) => _abrirAcao(
+    EscolherOriginalScreen(
+      api: widget.api,
+      credencial: widget.credencial!,
+      reporte: reporte,
+    ),
+    'Reporte marcado como duplicado. O autor passou a co-reporter do original.',
+  );
+
+  /// US-22: abre o original de um duplicado.
+  void _abrirOriginal(int id) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ReporteDetalheScreen(
+          api: widget.api,
+          credencial: widget.credencial,
+          reporteId: id,
+          onAcessoRemovido: widget.onAcessoRemovido,
+          podeMudarEstado: widget.podeMudarEstado,
+        ),
+      ),
+    );
+  }
+
+  String _coReporter(Map<String, dynamic> c) => c['removido'] == true
+      ? 'Residente removido, fração ${c['fracao']}'
+      : '${c['nome']}, fração ${c['fracao']}';
 
   void _avisarFalha() {
     setState(() => _loading = false);
@@ -251,6 +287,33 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
                   alignment: Alignment.centerLeft,
                   child: EstadoBadge(r['estado'] as String?, tamanho: 14),
                 ),
+                if (r['duplicado_de_id'] != null) ...[
+                  const SizedBox(height: 8),
+                  // US-22, ecrã 4: a ligação ao original, para todos os papéis.
+                  Semantics(
+                    link: true,
+                    child: InkWell(
+                      onTap: () => _abrirOriginal(r['duplicado_de_id'] as int),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Row(
+                          children: [
+                            Icon(Icons.link, size: 20, color: Theme.of(context).colorScheme.primary),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Reporte duplicado do #${r['duplicado_de_id']}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: Theme.of(context).colorScheme.primary,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
                 if (_foto != null) ...[
                   const SizedBox(height: 12),
                   Semantics(
@@ -287,8 +350,23 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
                           'Atualizado: ${_data(r['atualizado_em'])}',
                           style: _secundario,
                         ),
-                        if (r['duplicado_de_id'] != null)
-                          Text('Duplicado do #${r['duplicado_de_id']}'),
+                        // US-22: só o administrador recebe a lista.
+                        if ((r['co_reporters'] as List<dynamic>?)?.isNotEmpty == true) ...[
+                          const SizedBox(height: 10),
+                          MergeSemantics(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Também reportado por',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                for (final c in r['co_reporters'] as List<dynamic>)
+                                  Text(_coReporter(c as Map<String, dynamic>), style: _secundario),
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -314,13 +392,10 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
                         : _data(item['criado_em']),
                     nota: item['nota'] as String?,
                   ),
-                if (_alteracaoGuardada)
+                if (_confirmacao != null)
                   Semantics(
                     liveRegion: true,
-                    child: const Text(
-                      'Alteração guardada. O histórico não pode ser editado.',
-                      style: _secundario,
-                    ),
+                    child: Text(_confirmacao!, style: _secundario),
                   ),
               ],
             ),
@@ -330,11 +405,28 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
               widget.credencial != null &&
               proximoEstado(r['estado'] as String?) != null
           ? SafeArea(
+              // Ações do administrador, fixas no fundo, enquanto o reporte não
+              // está Resolvido (um duplicado fica sempre Resolvido).
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                child: FilledButton(
-                  onPressed: () => _mudarEstado(r),
-                  child: const Text('Mudar estado'),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FilledButton(
+                      onPressed: () => _mudarEstado(r),
+                      child: const Text('Mudar estado'),
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton(
+                      onPressed: () => _marcarDuplicado(r),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      child: const Text('Marcar como duplicado'),
+                    ),
+                  ],
                 ),
               ),
             )
