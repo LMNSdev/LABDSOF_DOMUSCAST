@@ -600,26 +600,26 @@ Comecemos pelo exterior. Marta (a [persona da residente ocupada](#51-personas)) 
 
 ### 8.2 Vista de Containers
 
-Dentro do backend há duas peças, não uma. A **API** responde aos pedidos da app no momento: criar um reporte, listar, mudar o estado. O **Worker** trata do que é lento ou depende de terceiros, como transcrever o áudio de uma assembleia ou marcar uma reunião no calendário, e fá-lo em segundo plano, lendo tarefas de uma tabela que a API lhe deixa. Os dois partilham o mesmo código Python e a mesma base de dados PostgreSQL, mas arrancam como containers separados ([ADR-004](#adr-004-dois-componentes-backend-api-e-worker-com-base-de-dados-partilhada), [ADR-005](#adr-005-postgresql-como-única-base-de-dados-e-como-fila-de-jobs)).
+Dentro do backend há duas peças, não uma. A **API** responde aos pedidos da app no momento: criar um reporte, listar, mudar o estado. O **Worker** trata do que é lento ou depende de terceiros, como transcrever o áudio de uma assembleia ou marcar uma reunião no calendário, e fá-lo em segundo plano, lendo tarefas de uma tabela que a API lhe deixa. Os dois partilham o mesmo código Python e a mesma base de dados PostgreSQL, mas arrancam como containers separados. No Sprint B, o Worker passou a correr em dois processos com a mesma imagem, um por tipo de job: `worker` para a transcrição (US-10) e `worker-calendario` para a publicação no calendário (US-28), para uma transcrição longa (até 3 horas de áudio) não atrasar a publicação de uma reunião ([ADR-004](#adr-004-dois-componentes-backend-api-e-worker-com-base-de-dados-partilhada), [ADR-005](#adr-005-postgresql-como-única-base-de-dados-e-como-fila-de-jobs)).
 
-![Vista de containers: app móvel, API, Worker, PostgreSQL, volume de ficheiros, simulador de calendário, Prometheus e Grafana](<images/Vista de contentores.png>)
+![Vista de containers: app móvel, API, os dois processos do Worker (transcrição e calendário), PostgreSQL, volume de ficheiros, simulador de calendário e, no Sprint C, Prometheus e Grafana](<images/Vista de contentores.png>)
 
 | Container | Responsabilidade | Dono dos dados |
 |---|---|---|
 | **App móvel** (Flutter, demonstrada em Android) | Jornadas dos [Workflows 1 a 6](#53-user-journey); guarda a credencial do dispositivo; fila local SQLite para reportes, reuniões e áudios criados sem internet (US-18), enviados por ordem quando a ligação volta; sincronização em segundo plano que gera notificações locais (US-11) e agenda lembretes de reuniões (US-27) | Identidade local, fila local, preferências (ex.: ocultar indicador) |
 | **API** (FastAPI) | Pedidos síncronos da app: autenticação por credencial de dispositivo, autorização no servidor ([10.2](#102-controlo-de-acessos)), validação, regras de negócio (duplicados, histórico, visibilidade do autor), criação de jobs na tabela `job`, publicação do feed iCal | Condomínio, fração, QR code, identidade, reporte, histórico, aviso, reunião (dados de agendamento), ata (`estado`, `texto_aprovado`), criação de `job` |
-| **Worker** (Python, mesmo repositório) | Consome a tabela `job`: transcrição de áudio e rascunho de ata (serviço de IA da OpenAI, [7.1](#71-fluxo-assistido-por-ia)), publicação de reuniões no serviço de calendário e limpeza diária por retenção. Nunca é chamado pela app | Estado de processamento de `job`, `ata.transcricao` e `ata.rascunho`, `reuniao.calendario_externo_id` e `reuniao.estado_sync` |
+| **Worker** (Python, mesmo repositório e mesma imagem, em dois processos) | Consome a tabela `job`, cada processo só os jobs do seu tipo: `worker` faz a transcrição de áudio e o rascunho de ata (serviço de IA da OpenAI, [7.1](#71-fluxo-assistido-por-ia)) e apaga o áudio das atas aprovadas; a limpeza diária dos reportes resolvidos há mais de 24 meses ([10.4](#104-retenção)) ainda não está implementada; `worker-calendario` publica as reuniões no serviço de calendário. Nunca é chamado pela app | Estado de processamento de `job`, `ata.transcricao` e `ata.rascunho`, `reuniao.calendario_externo_id` e `reuniao.estado_sync` |
 | **PostgreSQL** | Única base de dados; serve também de fila de jobs (outbox), o que evita um broker extra | - |
 | **Volume de ficheiros** | Fotos de reportes (sem metadados EXIF, removidos pela API no upload) e áudios de assembleias, referenciados por caminho na base de dados; partilhado entre API e Worker | - |
 | **Simulador de calendário** (container, FastAPI mínimo) | Faz de serviço de calendário externo, com o contrato descrito em [8.6](#86-integração-externa): aceita eventos, devolve ids, e a pedido falha, atrasa ou devolve dados incompletos ou inválidos, para testes e para a demonstração de degradação | Eventos simulados (descartáveis) |
-| **Prometheus e Grafana** (containers) | Recolhem `/metrics` de API e Worker e mostram o dashboard operacional ([8.7](#87-observabilidade)) | Séries temporais de métricas |
+| **Prometheus e Grafana** (containers, Sprint C, T-05) | Recolhem `/metrics` de API e Worker e mostram o dashboard operacional ([8.7](#87-observabilidade)); no fim do Sprint B, o `/metrics` já existe, mas estes dois containers ainda não | Séries temporais de métricas |
 
 Quatro consequências desta separação, que o enunciado pede para justificar:
 
 - **Comunicação.** App para API é síncrona (REST/JSON). API para Worker é assíncrona, pela tabela `job` ([8.5](#85-workflow-assíncrono)); o Worker não expõe endpoints além de `/health` e `/metrics`.
 - **Acoplamento e propriedade dos dados.** Os dois componentes partilham o esquema da base de dados e o código de domínio, por isso não evoluem o esquema de forma independente. Aceitamos isso por sermos 5 pessoas com um produto pequeno. Três tabelas têm escritores dos dois lados (`job`, `reuniao`, `ata`); para evitar conflitos, a propriedade é por coluna: a API escreve os dados de negócio e cria o job, o Worker só escreve as colunas listadas acima.
-- **Implantação independente.** São dois containers com ciclos de vida separados: o Worker pode ser reiniciado, escalado ou ficar parado sem afetar a API. Como as migrações são aditivas e retrocompatíveis ([8.8](#88-vista-de-deployment)), cada um pode ser implantado por ordem (migração primeiro) sem parar o outro.
-- **Falhas.** Se o Worker cair, a API continua a aceitar reportes e a enfileirar jobs, que são processados quando ele voltar. Se a API cair, a app usa a fila local. Se a base de dados cair, a API responde 503 e a app mantém os dados na fila local.
+- **Implantação independente.** API e Worker são containers com ciclos de vida separados (o Worker em dois, um por tipo de job): o Worker pode ser reiniciado, escalado ou ficar parado sem afetar a API. Como as migrações são aditivas e retrocompatíveis ([8.8](#88-vista-de-deployment)), cada um pode ser implantado por ordem (migração primeiro) sem parar o outro.
+- **Falhas.** Se o Worker cair, a API continua a aceitar reportes e a enfileirar jobs, que são processados quando ele voltar; como há um processo por tipo de job, uma transcrição parada não impede a publicação das reuniões, nem o contrário. Se a API cair, a app usa a fila local. Se a base de dados cair, a API responde 503 e a app mantém os dados na fila local.
 
 ### 8.3 Modelo de dados
 
@@ -724,15 +724,15 @@ O enunciado pede que o workflow lide com retries, duplicados, falhas e consistê
 
 | Preocupação | Tratamento |
 |---|---|
-| Retries | Se uma tentativa falhar, o job é repetido com backoff exponencial (1, 2, 4, 8, 16 min), máximo 5 tentativas; depois `estado = falhou` e a ata fica `falhou_transcricao`, com aviso ao administrador, que pode reenviar o áudio ou escrever a ata à mão (US-25) |
+| Retries | Se uma tentativa falhar, o job é repetido com backoff exponencial, até 5 tentativas no total e por isso 4 esperas (1, 2, 4 e 8 min; decidido no refinamento de 2026-11-24, porque a 5.ª falha termina o job); depois `estado = falhou` e a ata fica `falhou_transcricao`, com aviso ao administrador, que pode reenviar o áudio ou escrever a ata à mão (US-25) |
 | Eventos duplicados | `chave_idempotencia` única por tipo de job (ex.: `transcrever:{ata_id}`): um segundo upload não cria segundo job, e se a transcrição falhou, reenviar o áudio repõe o job existente como `pendente`; `SKIP LOCKED` evita que dois Workers reservem o mesmo job |
-| Falhas | O Worker reserva o job (`estado = a_processar`). Se cair a meio, ao arrancar repõe os jobs `a_processar` como `pendente` (há um único Worker) |
+| Falhas | O Worker reserva o job (`estado = em_curso`). Se cair a meio, ao arrancar repõe os seus jobs `em_curso` como `pendente`. Cada processo só repõe os jobs do seu tipo, porque o outro pode estar a processar os dele nesse momento |
 | Consistência eventual | A app mostra sempre o estado real da ata (`a_transcrever`, `pendente_revisao`, `falhou_transcricao`) e nunca mostra um rascunho como ata final |
-| Observabilidade | Cada job regista o `request_id` de origem, tentativas, duração e erro; métricas `jobs_pendentes`, `jobs_falhados_total`, `job_duracao_segundos` por tipo |
+| Observabilidade | Cada job regista tentativas e erro, e cada tentativa fica no log JSON do Worker; métricas `jobs_pendentes`, `jobs_falhados_total`, `job_duracao_segundos` por tipo (T-07). Guardar o `request_id` de origem no job continua por fazer ([8.7](#87-observabilidade)) |
 
 A transcrição e o rascunho são dois pedidos ao serviço de IA, feitos em sequência pelo mesmo job: o Worker só pede o rascunho depois de gravar a transcrição. Se o áudio exceder o limite de tamanho por pedido da API de transcrição (25 MB por ficheiro, segundo a documentação da OpenAI), o Worker divide-o em partes.
 
-O mesmo mecanismo e as mesmas regras servem o job `publicar_calendario` (US-28): criado na transação de `POST /reunioes`, com chave `publicar_calendario:{reuniao_id}`, consumido pelo Worker que chama o serviço de calendário ([8.6](#86-integração-externa)).
+O mesmo mecanismo e as mesmas regras servem o job `publicar_calendario` (US-28): criado na transação de `POST /reunioes`, com chave `publicar_calendario:{reuniao_id}`, consumido pelo processo `worker-calendario`, que chama o serviço de calendário ([8.6](#86-integração-externa)).
 
 As **notificações** (US-11, US-17) não passam pelo Worker nem por nenhum fornecedor externo. A app corre uma tarefa periódica em segundo plano (plugin `workmanager`, de 15 em 15 minutos no Android, o mínimo que o sistema permite) que chama `GET /reportes?filtro=a_seguir&atualizado_desde=<última sincronização>`, `GET /avisos?publicado_desde=` e `GET /reunioes?desde=`, e gera uma notificação local para cada mudança de estado de um reporte seguido (com o número do reporte e o novo estado), aviso novo e ata aprovada (`flutter_local_notifications`). O lembrete de reunião (US-27) usa o mesmo plugin: quando uma reunião chega à app, agenda-se uma notificação local para 24 horas antes. O custo é o atraso de até 15 minutos; o ganho é não haver projeto Firebase, token de dispositivo, segredo no servidor nem dados pessoais a passar por terceiros ([ADR-009](#adr-009-notificações-locais-por-sincronização-em-segundo-plano-sem-fornecedor-de-push)).
 
@@ -769,14 +769,14 @@ As regras valem para todas as chamadas externas (calendário e IA): timeout de 1
 
 ### 8.7 Observabilidade
 
-Para a equipa perceber o que se passa em produção sem adivinhar, cada componente conta o que faz:
+Para a equipa perceber o que se passa em produção sem adivinhar, cada componente conta o que faz. No fim do Sprint B, os logs, os health checks e as métricas já existem (T-07); o dashboard é do Sprint C (T-05):
 
-- **Logs estruturados** em JSON (`timestamp`, `nivel`, `componente`, `request_id`, `identidade_id`, nunca o nome), em API e Worker, para stdout.
-- **Health checks:** `GET /health` em API e Worker; liga à base de dados e, no Worker, reporta a idade do job pendente mais antigo.
-- **Métricas** Prometheus em `GET /metrics`: pedidos por rota e código, latência p95, jobs por estado, falhas de integração por provider.
-- **Correlação:** o `X-Request-ID` gerado pela app ou pela API é propagado aos jobs e aos logs, por isso um reporte pode ser seguido do telemóvel até ao Worker.
+- **Logs estruturados** em JSON para stdout, em API e Worker. Na API, uma linha por pedido com `timestamp`, `nivel`, `componente`, `request_id`, `metodo`, `rota` (o modelo da rota, ex. `/reportes/{reporte_id}`, nunca o caminho real nem a query string, que pode ter tokens), `status`, `duracao_ms` e `identidade_id` ou `administrador_id`; nunca o nome. O access log do uvicorn está desligado.
+- **Health checks:** `GET /health` em API e Worker; liga à base de dados e, no Worker, reporta os jobs pendentes. É o healthcheck dos containers e a confirmação do deploy.
+- **Métricas** Prometheus em `GET /metrics`: na API, `pedidos_total{metodo, rota, codigo}`, `pedido_duracao_segundos{metodo, rota}` (para o p95) e `erros_total`; no Worker, na porta do `/health`, `jobs_pendentes`, `jobs_falhados_total`, `job_duracao_segundos` por tipo e `integracao_falhas_total{provider, motivo}`. O Caddy não encaminha `/metrics`, que só se lê dentro do Compose ([TM-08](#106-modelo-de-ameaças-inicial)).
+- **Correlação:** o `X-Request-ID` enviado pela app é reutilizado pela API (ou gerado, se faltar ou for inválido), devolvido na resposta e escrito no log e nas respostas de erro. Propagá-lo aos jobs, para seguir um pedido até ao Worker, continua por fazer.
 - **Erros:** exceções não tratadas registadas com stack trace e `request_id`; contador `erros_total`.
-- **Dashboard operacional:** Prometheus + Grafana em containers, a mostrar os SLIs abaixo.
+- **Dashboard operacional:** Prometheus + Grafana em containers, a mostrar os SLIs abaixo (Sprint C, T-05).
 
 Os SLIs ligam estas métricas aos [critérios de sucesso](#54-critérios-de-sucesso), que remetiam os valores concretos para aqui:
 
@@ -789,19 +789,27 @@ Os SLIs ligam estas métricas aos [critérios de sucesso](#54-critérios-de-suce
 
 ### 8.8 Vista de deployment
 
-Por fim, como tudo isto chega a correr. Um commit em `main` passa pela pipeline, vira imagem Docker e é implantado com Docker Compose no ambiente de avaliação; a app chega aos docentes como APK.
+Por fim, como tudo isto chega a correr. Um commit em `main` passa pela pipeline, vira imagem Docker e é implantado com Docker Compose na VM de produção; a app chega aos docentes como APK. Esta secção descreve o que ficou a funcionar no Sprint B; o detalhe da VM está em [docs/sprintB/VM/README.md](../sprintB/VM/README.md).
 
 ![Vista de deployment: commit em main, pipeline, imagens no GHCR e deploy com Docker Compose no ambiente de avaliação](<images/Vista de deployment.png>)
 
-- **Containers:** `api`, `worker`, `postgres`, `simulador-calendario` e o volume `media`; `prometheus` e `grafana`. API e Worker partilham uma imagem (mesmo código, comando diferente), construída de forma reproduzível com dependências fixadas.
+- **Containers:** `caddy` (HTTPS com certificado Let's Encrypt e reverse proxy para a API; a única porta pública), `api`, `worker` (transcrição), `worker-calendario`, `calendario` (simulador), `postgres` e o volume `media`; `prometheus` e `grafana` entram no Sprint C (T-05). API, workers e simulador partilham uma imagem (mesmo código, comando diferente), construída de forma reproduzível com dependências fixadas e publicada no GitHub Container Registry. Fora o Caddy, nenhum container publica portas.
 - **Configuração:** por variáveis de ambiente (`.env` por ambiente, não versionado); segredos (chave da API da OpenAI, chave de assinatura das credenciais) só por variáveis de ambiente ou secrets do GitHub Actions.
-- **Pipeline (CI/CD):** em cada PR, lint e análise estática (ruff, `flutter analyze`), testes (pytest com PostgreSQL em serviço, `flutter test`; hoje a CI usa SQLite, ver [§11](#11-walking-skeleton)) e verificação de dependências. Em `main`, build e push das imagens para o GitHub Container Registry com a tag do commit, e deploy para o ambiente de avaliação. O ambiente de avaliação é uma VM Linux única de dimensão modesta (2 vCPU e 4 GB de RAM, suficiente para os containers; ajustada se os testes de carga do Sprint C o exigirem) com Docker Compose, a que a pipeline se liga por SSH. Se não houver VM disponível, a mesma stack corre na máquina de um membro da equipa para a demonstração.
-- **Rollback:** voltar a `docker compose up` com a tag da imagem anterior; as migrações de base de dados (Alembic) são só aditivas no MVP, para o rollback não exigir reverter o esquema.
-- **App móvel:** APK Android gerado na pipeline e distribuído aos docentes. Android é a plataforma de demonstração; o Flutter mantém o iOS possível, mas não é testado no projeto ([ADR-002](#adr-002-app-móvel-em-flutter-demonstrada-em-android)).
+- **Pipeline (CI/CD):** seis workflows do GitHub Actions, numerados pela ordem do fluxo (tabela no [README](../../DomusCast/README.md#cicd)):
+  1. **Testes e segurança**, em cada push e PR: ruff, `pip-audit` e pytest (com cobertura) da API, `flutter analyze` e `flutter test` da app, Semgrep, OSV, gitleaks e testes dos scripts da pipeline.
+  2. **Convenções**, nos PRs para a `main`: nome do branch, título e commits.
+  3. **Pronto para produção**, nos PRs para a `main`: migrações e testes em PostgreSQL, a stack em Docker com os testes end-to-end, Trivy na imagem, o compose de produção e o Caddyfile, e o build do APK.
+  4. **Versão, imagem, APK e deploy**, depois de cada merge na `main`: tag semântica e GitHub Release, imagem no GHCR com a tag da versão, APK anexado à release e deploy, só se mudou o servidor.
+  5. **Deploy na VM**, chamado pelo 4 ou à mão para um rollback: login na Azure por OIDC (sem credenciais guardadas no repositório), liga a VM se estiver desligada, copia os ficheiros por SSH, `docker compose up` com a versão pedida e confirma o `/health`.
+  6. **VM**, à mão e todas as noites: liga ou desliga a VM, para poupar o crédito.
+  Os resultados dos testes e a cobertura ficam no Summary de cada run e como artefactos (T-08). Os jobs dos workflows 1 a 3 são verificações obrigatórias da `main`.
+- **Ambiente:** uma VM Azure (`Standard_D2as_v4`, 2 vCPU e 8 GB de RAM, Ubuntu 24.04, região Belgium Central) com Docker Compose, desalocada fora de uso. Os testes de carga do Sprint C (T-04) confirmam se chega. Se a VM não estiver disponível, a mesma stack corre na máquina de um membro da equipa para a demonstração.
+- **Rollback:** o workflow 5 com a versão anterior (ex.: `v0.3.0`), que volta a `docker compose up` com essa imagem; as migrações de base de dados (Alembic) são só aditivas no MVP, e a CI faz `upgrade`, `downgrade` e `upgrade` em cada PR, para o rollback não exigir reverter o esquema.
+- **App móvel:** APK Android gerado na pipeline, a apontar para a VM em HTTPS, anexado a cada GitHub Release e distribuído aos docentes. Android é a plataforma de demonstração; o Flutter mantém o iOS possível, mas não é testado no projeto ([ADR-002](#adr-002-app-móvel-em-flutter-demonstrada-em-android)).
 
 ### 8.9 Do desenho à entrega
 
-Este desenho é o destino; a ordem de construção segue o [plano de release](#62-plano-de-release-inicial). O Sprint A entrega o [Walking Skeleton](#11-walking-skeleton), a fatia mínima que prova o desenho ponta a ponta: app Flutter com o ecrã de reporte, `POST /reportes`, PostgreSQL, `GET /reportes` de volta na app, `/health`, testes de API e de widget, `docker compose up` a arrancar `api` e `postgres`, e a pipeline com lint e testes. O esquema do skeleton é uma versão reduzida do [8.3](#83-modelo-de-dados) (`reporte` sem `condominio_id`, `autor_id` nem `oculto_em`, e com `foto_url` em vez de `foto_path`), completada no Sprint B. O Sprint B acrescenta o Worker, a IA, o calendário e o resto da jornada principal; o Sprint C acrescenta notificações locais, relatório da comissão, indicador de progresso e o dashboard operacional. Depois do Sprint A só entram componentes que já estão desenhados neste capítulo.
+Este desenho é o destino; a ordem de construção segue o [plano de release](#62-plano-de-release-inicial). O Sprint A entrega o [Walking Skeleton](#11-walking-skeleton), a fatia mínima que prova o desenho ponta a ponta: app Flutter com o ecrã de reporte, `POST /reportes`, PostgreSQL, `GET /reportes` de volta na app, `/health`, testes de API e de widget, `docker compose up` a arrancar `api` e `postgres`, e a pipeline com lint e testes. O esquema do skeleton é uma versão reduzida do [8.3](#83-modelo-de-dados) (`reporte` sem `condominio_id`, `autor_id` nem `oculto_em`, e com `foto_url` em vez de `foto_path`), completada no Sprint B. O Sprint B acrescenta o Worker (nos dois processos descritos em [8.2](#82-vista-de-containers)), a IA, o calendário e o resto da jornada principal, mais o deploy automático na VM, os testes end-to-end, os logs estruturados e as métricas; o Sprint C acrescenta notificações locais, relatório da comissão, indicador de progresso e o dashboard operacional. Depois do Sprint A só entram componentes que já estão desenhados neste capítulo.
 
 ### 8.10 Estimativa de custos operacionais
 
@@ -987,6 +995,8 @@ Os fluxos considerados são: entradas e ficheiros da app para a API por HTTPS; s
 ## 11. Walking Skeleton
 
 O Walking Skeleton prova o desenho ponta a ponta com a fatia mínima funcional: o residente submete um reporte na app Flutter -> `POST /reportes` -> PostgreSQL -> `GET /reportes` volta à lista na app. Não inclui autenticação real (ADR-008), IA nem calendário; estes componentes entram no Sprint B.
+
+> Esta secção é o retrato do Walking Skeleton no fim do Sprint A e fica como estava. O que existe no fim do Sprint B (dois processos Worker, simulador de calendário, Caddy, deploy na VM, CI com PostgreSQL e testes end-to-end, logs estruturados e métricas) está em [8.2](#82-vista-de-containers), [8.7](#87-observabilidade) e [8.8](#88-vista-de-deployment), e no [README do projeto](../../DomusCast/README.md).
 
 Todo o código vive em `DomusCast/`.
 
