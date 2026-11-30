@@ -499,8 +499,29 @@ class _ReportesListScreenState extends State<ReportesListScreen>
                 'Criado: $data · Atualizado: $atualizacao',
                 style: const TextStyle(fontSize: 12, color: Colors.grey),
               ),
-              if (r['duplicado_de_id'] != null)
-                Text('Duplicado do #${r['duplicado_de_id']}'),
+              if (r['duplicado_de_id'] != null) ...[
+                // US-22: a ligação ao original, no mesmo estilo do detalhe, mas
+                // discreta; o original abre-se a partir do detalhe deste reporte.
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.link,
+                      size: 14,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Duplicado do #${r['duplicado_de_id']}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

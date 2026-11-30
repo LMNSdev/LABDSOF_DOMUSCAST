@@ -96,6 +96,13 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 - **Respostas:** `200` ao marcar; `403` residente; `404` para reporte inexistente ou de outro condomínio; `409` para relação inválida ou duplicação já efetuada; `422` para pedido inválido. Distinguir conflitos por `codigo`.
 - **Validação:** autor visível em "Os meus reportes", relação única, histórico, reporte/original iguais, original já duplicado, origem já duplicada, autorização, isolamento do condomínio e anúncio de falha com TalkBack.
 
+**Proposta acrescentada a 2026-11-26:** casos que a sessão não fechou, preparados por Pedro Costa antes da implementação e aprovados na [sessão de 2026-11-26](#2026-11-26).
+
+- **Estados:** o reporte e o original têm de estar Aberto ou Em curso; caso contrário, `409` `reporte_resolvido` ou `original_resolvido`. Um reporte Resolvido já não gera ruído, e ligar a um original Resolvido esconderia uma avaria que voltou.
+- **Co-reporter:** não se acrescenta nada se o autor for o do original, já for co-reporter ou tiver a identidade removida (US-23); quem já segue o original (US-17) passa a co-reporter.
+- **Reporters do original:** `GET /reportes/{id}` devolve `co_reporters` (nome e fração) só ao administrador, para cumprir o critério «Só o administrador vê todos os reporters do original».
+- **Concorrência e falhas:** a API bloqueia os dois reportes por ordem de id, para dois pedidos simultâneos não criarem um ciclo; o segundo recebe `409`. Sem confirmação da API, a app não diz que marcou nem reenvia o pedido, como na US-05. O ecrã 4 do wireframe passa a mostrar «Resolvido» em vez de «Fechado».
+
 ### US-13: Agendar reunião
 
 [Wireframe](design/us-13.html) ([PNG](design/us-13.png)) aprovado.
@@ -171,29 +178,23 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 
 **Participantes:** Pedro Costa e Pedro Soares.
 
-**Objetivo:** aprovar a DoR da US-05, preparada a 2026-11-25 depois da implementação (PR da issue #82), e as diferenças da implementação face ao wireframe. A [sessão de 2026-11-19](#us-05-mudar-estado--histórico) tinha aprovado o wireframe, mas deixou as regras abaixo como proposta.
+**Objetivo:** aprovar as propostas da US-05 e da US-22 que a sessão de 2026-11-19 deixou por confirmar e, na US-05, as diferenças da implementação face ao wireframe.
 
-### US-05: Regras aprovadas e DoR
+### US-05: Mudar estado + histórico
 
-1. **Transições:** só se avança Aberto -> Em curso -> Resolvido, um passo de cada vez. Não se recua, não se repete o estado e não se reabre um reporte resolvido. Reabrir precisa de uma história própria. A API responde `409` com `codigo` `transicao_invalida` ou `reporte_resolvido`.
-2. **Nota:** obrigatória em todas as mudanças, com 1 a 500 caracteres depois de retirados os espaços nas pontas. Fora destes limites, a API responde `422`. O backlog pedia uma nota, mas não dizia se era obrigatória nem o limite.
-3. **Histórico:** só de inserção. Cada mudança grava o estado anterior e o novo, a nota, a data e o administrador (`autor_id`). Não há forma de alterar nem apagar entradas. Por agora, a app não mostra o nome do administrador.
-4. **Quem pode mudar:** só o administrador do condomínio do reporte. Um residente recebe `403`, e um reporte de outro condomínio dá `404`.
-5. **Sem confirmação, sem sucesso:** não há fila offline (a US-18 não abrange esta alteração). Sem ligação, sem resposta em 15 segundos ou com qualquer outra falha, a app não diz que guardou e só oferece «Voltar ao detalhe», sem reenviar o pedido.
-6. **Fora de âmbito:** o arquivo do aviso ligado quando o reporte fica Resolvido (US-14) e a notificação aos residentes (US-11).
-7. **Diferenças ao wireframe:** aprovadas as que estão em [us-05.md](us-05.md#desenho-da-interface): cores e ícones do estado iguais aos da lista, «Novo estado» só de leitura, botão «Mudar estado» fixo no fundo (como na US-13), cartão com o autor e as datas, nota numa linha própria no histórico, contador de caracteres e confirmação por baixo do histórico.
+- **Transições:** aprovado só Aberto -> Em curso -> Resolvido, sem recuar, repetir nem reabrir; `409` `transicao_invalida` ou `reporte_resolvido`.
+- **Nota:** aprovada como obrigatória, com 1 a 500 caracteres.
+- **Sem confirmação, sem sucesso:** sem fila offline; sem resposta em 15 segundos ou com outra falha, a app não diz que guardou nem reenvia o pedido.
+- **Diferenças ao wireframe:** aprovadas as que estão em [us-05.md](us-05.md#desenho-da-interface), como as cores do estado iguais às da lista e o botão «Mudar estado» fixo no fundo.
 
-| Critério da DoR | Resultado |
-|---|---|
-| Valor e âmbito claros | Sim: o administrador torna o tratamento auditável. Fora de âmbito: editar ou apagar o histórico, reabrir, US-11 e US-14. 2 SP. |
-| Percurso completo | Sim: detalhe -> «Atualizar reporte» -> `PATCH /reportes/{id}/estado` -> `reporte` e `reporte_historico` -> `GET /reportes/{id}` (US-03). |
-| Comportamento definido | Sim: regras 1 a 6 acima. |
-| Desenho da interface | Sim: [wireframe](design/us-05.html) aprovado a 2026-11-19 e diferenças aprovadas nesta sessão (ponto 7). |
-| Contrato técnico conhecido | Sim: `PATCH /reportes/{id}/estado` no [8.4](../sprintA/sprintA.md#84-api-esboço), com os códigos `409` acima. |
-| Dependências tratadas | Sim: US-03 concluída. A US-22 fica para depois e reutiliza o registo no histórico. |
-| Validação planeada | Sim: testes de API e da app, e TalkBack em PT-PT. Os resultados estão em [us-05.md](us-05.md). |
+### US-22: Marcar reporte como duplicado
 
-**Resultado:** DoR da US-05 cumprida e diferenças ao wireframe aprovadas, por Pedro Soares. A DoR foi registada depois da implementação, que já seguia estas regras; nenhuma alteração ao código foi necessária.
+- **Contrato de 2026-11-19:** aprovado: mesmo condomínio, reportes diferentes, sem cadeias; o duplicado fica Resolvido com "Reporte duplicado do #<id>" no histórico e o autor passa a co-reporter do original.
+- **Estados:** aprovado recusar reporte ou original Resolvido, com `409` `reporte_resolvido` ou `original_resolvido`.
+- **Co-reporter, reporters do original e concorrência:** aprovados como na [proposta de 2026-11-26](#us-22-marcar-reporte-como-duplicado): casos especiais do co-reporter, `co_reporters` só para o administrador e bloqueio dos dois reportes por ordem de id.
+- **Wireframe:** o ecrã 4 mostra «Resolvido» em vez de «Fechado».
+
+**Resultado:** DoR da US-05 e da US-22 cumprida, aprovada por Pedro Soares. A da US-05 foi registada depois da implementação, que já seguia estas propostas; a da US-22, antes.
 
 ### US-29: Feed iCal do condomínio
 
@@ -258,3 +259,32 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 - **Dependências:** US-28 (concluída), US-10 (PR #130) e US-25 (à espera da US-10). A DoR pode fechar antes, mas a US-31 só fica concluída depois dessas entrarem.
 - **Estimativa:** com a nova tentativa de hora a hora, a ata manual durante as tentativas e o simulador da IA, os 2 SP parecem curtos. Proposta: 3 SP.
 - **Validação:** pytest: reunião `alternativo` futura volta a ser tentada uma vez por hora e passa a `sincronizada`, reunião passada não é tentada; `tentativas` e `proxima_tentativa_em` em `a_transcrever`; ata manual aceite depois de uma falha e `409` durante a primeira tentativa; o Worker não grava sobre uma ata manual; formato dos logs com `timestamp` e `componente` nos dois Workers. Docker: simulador `indisponivel` para o calendário e para a IA, com screenshots dos avisos e da recuperação ao voltar a `ok`. App: aviso no topo das reuniões, aviso de nova tentativa e "Escrever ata manualmente"; TalkBack em PT-PT (avisos anunciados ao aparecer, ativação do botão).
+
+## 2026-11-27
+
+**Participantes:** Pedro Soares, Luis Santos, Pedro Costa, Marco Garcia e Leonardo Costa.
+
+### T-06: Testes end-to-end da jornada principal
+
+- **Porquê:** o entregável 10 do Sprint 2 pede testes unitários, de integração e end-to-end relevantes. A CI só fazia `docker compose up` e chamava `/health`; não havia nenhum teste da jornada contra a stack a correr.
+- **Item técnico e não US:** não muda comportamento para o utilizador, por isso fica como T-06 (EP-04, issue #157), a seguir aos T-01 a T-05 do Sprint C, para os IDs não se repetirem.
+- **Âmbito:** só por HTTP contra os containers reais (API, `worker-calendario`, simulador e PostgreSQL), sem importar o código da API. Cobre a jornada do reporte (US-01, US-15, US-02, US-03, US-05, US-09), a publicação da reunião no calendário (US-13, US-28) e a condição de falha do calendário, com a recuperação.
+- **Tempo do job:** com `WORKER_BACKOFF_UNIDADE_S=1` as 5 tentativas do calendário cabem em cerca de 15 s; os quatro testes correm em menos de 30 s.
+- **Testes de UI:** ficam fora. Os ecrãs têm testes de widget e evidências no emulador; um teste no emulador na CI teria um custo de tempo e de estabilidade desproporcionado para este sprint.
+
+- **Sobreposição com o T-03 (Sprint C):** o T-03 previa automatizar na CI o calendário em baixo até `alternativo`. Essa parte fica feita aqui (`test_calendario_indisponivel_passa_a_alternativo` e `test_calendario_recupera_depois_de_falhar`), por isso o T-03 parte de `tests_e2e/` e deixa de a contar; o âmbito do T-03 foi ajustado no [Sprint C Backlog](../sprintC/backlog.md) e no [refinamento do Sprint C](../sprintC/refinamento.md#t-03-t-04-e-t-05-operação).
+- **Prova da tentativa falhada:** o simulador passa a contar os pedidos de criação por calendário (`GET /_chaos`, campo `pedidos`), também os que falham. O teste de recuperação espera que o Worker tenha tentado pelo menos uma vez com o serviço em baixo antes de o repor, em vez de esperar um tempo fixo. Acrescentado depois da revisão do PR #158.
+
+**Resultado:** DoR do T-06 cumprida, aprovada por Pedro Soares com a concordância dos participantes.
+
+### T-07: Logs estruturados e métricas iniciais na API e no Worker
+
+- **Porquê:** o entregável 12 do Sprint 2 pede logs estruturados, health checks e métricas iniciais. Os health checks já existiam (`/health` na API e nos workers, com a base de dados), mas a API só escrevia as linhas de texto do uvicorn, sem `request_id`, e nem a API nem o `worker-calendario` tinham `/metrics`.
+- **Item técnico, Must:** não muda comportamento para o utilizador, por isso fica como T-07 (EP-04, issue #159); é Must porque é um entregável obrigatório do sprint.
+- **Modelo da rota e não o caminho:** o log e as etiquetas das métricas usam `/reportes/{reporte_id}` e não `/reportes/12?token=...`, porque os caminhos têm ids e, no feed iCal, tokens (TM-08); também mantém as séries das métricas em número limitado. O access log do uvicorn fica desligado, porque é ele que escreve a query string.
+- **Só ids, nunca nomes:** o log leva o `identidade_id` ou o `administrador_id` de quem fez o pedido, como pede 8.7.
+- **`/metrics` só na rede interna:** o Caddy responde 404 a `/metrics*`; o Prometheus do T-05 (Sprint C) lê-o dentro do Compose.
+- **Motivo das falhas por categoria:** `integracao_falhas_total` guarda só `indisponivel`, `atrasado`, `incompleto`, `invalido` ou `recusado`, sem o detalhe, para as etiquetas não crescerem sem limite.
+- **Efeito no Sprint C:** o `/metrics` deixa de fazer parte do T-05, que passa de 3 para 2 SP ([refinamento do Sprint C](../sprintC/refinamento.md#2026-11-27)).
+
+**Resultado:** DoR do T-07 cumprida, aprovada por Pedro Soares com a concordância dos participantes.

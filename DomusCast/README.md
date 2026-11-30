@@ -92,6 +92,7 @@ Cada falha conta como uma tentativa. O Worker volta a tentar ao fim de 1, 2, 4 e
 | `GET  /fracoes/{id}/identidades` | Listar os residentes ativos de uma fração (administrador) |
 | `DELETE /identidades/{id}` | Remover a identidade de um residente (administrador) |
 | `GET  /docs` | Documentação interativa (Swagger UI) |
+| `GET  /metrics` | Métricas Prometheus da API (o worker do calendário tem as suas em `:8082/metrics`, só dentro do Compose) |
 
 ### App Flutter
 
@@ -179,6 +180,22 @@ pip install -r requirements-dev.txt
 pytest tests/ -v
 ```
 
+### End-to-end (T-06, com a stack em Docker)
+
+Testes da jornada principal contra os containers a correr, só por HTTP: criar o condomínio, gerar o QR code, entrar com o nome, reportar, acompanhar e resolver; agendar uma reunião e vê-la publicada no simulador; e a condição de falha do calendário (`indisponivel` até `alternativo`, e a recuperação quando o serviço volta); e que o `/metrics` da API conta os pedidos (T-07). Ficam em `api/tests_e2e/` e são ignorados sem `E2E_API_URL`, por isso `pytest tests/` não os corre.
+
+```powershell
+cd DomusCast
+$env:WORKER_BACKOFF_UNIDADE_S = "1"   # novas tentativas em segundos e não em minutos
+docker compose up --build -d
+cd api
+$env:E2E_API_URL = "http://localhost:8000"
+$env:E2E_CALENDARIO_URL = "http://localhost:8001"
+pytest tests_e2e/ -v
+```
+
+Cada execução cria um condomínio novo; `POST /condominios` aceita 5 por hora por IP, por isso, ao repetir muitas vezes, reinicia a API (`docker compose restart api`).
+
 ### Flutter
 
 ```powershell
@@ -212,7 +229,7 @@ Cada merge na `main` cria uma versão e faz o deploy, por isso os PRs para a `ma
 |---|---|---|
 | `pr-regras.yml` | `regras` | Branch `feature/`, `feat/`, `bugfix/`, `fix/`, `docs/`, `chore/`, `ci/` ou `release/`; título do PR e commits no formato `[#<issue>] - <descrição>` ou `<Área>: <descrição>` (GitHub, Docker, Deploy, CI, Docs, Mobile, API). Regras em `.github/scripts/pr-rules.sh`, testadas em `tests.sh` e usadas também pelo hook `.githooks/commit-msg`. Não corre nos PRs do Dependabot |
 | `pr-producao.yml` | `postgres` | Migrações em PostgreSQL (`upgrade`, `downgrade` e `upgrade`) e `pytest` contra PostgreSQL (`TEST_DATABASE_URL`) |
-| | `docker` | `docker compose up --build`, `/health` com a base de dados ligada e Trivy na imagem da API (falha em HIGH ou CRITICAL com correção) |
+| | `docker` | `docker compose up --build` (com `WORKER_BACKOFF_UNIDADE_S=1`), `/health` com a base de dados ligada, testes end-to-end (`pytest tests_e2e/`, com os logs dos containers se falharem) e Trivy na imagem da API (falha em HIGH ou CRITICAL com correção) |
 | | `deploy` | `docker compose config` do `deploy/docker-compose.prod.yml` e `caddy validate` do `Caddyfile`, com a versão do Caddy da VM |
 | | `apk` | `flutter build apk --release`, o mesmo comando do release |
 
@@ -240,6 +257,7 @@ DomusCast/
         reportes.py     ← POST e GET /reportes
     alembic/            ← Migrações de base de dados
     tests/              ← 4 testes automatizados
+    tests_e2e/          ← Testes end-to-end contra a stack em Docker (T-06)
     Dockerfile
     .dockerignore        ← Exclui .env, testes e ficheiros de desenvolvimento da imagem
     requirements.txt    ← Dependências de produção (imagem Docker)
@@ -298,6 +316,8 @@ docs/                              ← Documentação do projeto (Sprint A, back
 | `GET /fracoes/{id}/identidades` | US-23: residentes ativos `{id, nome, criado_em}`; 401 sem credencial, 403 residente, 404 fração inexistente ou de outro condomínio |
 | `DELETE /identidades/{id}` | US-23: apaga o nome, preenche `removida_em` e `removida_por` (migração `0007`) e devolve 204; a credencial removida recebe 401 e os reportes ficam como "Residente removido" (o administrador recebe `autor_removido` e a fração); 404 se já foi removida ou é de outro condomínio |
 | `GET /health` | Verifica ligação à BD; devolve `{"status":"ok","db":"ok"}` ou 503 em modo degradado |
+| `GET /metrics` | T-07: métricas Prometheus (`pedidos_total{metodo, rota, codigo}`, `pedido_duracao_segundos{metodo, rota}`, `erros_total`). O worker do calendário tem o seu em `:8082/metrics` (`jobs_pendentes`, `jobs_falhados_total`, `job_duracao_segundos`, `integracao_falhas_total{provider, motivo}`). Só na rede interna: o Caddy responde 404 a `/metrics` |
+| Logs | T-07: uma linha JSON por pedido em stdout (`timestamp`, `nivel`, `componente`, `request_id`, `metodo`, `rota` com o modelo e não o caminho, `status`, `duracao_ms`, `identidade_id` ou `administrador_id`), sem nomes, tokens nem query string; exceções não tratadas com stack trace. O `X-Request-ID` da app é reutilizado se for válido. Ver com `docker compose logs -f api` |
 | Worker do calendário (`python -m app.worker.calendario`) | US-28: consome o job `publicar_calendario` criado por `POST /reunioes` e publica a reunião no simulador com o id `domuscast<reuniao_id>` (repetir não duplica o evento: `409` conta como já publicado); timeout de 10 s, 5 tentativas com esperas de 1, 2, 4 e 8 min, `Retry-After` respeitado; `estado_sync` passa a `sincronizada` ou, à 5.ª falha, a `alternativo` |
 | `GET /reunioes?desde=` | US-28: devolve as reuniões criadas ou alteradas desde essa data (`reuniao.atualizado_em`, migração `0008`), para a app ver a mudança de `estado_sync` |
 | Migrações Alembic | `0001_initial` - cria tabela `reporte` + enum `estado_reporte` no PostgreSQL |
