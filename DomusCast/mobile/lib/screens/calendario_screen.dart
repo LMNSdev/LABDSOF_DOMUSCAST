@@ -36,6 +36,15 @@ const kMensagemRegenerado = 'Link regenerado. Partilhe o novo link com os reside
 const kMensagemSemCondominio =
     'Para subscrever o calendário, peça o link ao administrador do condomínio.';
 
+/// O texto partilhado é só o link: as apps que subscrevem calendários (ex.: ICSx⁵
+/// no Android) rejeitam o que não for um endereço. A explicação vai no título da
+/// folha de partilha e no assunto (para o e-mail).
+ShareParams paramsPartilhaCalendario(String link) => ShareParams(
+      text: link,
+      title: 'Calendário das assembleias do condomínio',
+      subject: 'DomusCast: calendário do condomínio',
+    );
+
 class _CalendarioScreenState extends State<CalendarioScreen> {
   String? _link;
   bool _aCarregar = true;
@@ -81,11 +90,7 @@ class _CalendarioScreenState extends State<CalendarioScreen> {
   }
 
   Future<void> _partilhar() async {
-    await SharePlus.instance.share(ShareParams(
-      text: 'Calendário das assembleias do condomínio. Subscreva este link na sua '
-          'app de calendário (Google Calendar, Apple ou Outlook): $_link',
-      subject: 'DomusCast: calendário do condomínio',
-    ));
+    await SharePlus.instance.share(paramsPartilhaCalendario(_link!));
   }
 
   Future<void> _regenerar() async {

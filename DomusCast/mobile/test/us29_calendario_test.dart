@@ -104,6 +104,13 @@ void main() {
       expect(find.text('Regenerar link'), findsOneWidget);
     });
 
+    test('Partilhar envia só o link, com a explicação no título', () {
+      final params = paramsPartilhaCalendario(_link1);
+      expect(params.text, _link1);
+      expect(params.title, 'Calendário das assembleias do condomínio');
+      expect(params.subject, 'DomusCast: calendário do condomínio');
+    });
+
     testWidgets('Copiar põe o link na área de transferência', (tester) async {
       String? copiado;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform,
