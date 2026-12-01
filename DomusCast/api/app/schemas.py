@@ -140,8 +140,41 @@ class ReporteHistoricoOut(BaseModel):
     criado_em: datetime
 
 
+class CoReporterOut(BaseModel):
+    """US-22: quem também reportou o problema (só na resposta ao administrador)."""
+
+    nome: Optional[str] = None  # None se a identidade foi removida (US-23)
+    fracao: str
+    removido: bool = False
+
+
 class ReporteDetalheOut(ReporteOut):
     historico: list[ReporteHistoricoOut]
+    # US-22: só o administrador recebe a lista; o residente recebe sempre None.
+    co_reporters: Optional[list[CoReporterOut]] = None
+
+
+# --- US-22: marcar como duplicado ---
+
+
+class MarcarDuplicadoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    original_id: int
+
+
+# --- US-05: mudar estado ---
+
+NotaHistorico = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+]
+
+
+class MudarEstadoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    estado: EstadoReporte
+    nota: NotaHistorico
 
 
 # --- US-13: reuniões ---
@@ -174,10 +207,11 @@ class ReuniaoOut(BaseModel):
     local: str
     estado_sync: EstadoSyncReuniao
     criado_em: datetime
+    atualizado_em: datetime
 
     model_config = {"from_attributes": True}
 
-    @field_validator("data_hora", "criado_em")
+    @field_validator("data_hora", "criado_em", "atualizado_em")
     @classmethod
     def com_fuso(cls, value: datetime) -> datetime:
         # O SQLite devolve datas sem fuso; os valores gravados estão em UTC.

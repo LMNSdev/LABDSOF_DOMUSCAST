@@ -35,7 +35,7 @@
 </head>
 <body>
 <h1>US-29: feed iCal do condomínio</h1>
-<p class="subtitle">O administrador abre o ecrã no separador Condomínio, no cartão "Calendário do condomínio" que hoje está "em breve"; o residente abre-o no separador Reuniões. O link vem de <code>GET /condominios/{id}/calendario</code> e pode ser mostrado sempre, porque o token é calculado a partir de uma versão (<a href="../refinamento.md#us-29-feed-ical-do-condomínio">refinamento</a>). A subscrição faz-se na app de calendário de cada um, colando o link; a app não a abre, porque a app do Google Calendar para Android não subscreve por URL. Só o administrador regenera o link.</p>
+<p class="subtitle">O administrador abre o ecrã no separador Condomínio, no cartão "Calendário do condomínio" que hoje está "em breve"; o residente abre-o no separador Reuniões. O link (<code>{url}</code>) vem de <code>GET /condominios/{id}/calendario</code> e pode ser mostrado sempre, porque o token é calculado a partir de uma versão (<a href="../refinamento.md#us-29-feed-ical-do-condomínio">refinamento</a>). A subscrição faz-se na app de calendário de cada um, colando o link; a app não a abre, porque a app do Google Calendar para Android não subscreve por URL. Só o administrador regenera o link.</p>
 
 <div class="flow">
   <div>
@@ -46,9 +46,9 @@
         <div class="link">https://domuscast…/condominios/7/calendario.ics?token=k3Jf…</div>
         <div class="acts2"><div class="btn out">Copiar</div><div class="btn">Partilhar</div></div>
         <div class="card"><b>Como subscrever</b>
-          <div class="note"><b>Google Calendar:</b> no computador, Outros calendários &gt; A partir do URL.<br><b>Apple:</b> Definições &gt; Calendário &gt; Contas &gt; Adicionar calendário subscrito.<br><b>Outlook:</b> Adicionar calendário &gt; Subscrever da Web.</div>
+          <div class="note"><b>Google Calendar:</b> no computador, em calendar.google.com, Outros calendários &gt; A partir do URL.<br><b>Apple:</b> Definições &gt; Calendário &gt; Contas &gt; Adicionar conta &gt; Outra &gt; Adicionar calendário subscrito.<br><b>Outlook:</b> Adicionar calendário &gt; Subscrever da Web.</div>
         </div>
-        <div class="note">As apps de calendário podem demorar algumas horas a mostrar alterações.</div>
+        <div class="note">As apps de calendário só vão buscar as alterações de tempos a tempos: uma reunião nova pode demorar até um dia a aparecer (no Google Calendar, por exemplo).</div>
         <div style="margin-top:auto" class="btn danger">Regenerar link</div>
       </div>
     </div>

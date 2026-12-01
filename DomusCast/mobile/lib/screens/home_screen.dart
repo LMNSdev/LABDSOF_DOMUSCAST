@@ -70,11 +70,16 @@ class _HomeScreenState extends State<HomeScreen> {
             credencial: widget.sessao?.credencial ?? widget.sessaoResidente?.credencial,
             nomeResidente: widget.sessaoResidente?.nome,
             podeReportar: widget.sessao == null,
+            podeMudarEstado: widget.sessao != null,
             fila: widget.fila,
             onAcessoRemovido: widget.sessao == null ? _acessoRemovido : null,
             ativo: _reportesAtivos,
           ),
-        Separador.reunioes => ReunioesScreen(api: widget.api, credencial: widget.sessao?.credencial),
+        Separador.reunioes => ReunioesScreen(
+            api: widget.api,
+            credencial: widget.sessao?.credencial,
+            condominioId: widget.sessao?.condominioId,
+          ),
         Separador.avisos => const SizedBox.shrink(),
         Separador.condominio => CondominioScreen(api: widget.api, sessao: widget.sessao!),
       };
