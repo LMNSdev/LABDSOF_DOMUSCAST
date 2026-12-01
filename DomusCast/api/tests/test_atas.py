@@ -442,6 +442,32 @@ def test_aprovar_publica_o_rascunho_e_regista_quem_aprovou(client, db, cenario, 
     assert gravada.aprovada_em is not None
 
 
+def test_aprovar_avanca_o_atualizado_em_da_reuniao(client, db, cenario, media):
+    """8.4: a app só vê a aprovação com `GET /reunioes?desde=` se a reunião mudar."""
+    _ata(db, cenario.reuniao)
+    desde = datetime.now(timezone.utc)
+
+    assert _aprovar(client, cenario.reuniao.id, cenario.token_admin).status_code == 200
+
+    alteradas = client.get(
+        "/reunioes", params={"desde": desde.isoformat()}, headers=_auth(cenario.token_admin)
+    )
+    assert alteradas.status_code == 200
+    assert [r["id"] for r in alteradas.json()] == [cenario.reuniao.id]
+
+
+def test_aprovar_sem_sucesso_nao_altera_a_reuniao(client, db, cenario, media):
+    _ata(db, cenario.reuniao, estado=models.EstadoAta.aprovada)
+    desde = datetime.now(timezone.utc)
+
+    assert _aprovar(client, cenario.reuniao.id, cenario.token_admin).status_code == 409
+
+    alteradas = client.get(
+        "/reunioes", params={"desde": desde.isoformat()}, headers=_auth(cenario.token_admin)
+    )
+    assert alteradas.json() == []
+
+
 def test_aprovar_apaga_audio_transcricao_e_rascunho(client, db, cenario, media):
     ata = _ata(db, cenario.reuniao)
     ficheiro = media / "atas" / "assembleia.m4a"
@@ -739,7 +765,7 @@ def test_resultado_da_ia_para_ata_inexistente_e_ignorado(db):
 
 
 # ---------------------------------------------------------------------------
-# Modelo de dados (migração 0008)
+# Modelo de dados (migração 0011)
 # ---------------------------------------------------------------------------
 
 

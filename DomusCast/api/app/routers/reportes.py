@@ -1,5 +1,8 @@
 """US-02/US-09: reportes de avarias com as regras de visibilidade do autor (10.2).
 
+US-03 consulta-os, a US-05 permite ao administrador mudar o estado com histórico e
+a US-22 marcar um reporte como duplicado de outro.
+
 O administrador vê sempre o nome e a fração do autor. Os residentes nunca recebem
 a fração e só recebem o nome quando o autor escolheu mostrá-lo nesse reporte.
 """
@@ -8,22 +11,25 @@ import io
 import os
 import warnings
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse
 from pydantic import ValidationError
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError, OperationalError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .. import models, schemas
 from ..database import get_db
-from ..security import residente_atual, utilizador_atual
+from ..erros import ErroApi
+from ..security import admin_do_pedido, residente_atual, utilizador_atual
 
 router = APIRouter()
 
@@ -63,7 +69,8 @@ def _vista(
     return schemas.ReporteOut(
         id=reporte.id,
         descricao=reporte.descricao,
-        foto_url=reporte.foto_url,
+        foto_url=f"/reportes/{reporte.id}/foto" if reporte.foto_path else reporte.foto_url,
+        foto_alt=reporte.foto_alt,
         estado=reporte.estado,
         criado_em=reporte.criado_em,
         atualizado_em=reporte.atualizado_em,
@@ -72,6 +79,7 @@ def _vista(
         fracao=fracao,
         meu=meu,
         autor_removido=autor_removido,
+        duplicado_de_id=reporte.duplicado_de_id,
     )
 
 
@@ -221,6 +229,14 @@ def _criar(
     )
     db.add(reporte)
     try:
+        db.flush()
+        db.add(models.ReporteHistorico(
+            reporte_id=reporte.id,
+            estado_anterior=None,
+            estado_novo=models.EstadoReporte.aberto,
+            autor_tipo="sistema",
+            criado_em=reporte.criado_em,
+        ))
         db.commit()
     except IntegrityError:
         # Dois pedidos simultâneos do mesmo autor com a mesma chave: devolve o que ficou gravado.
@@ -299,15 +315,275 @@ def listar_reportes(
         models.Administrador | models.Identidade, Depends(utilizador_atual)
     ],
     db: Annotated[Session, Depends(get_db)],
+    filtro: Literal["todos", "meus"] = "todos",
+    estado: models.EstadoReporte | None = None,
 ):
-    """US-09: reportes do condomínio de quem pede, com o autor visível conforme o papel."""
+    """US-03: reportes do condomínio, filtrados e ordenados pela última alteração."""
     condominio_id = (
         quem.condominio_id if isinstance(quem, models.Administrador) else quem.fracao.condominio_id
     )
-    reportes = (
+    if filtro == "meus" and isinstance(quem, models.Administrador):
+        raise HTTPException(status_code=422, detail="O filtro 'meus' é só para residentes.")
+    try:
+        query = db.query(models.Reporte).options(joinedload(models.Reporte.autor).joinedload(models.Identidade.fracao))
+        query = query.filter(models.Reporte.condominio_id == condominio_id)
+        if filtro == "meus":
+            query = query.filter(
+                (models.Reporte.autor_id == quem.id)
+                | models.Reporte.seguidores.any(
+                    (models.ReporteSeguidor.identidade_id == quem.id)
+                    & (models.ReporteSeguidor.tipo == models.TipoSeguidor.co_reporter)
+                )
+            )
+        if estado is not None:
+            query = query.filter(models.Reporte.estado == estado)
+        reportes = query.order_by(models.Reporte.atualizado_em.desc(), models.Reporte.id.desc()).all()
+    except OperationalError as exc:
+        raise _indisponivel() from exc
+    return [_vista(r, quem) for r in reportes]
+
+
+def _reporte_do_condominio(db: Session, reporte_id: int, quem: models.Administrador | models.Identidade) -> models.Reporte:
+    condominio_id = quem.condominio_id if isinstance(quem, models.Administrador) else quem.fracao.condominio_id
+    try:
+        reporte = (db.query(models.Reporte)
+            .options(
+                joinedload(models.Reporte.autor).joinedload(models.Identidade.fracao),
+                joinedload(models.Reporte.historico),
+                selectinload(models.Reporte.seguidores)
+                .joinedload(models.ReporteSeguidor.identidade)
+                .joinedload(models.Identidade.fracao),
+            )
+            .filter(models.Reporte.id == reporte_id, models.Reporte.condominio_id == condominio_id)
+            .first())
+    except OperationalError as exc:
+        raise _indisponivel() from exc
+    if reporte is None:
+        raise HTTPException(status_code=404, detail="Reporte não encontrado.")
+    return reporte
+
+
+@router.get("/{reporte_id}", response_model=schemas.ReporteDetalheOut)
+def obter_reporte(
+    reporte_id: int,
+    quem: Annotated[models.Administrador | models.Identidade, Depends(utilizador_atual)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    return _detalhe(_reporte_do_condominio(db, reporte_id, quem), quem)
+
+
+# US-05: só se avança um passo de cada vez, sem regressões nem repetir o estado.
+PROXIMO_ESTADO = {
+    models.EstadoReporte.aberto: models.EstadoReporte.em_curso,
+    models.EstadoReporte.em_curso: models.EstadoReporte.resolvido,
+}
+NOMES_ESTADO = {
+    models.EstadoReporte.aberto: "Aberto",
+    models.EstadoReporte.em_curso: "Em curso",
+    models.EstadoReporte.resolvido: "Resolvido",
+}
+
+
+def registar_mudanca_estado(
+    db: Session,
+    reporte_id: int,
+    estado_anterior: models.EstadoReporte,
+    estado_novo: models.EstadoReporte,
+    nota: str,
+    admin: models.Administrador,
+) -> bool:
+    """Muda o estado só se ainda for `estado_anterior` e acrescenta a entrada ao histórico.
+
+    O update condicional impede que dois administradores (US-19) gravem a mesma
+    mudança duas vezes. Devolve `False` se outro pedido mudou o estado entretanto.
+    Não faz commit, para a US-22 a poder usar na sua própria transação. O histórico
+    é só de inserção: nunca se altera nem apaga uma entrada.
+    """
+    alterados = (
         db.query(models.Reporte)
-        .filter(models.Reporte.condominio_id == condominio_id)
-        .order_by(models.Reporte.criado_em.desc())
+        .filter(models.Reporte.id == reporte_id, models.Reporte.estado == estado_anterior)
+        .update(
+            {models.Reporte.estado: estado_novo, models.Reporte.atualizado_em: func.now()},
+            synchronize_session=False,
+        )
+    )
+    if alterados == 0:
+        return False
+    db.add(models.ReporteHistorico(
+        reporte_id=reporte_id,
+        estado_anterior=estado_anterior,
+        estado_novo=estado_novo,
+        nota=nota,
+        autor_tipo="administrador",
+        autor_id=admin.id,
+    ))
+    return True
+
+
+def _conflito(estado_atual: models.EstadoReporte) -> ErroApi:
+    if estado_atual == models.EstadoReporte.resolvido:
+        return ErroApi(409, "reporte_resolvido", "O reporte já está resolvido e não pode mudar de estado.")
+    proximo = NOMES_ESTADO[PROXIMO_ESTADO[estado_atual]]
+    return ErroApi(
+        409,
+        "transicao_invalida",
+        f"O reporte está {NOMES_ESTADO[estado_atual]}; só pode passar para {proximo}.",
+    )
+
+
+@router.patch("/{reporte_id}/estado", response_model=schemas.ReporteDetalheOut)
+def mudar_estado(
+    reporte_id: int,
+    dados: schemas.MudarEstadoIn,
+    admin: Annotated[models.Administrador, Depends(admin_do_pedido)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """US-05: o administrador avança o estado e regista uma nota no histórico."""
+    reporte = _reporte_do_condominio(db, reporte_id, admin)
+    atual = reporte.estado
+    if PROXIMO_ESTADO.get(atual) != dados.estado:
+        raise _conflito(atual)
+    try:
+        if not registar_mudanca_estado(db, reporte.id, atual, dados.estado, dados.nota, admin):
+            # Outro administrador mudou o estado entre a leitura e o update.
+            db.rollback()
+            db.refresh(reporte)
+            raise _conflito(reporte.estado)
+        db.commit()
+    except OperationalError as exc:
+        db.rollback()
+        raise _indisponivel() from exc
+    db.expire(reporte)
+    return _detalhe(_reporte_do_condominio(db, reporte_id, admin), admin)
+
+
+def _bloquear(db: Session, ids: list[int], condominio_id: int) -> dict[int, models.Reporte]:
+    """Lê os reportes com `SELECT ... FOR UPDATE`, sempre por ordem de id.
+
+    Dois administradores a marcar «#A duplicado de #B» e «#B duplicado de #A» ao
+    mesmo tempo esperam um pelo outro, em vez de criarem um ciclo; a mesma ordem
+    evita bloqueios mútuos. `populate_existing` relê o estado depois do bloqueio.
+    """
+    linhas = (
+        db.query(models.Reporte)
+        .filter(models.Reporte.id.in_(ids), models.Reporte.condominio_id == condominio_id)
+        .order_by(models.Reporte.id)
+        .with_for_update()
+        .populate_existing()
         .all()
     )
-    return [_vista(r, quem) for r in reportes]
+    return {r.id: r for r in linhas}
+
+
+def _validar_duplicado(reporte: models.Reporte, original: models.Reporte) -> None:
+    if reporte.duplicado_de_id is not None:
+        raise ErroApi(
+            409, "reporte_ja_duplicado",
+            f"O reporte #{reporte.id} já está marcado como duplicado do #{reporte.duplicado_de_id}.",
+        )
+    if original.duplicado_de_id is not None:
+        raise ErroApi(
+            409, "original_ja_duplicado",
+            f"O reporte #{original.id} é um duplicado do #{original.duplicado_de_id}; escolha esse como original.",
+        )
+    if reporte.estado == models.EstadoReporte.resolvido:
+        raise ErroApi(409, "reporte_resolvido", f"O reporte #{reporte.id} já está resolvido.")
+    if original.estado == models.EstadoReporte.resolvido:
+        raise ErroApi(
+            409, "original_resolvido",
+            f"O reporte #{original.id} já está resolvido; escolha um reporte aberto ou em curso.",
+        )
+
+
+def _juntar_co_reporter(db: Session, reporte: models.Reporte, original: models.Reporte) -> None:
+    """O autor do duplicado passa a co-reporter do original, sem relações repetidas."""
+    autor = reporte.autor
+    if autor is None or autor.removida_em is not None or autor.id == original.autor_id:
+        return
+    relacao = db.get(models.ReporteSeguidor, (original.id, autor.id))
+    if relacao is None:
+        db.add(models.ReporteSeguidor(
+            reporte_id=original.id, identidade_id=autor.id, tipo=models.TipoSeguidor.co_reporter,
+        ))
+    elif relacao.tipo == models.TipoSeguidor.seguidor:
+        # Quem já seguia o original (US-17) passa a co-reporter.
+        relacao.tipo = models.TipoSeguidor.co_reporter
+
+
+@router.post("/{reporte_id}/duplicado", response_model=schemas.ReporteDetalheOut)
+def marcar_duplicado(
+    reporte_id: int,
+    dados: schemas.MarcarDuplicadoIn,
+    admin: Annotated[models.Administrador, Depends(admin_do_pedido)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """US-22: fecha o reporte como duplicado de outro e o autor passa a co-reporter do original."""
+    _reporte_do_condominio(db, reporte_id, admin)
+    if dados.original_id == reporte_id:
+        raise ErroApi(409, "reporte_igual", "Um reporte não pode ser duplicado de si próprio.")
+    _reporte_do_condominio(db, dados.original_id, admin)
+    try:
+        bloqueados = _bloquear(db, [reporte_id, dados.original_id], admin.condominio_id)
+        reporte, original = bloqueados[reporte_id], bloqueados[dados.original_id]
+        _validar_duplicado(reporte, original)
+        estado_anterior = reporte.estado
+        reporte.duplicado_de_id = original.id
+        db.flush()
+        if not registar_mudanca_estado(
+            db, reporte.id, estado_anterior, models.EstadoReporte.resolvido,
+            f"Reporte duplicado do #{original.id}", admin,
+        ):
+            # Só acontece sem bloqueio de linhas (SQLite): o estado mudou entretanto.
+            db.rollback()
+            raise ErroApi(409, "reporte_resolvido", f"O reporte #{reporte_id} mudou de estado entretanto.")
+        _juntar_co_reporter(db, reporte, original)
+        db.commit()
+    except OperationalError as exc:
+        db.rollback()
+        raise _indisponivel() from exc
+    db.expire_all()
+    return _detalhe(_reporte_do_condominio(db, reporte_id, admin), admin)
+
+
+def _detalhe(
+    reporte: models.Reporte, quem: models.Administrador | models.Identidade
+) -> schemas.ReporteDetalheOut:
+    historico = [schemas.ReporteHistoricoOut.model_validate({
+        "estado_anterior": h.estado_anterior, "estado_novo": h.estado_novo,
+        "nota": h.nota, "autor_tipo": h.autor_tipo, "criado_em": h.criado_em,
+    }) for h in sorted(reporte.historico, key=lambda h: (h.criado_em, h.id))]
+    if not any(h.estado_anterior is None for h in historico):
+        historico.insert(0, schemas.ReporteHistoricoOut(
+            estado_anterior=None, estado_novo=models.EstadoReporte.aberto,
+            nota=None, autor_tipo="sistema", criado_em=reporte.criado_em,
+        ))
+    co_reporters = None
+    if isinstance(quem, models.Administrador):
+        # US-22: só o administrador vê quem mais reportou o problema.
+        co_reporters = [
+            schemas.CoReporterOut(
+                nome=None if s.identidade.removida_em else s.identidade.nome,
+                fracao=s.identidade.fracao.designacao,
+                removido=s.identidade.removida_em is not None,
+            )
+            for s in sorted(reporte.seguidores, key=lambda s: s.identidade_id)
+            if s.tipo == models.TipoSeguidor.co_reporter
+        ]
+    return schemas.ReporteDetalheOut(
+        **_vista(reporte, quem).model_dump(), historico=historico, co_reporters=co_reporters
+    )
+
+
+@router.get("/{reporte_id}/foto")
+def obter_foto(
+    reporte_id: int,
+    quem: Annotated[models.Administrador | models.Identidade, Depends(utilizador_atual)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    reporte = _reporte_do_condominio(db, reporte_id, quem)
+    if not reporte.foto_path:
+        raise HTTPException(status_code=404, detail="Foto não encontrada.")
+    caminho = MEDIA_ROOT / reporte.foto_path
+    if not caminho.is_file():
+        raise HTTPException(status_code=404, detail="Foto não encontrada.")
+    return FileResponse(caminho, headers={"Cache-Control": "private, no-store"})

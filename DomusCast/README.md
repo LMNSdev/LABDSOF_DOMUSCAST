@@ -53,6 +53,30 @@ docker compose up --build
 Aguarda a mensagem `Uvicorn running on http://0.0.0.0:8000`.  
 A base de dados é criada e as migrações correm automaticamente.
 
+O compose arranca quatro containers, os três últimos com a mesma imagem da API:
+
+| Container | Para quê |
+|---|---|
+| `postgres` | Base de dados (porta 5433 no PC) |
+| `api` | API em http://localhost:8000; corre as migrações ao arrancar |
+| `worker-calendario` | US-28: publica as reuniões no calendário externo (job `publicar_calendario`); healthcheck em `/health`, porta 8082 interna |
+| `calendario` | Simulador do serviço de calendário externo ([8.6](../docs/sprintA/sprintA.md#86-integração-externa)), em http://localhost:8001 |
+
+#### Calendário externo: provocar falhas (US-28)
+
+O simulador começa no modo `ok`. Cada modo é uma das condições de falha de 8.6:
+
+```powershell
+# indisponivel (503), lento (responde depois de atraso_ms; o Worker desiste aos 10 s),
+# incompleto (200 sem id), invalido (200 com datas mal formadas), limite (429 com Retry-After: 30), ok
+Invoke-RestMethod -Method Post http://localhost:8001/_chaos -ContentType 'application/json' -Body '{"modo":"indisponivel"}'
+Invoke-RestMethod http://localhost:8001/_chaos                                   # modo atual
+Invoke-RestMethod http://localhost:8001/calendars/condominio<id>/events          # eventos publicados
+docker logs domuscast-worker-calendario-1                                        # tentativas e falhas (JSON)
+```
+
+Cada falha conta como uma tentativa. O Worker volta a tentar ao fim de 1, 2, 4 e 8 minutos (com `429`, espera pelo menos o `Retry-After`); à 5.ª falha a reunião fica `alternativo`. Para uma demonstração em segundos, arranca com `$env:WORKER_BACKOFF_UNIDADE_S = "1"; docker compose up --build`. Na VM, o simulador não tem porta publicada: `docker compose -f docker-compose.prod.yml exec calendario python -c "import httpx; print(httpx.post('http://localhost:8001/_chaos', json={'modo': 'indisponivel'}).json())"`.
+
 | Endpoint | Descrição |
 |---|---|
 | `GET  /health` | Estado da API e da base de dados |
@@ -68,6 +92,7 @@ A base de dados é criada e as migrações correm automaticamente.
 | `GET  /fracoes/{id}/identidades` | Listar os residentes ativos de uma fração (administrador) |
 | `DELETE /identidades/{id}` | Remover a identidade de um residente (administrador) |
 | `GET  /docs` | Documentação interativa (Swagger UI) |
+| `GET  /metrics` | Métricas Prometheus da API (o worker do calendário tem as suas em `:8082/metrics`, só dentro do Compose) |
 
 ### App Flutter
 
@@ -153,7 +178,24 @@ As screenshots vão para `docs/sprintB/screenshots/us-nn/`, com os nomes `01-<ec
 cd DomusCast\api
 pip install -r requirements-dev.txt
 pytest tests/ -v
+# com cobertura (como na CI): pytest tests/ --cov=app --cov-report=term
 ```
+
+### End-to-end (T-06, com a stack em Docker)
+
+Testes da jornada principal contra os containers a correr, só por HTTP: criar o condomínio, gerar o QR code, entrar com o nome, reportar, acompanhar e resolver; agendar uma reunião e vê-la publicada no simulador; e a condição de falha do calendário (`indisponivel` até `alternativo`, e a recuperação quando o serviço volta); e que o `/metrics` da API conta os pedidos (T-07). Ficam em `api/tests_e2e/` e são ignorados sem `E2E_API_URL`, por isso `pytest tests/` não os corre.
+
+```powershell
+cd DomusCast
+$env:WORKER_BACKOFF_UNIDADE_S = "1"   # novas tentativas em segundos e não em minutos
+docker compose up --build -d
+cd api
+$env:E2E_API_URL = "http://localhost:8000"
+$env:E2E_CALENDARIO_URL = "http://localhost:8001"
+pytest tests_e2e/ -v
+```
+
+Cada execução cria um condomínio novo; `POST /condominios` aceita 5 por hora por IP, por isso, ao repetir muitas vezes, reinicia a API (`docker compose restart api`).
 
 ### Flutter
 
@@ -167,32 +209,45 @@ flutter analyze
 
 ## CI/CD
 
-A pipeline corre automaticamente em cada push e PR para `main`.  
-Ficheiro: `.github/workflows/ci.yml`
+Seis workflows em `.github/workflows/`, numerados pela ordem em que entram em jogo. No separador *Actions* aparecem por esta ordem:
+
+| Workflow | Ficheiro | Quando corre | O que faz |
+|---|---|---|---|
+| **1. Testes e segurança (cada push)** | `ci.yml` | Cada push e cada PR | Testes e análise da API e da app, segurança (código, dependências e segredos) e testes dos scripts da pipeline |
+| **2. PR: convenções do repositório** | `pr-regras.yml` | PR para a `main` | Nome do branch, título do PR e mensagens dos commits |
+| **3. PR: pronto para produção** | `pr-producao.yml` | PR para a `main` | O que só falharia depois do merge: PostgreSQL, a stack em Docker com os testes end-to-end, a imagem, o compose de produção e o APK |
+| **4. Main: versão, imagem, APK e deploy** | `release.yml` | Depois do 1, na `main` | Tag e GitHub Release, imagem no GHCR, APK e deploy na VM |
+| **5. Deploy na VM (manual ou rollback)** | `deploy.yml` | Chamado pelo 4, ou à mão | Implanta uma versão na VM; à mão serve para rollback |
+| **6. VM: ligar e desligar** | `vm.yml` | À mão e todas as noites | Liga ou desliga a VM de produção |
+
+Jobs do workflow 1:
 
 | Job | O que faz |
 |---|---|
-| `api` | `ruff check` (lint + segurança, ver `api/ruff.toml`) + `pip-audit` (SCA Python) + `pytest tests/` |
-| `mobile` | `flutter analyze` + `flutter test` |
-| `sast` | `semgrep` (regras `p/python` e `p/dockerfile`) |
-| `sca-dart` | `osv-scanner` sobre `pubspec.lock` (SCA Dart) |
-| `secrets` | `gitleaks` (deteta credenciais commitadas) |
+| `API: lint, dependências e testes` | `ruff check` (lint e regras de segurança, ver `api/ruff.toml`), `pip-audit` (vulnerabilidades nas dependências) e `pytest tests/` com cobertura |
+| `App: análise e testes` | `flutter analyze` e `flutter test` |
+| `Segurança: análise do código (Semgrep)` | `semgrep` (regras `p/python` e `p/dockerfile`) |
+| `Segurança: dependências da app (OSV)` | `osv-scanner` sobre o `pubspec.lock` |
+| `Segurança: segredos no histórico (gitleaks)` | `gitleaks` (credenciais nos commits) |
+| `Pipeline: testes dos scripts` | `.github/scripts/tests.sh` (versão, deploy, regras dos PRs e resumo dos testes) |
+
+**Relatórios dos testes (T-08):** cada run mostra no separador **Summary** um resumo por conjunto de testes (total, passados, falhados, ignorados, duração e, na API, a cobertura de linhas), e guarda os relatórios como artefactos (`api-testes`, `api-testes-postgres`, `api-testes-e2e`, `mobile-testes`), para descarregar no fundo da página do run. São publicados também quando os testes falham, com a lista do que falhou. O resumo é feito por `.github/scripts/resumo-testes.py`, testado em `tests.sh`.
 
 A pipeline usa permissões mínimas (`contents: read`), actions fixadas ao SHA do commit e o Dependabot (`.github/dependabot.yml`) propõe atualizações semanais. A imagem da API corre como utilizador não-root, sem o `pip` (só é preciso no build), e o PostgreSQL só escuta em `127.0.0.1`.
 
 ### Verificações nos PRs para a `main`
 
-Cada merge na `main` cria uma versão e faz o deploy, por isso os PRs para a `main` passam ainda por dois workflows. Devem estar marcados como obrigatórios nas regras de proteção da `main` (Settings > Branches).
+Cada merge na `main` cria uma versão e faz o deploy, por isso os PRs para a `main` passam ainda pelos workflows 2 e 3. Devem estar marcados como obrigatórios nas regras de proteção da `main` (Settings > Branches). Essa lista guarda o **nome do job** (coluna do meio), por isso mudar um nome obriga a atualizá-la.
 
 | Workflow | Job | O que faz |
 |---|---|---|
-| `pr-regras.yml` | `regras` | Branch `feature/`, `feat/`, `bugfix/`, `fix/`, `docs/`, `chore/`, `ci/` ou `release/`; título do PR e commits no formato `[#<issue>] - <descrição>` ou `<Área>: <descrição>` (GitHub, Docker, Deploy, CI, Docs, Mobile, API). Regras em `.github/scripts/pr-rules.sh`, testadas em `tests.sh` e usadas também pelo hook `.githooks/commit-msg`. Não corre nos PRs do Dependabot |
-| `pr-producao.yml` | `postgres` | Migrações em PostgreSQL (`upgrade`, `downgrade` e `upgrade`) e `pytest` contra PostgreSQL (`TEST_DATABASE_URL`) |
-| | `docker` | `docker compose up --build`, `/health` com a base de dados ligada e Trivy na imagem da API (falha em HIGH ou CRITICAL com correção) |
-| | `deploy` | `docker compose config` do `deploy/docker-compose.prod.yml` e `caddy validate` do `Caddyfile`, com a versão do Caddy da VM |
-| | `apk` | `flutter build apk --release`, o mesmo comando do release |
+| 2 | `Convenções: branch, título e commits` | Branch `feature/`, `feat/`, `bugfix/`, `fix/`, `docs/`, `chore/`, `ci/` ou `release/`; título do PR e commits no formato `[#<issue>] - <descrição>` ou `<Área>: <descrição>` (GitHub, Docker, Deploy, CI, Docs, Mobile, API). Regras em `.github/scripts/pr-rules.sh`, testadas em `tests.sh` e usadas também pelo hook `.githooks/commit-msg`. Não corre nos PRs do Dependabot |
+| 3 | `API: migrações e testes em PostgreSQL` | Migrações em PostgreSQL (`upgrade`, `downgrade` e `upgrade`) e `pytest` contra PostgreSQL (`TEST_DATABASE_URL`) |
+| | `Docker: arranque, testes end-to-end e Trivy` | `docker compose up --build` (com `WORKER_BACKOFF_UNIDADE_S=1`), `/health` com a base de dados ligada, testes end-to-end (`pytest tests_e2e/`, com o relatório no Summary e no artefacto `api-testes-e2e`, e os logs dos containers se falharem) e Trivy na imagem da API (falha em HIGH ou CRITICAL com correção) |
+| | `Produção: compose e Caddyfile válidos` | `docker compose config` do `deploy/docker-compose.prod.yml` e `caddy validate` do `Caddyfile`, com a versão do Caddy da VM |
+| | `App: build do APK` | `flutter build apk --release`, o mesmo comando do release |
 
-Num PR que só muda `docs/` (ex.: a daily), o job `alteracoes` usa `.github/scripts/docs-only.sh` e os jobs de `pr-producao.yml` são ignorados, porque esse merge não cria versão nem deploy. Um job ignorado conta como aprovado nas verificações obrigatórias.
+Num PR que só muda `docs/` (ex.: a daily), o job `Triagem: o PR só muda docs/?` usa `.github/scripts/docs-only.sh` e os outros jobs do workflow 3 são ignorados, porque esse merge não cria versão nem deploy. Um job ignorado conta como aprovado nas verificações obrigatórias.
 
 Para correr os testes da API contra PostgreSQL localmente (com a base de dados `ci_testes` criada):
 
@@ -216,10 +271,11 @@ DomusCast/
         reportes.py     ← POST e GET /reportes
     alembic/            ← Migrações de base de dados
     tests/              ← 4 testes automatizados
+    tests_e2e/          ← Testes end-to-end contra a stack em Docker (T-06)
     Dockerfile
     .dockerignore        ← Exclui .env, testes e ficheiros de desenvolvimento da imagem
     requirements.txt    ← Dependências de produção (imagem Docker)
-    requirements-dev.txt ← + pytest, ruff, httpx, pip-audit (testes, lint e segurança)
+    requirements-dev.txt ← + pytest, ruff, pip-audit (testes, lint e segurança)
     ruff.toml            ← Regras de lint e segurança (bandit)
   mobile/
     lib/
@@ -265,8 +321,8 @@ docs/                              ← Documentação do projeto (Sprint A, back
 | `POST /reportes` | US-02/US-09: cria reporte; campo `mostrar_nome` controla a visibilidade do nome; idempotente via `idempotency_key`; campos de contacto são recusados |
 | `GET /reportes` | US-09: lista os reportes do condomínio conforme o papel; residente não recebe fração, recebe o nome só se o autor o mostrar e `meu` nos seus reportes; requer credencial (401) |
 | `POST /condominios` | US-01: cria condomínio, frações (A, B, C…) e primeiro administrador; 1 a 200 frações, 5 criações por hora por IP (429) |
-| `GET /condominios/{id}/fracoes` | US-01: frações e nº de residentes; requer `Authorization: Bearer <credencial>` do administrador (401/403) |
-| `POST /fracoes/{id}/qr` | US-01: gera um token novo (só o hash fica guardado) e devolve-o uma vez com o link `domuscast://entrar?t=`; os anteriores continuam válidos |
+| `GET /condominios/{id}/fracoes` | US-01: frações e nº de residentes; requer `Authorization: Bearer <credencial>` do administrador; 401 sem credencial, 403 residente ou condomínio de outro administrador |
+| `POST /fracoes/{id}/qr` | US-01: gera um token novo (só o hash fica guardado) e devolve-o uma vez com o link `domuscast://entrar?t=`; os anteriores continuam válidos; 401 sem credencial, 403 residente, 404 fração inexistente ou de outro condomínio |
 | `GET /fracoes/{id}/qr` | US-20: QR codes ativos com `{id, criado_em, n_residentes}` (residentes que entraram com cada um e ainda têm acesso); 401 sem credencial, 403 residente, 404 fração inexistente ou de outro condomínio |
 | `POST /fracoes/{id}/qr/revogar` | US-20: revoga todos os QR codes ativos da fração e devolve `{revogados}` (0 se não havia); as identidades já criadas não são afetadas |
 | `POST /qr/{id}/revogar` | US-20: revoga um QR code e devolve `{revogados: 1}`; 404 se já foi revogado, não existe ou é de outro condomínio. Os dois `revogar` guardam o administrador em `qr_token.revogado_por` (migração `0006`) |
@@ -274,6 +330,10 @@ docs/                              ← Documentação do projeto (Sprint A, back
 | `GET /fracoes/{id}/identidades` | US-23: residentes ativos `{id, nome, criado_em}`; 401 sem credencial, 403 residente, 404 fração inexistente ou de outro condomínio |
 | `DELETE /identidades/{id}` | US-23: apaga o nome, preenche `removida_em` e `removida_por` (migração `0007`) e devolve 204; a credencial removida recebe 401 e os reportes ficam como "Residente removido" (o administrador recebe `autor_removido` e a fração); 404 se já foi removida ou é de outro condomínio |
 | `GET /health` | Verifica ligação à BD; devolve `{"status":"ok","db":"ok"}` ou 503 em modo degradado |
+| `GET /metrics` | T-07: métricas Prometheus (`pedidos_total{metodo, rota, codigo}`, `pedido_duracao_segundos{metodo, rota}`, `erros_total`). O worker do calendário tem o seu em `:8082/metrics` (`jobs_pendentes`, `jobs_falhados_total`, `job_duracao_segundos`, `integracao_falhas_total{provider, motivo}`). Só na rede interna: o Caddy responde 404 a `/metrics` |
+| Logs | T-07: uma linha JSON por pedido em stdout (`timestamp`, `nivel`, `componente`, `request_id`, `metodo`, `rota` com o modelo e não o caminho, `status`, `duracao_ms`, `identidade_id` ou `administrador_id`), sem nomes, tokens nem query string; exceções não tratadas com stack trace. O `X-Request-ID` da app é reutilizado se for válido. Ver com `docker compose logs -f api` |
+| Worker do calendário (`python -m app.worker.calendario`) | US-28: consome o job `publicar_calendario` criado por `POST /reunioes` e publica a reunião no simulador com o id `domuscast<reuniao_id>` (repetir não duplica o evento: `409` conta como já publicado); timeout de 10 s, 5 tentativas com esperas de 1, 2, 4 e 8 min, `Retry-After` respeitado; `estado_sync` passa a `sincronizada` ou, à 5.ª falha, a `alternativo` |
+| `GET /reunioes?desde=` | US-28: devolve as reuniões criadas ou alteradas desde essa data (`reuniao.atualizado_em`, migração `0008`), para a app ver a mudança de `estado_sync` |
 | Migrações Alembic | `0001_initial` - cria tabela `reporte` + enum `estado_reporte` no PostgreSQL |
 | Swagger UI | Documentação interativa automática em `/docs` |
 

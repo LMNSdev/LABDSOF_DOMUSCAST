@@ -7,8 +7,8 @@
 - `aprovada_por` regista o administrador que aprovou a ata.
 - `reuniao_id` passa a ser único: cada reunião tem no máximo uma ata (1 para 0..1).
 
-Revision ID: 0008
-Revises: 0007
+Revision ID: 0011
+Revises: 0008
 Create Date: 2026-11-22
 """
 from typing import Sequence
@@ -17,8 +17,12 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision: str = "0008"
-down_revision: str | None = "0007"
+# A 0008 é da US-28. A 0009 (US-10, PR #130) e a 0010 (US-29) ainda não estão na main,
+# por isso, por agora, esta migração segue a 0008. TODO: quando a US-10 e a US-29
+# entrarem, rever a ordem e o conteúdo (a 0009 da US-10 também acrescenta os estados
+# da ata, `aprovada_por` e a unicidade de `reuniao_id`).
+revision: str = "0011"
+down_revision: str | None = "0008"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

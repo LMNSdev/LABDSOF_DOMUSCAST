@@ -96,6 +96,13 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 - **Respostas:** `200` ao marcar; `403` residente; `404` para reporte inexistente ou de outro condomínio; `409` para relação inválida ou duplicação já efetuada; `422` para pedido inválido. Distinguir conflitos por `codigo`.
 - **Validação:** autor visível em "Os meus reportes", relação única, histórico, reporte/original iguais, original já duplicado, origem já duplicada, autorização, isolamento do condomínio e anúncio de falha com TalkBack.
 
+**Proposta acrescentada a 2026-11-26:** casos que a sessão não fechou, preparados por Pedro Costa antes da implementação e aprovados na [sessão de 2026-11-26](#2026-11-26).
+
+- **Estados:** o reporte e o original têm de estar Aberto ou Em curso; caso contrário, `409` `reporte_resolvido` ou `original_resolvido`. Um reporte Resolvido já não gera ruído, e ligar a um original Resolvido esconderia uma avaria que voltou.
+- **Co-reporter:** não se acrescenta nada se o autor for o do original, já for co-reporter ou tiver a identidade removida (US-23); quem já segue o original (US-17) passa a co-reporter.
+- **Reporters do original:** `GET /reportes/{id}` devolve `co_reporters` (nome e fração) só ao administrador, para cumprir o critério «Só o administrador vê todos os reporters do original».
+- **Concorrência e falhas:** a API bloqueia os dois reportes por ordem de id, para dois pedidos simultâneos não criarem um ciclo; o segundo recebe `409`. Sem confirmação da API, a app não diz que marcou nem reenvia o pedido, como na US-05. O ecrã 4 do wireframe passa a mostrar «Resolvido» em vez de «Fechado».
+
 ### US-13: Agendar reunião
 
 [Wireframe](design/us-13.html) ([PNG](design/us-13.png)) aprovado.
@@ -148,3 +155,146 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 - **Validação:** sucesso sem job duplicado, cada modo de falha, estado visível ao administrador, fallback iCal e ausência de perda da reunião. Validar rótulos e erros com TalkBack.
 
 **Sincronização documental:** o Product Backlog mantém os critérios de aceitação existentes; esta sessão acrescenta detalhes técnicos, sem os substituir. Foram atualizados o Sprint Backlog e o modelo `ata` do Technical Design. US-18 e US-29 continuam dependências por refinar para fechar o percurso offline e o fallback iCal. Depois de a equipa aprovar os contratos, atualizar também as issues GitHub das sete US para manter os registos consistentes. As colunas DoR permanecem por confirmar até essa validação.
+
+## 2026-11-24
+
+**Participantes:** Pedro Soares, Luis Santos, Pedro Costa, Marco Garcia e Leonardo Costa.
+
+**Objetivo:** fechar os dois pontos que a sessão de 2026-11-19 deixou por confirmar na US-28 e validar as decisões tomadas durante a implementação.
+
+### US-28: Publicar reunião no calendário externo
+
+- **`400` do simulador:** conta como falha normal, com nova tentativa e backoff.
+- **`429` com `Retry-After`:** conta como tentativa; a seguinte fica agendada para o maior entre o backoff e o `Retry-After`, mantendo o limite de 5.
+- **Tentativas:** 5 tentativas com esperas de 1, 2, 4 e 8 minutos; com 5 tentativas só há 4 esperas, por isso os 16 minutos de 8.5 não se usam.
+- **Sem duplicar eventos:** o Worker escolhe o id do evento (`domuscast<reuniao_id>`); o `409` do simulador conta como já publicado. Acrescentado ao contrato de 8.6, com o modo `limite` do `/_chaos` para provocar o `429`.
+- **Dados locais:** a app guarda a última lista de reuniões por condomínio e mostra-a quando a API não responde (ecrã 4 do wireframe). A fila de reuniões criadas sem internet continua a ser a US-18.
+- **Fallback iCal:** a US-28 garante que a reunião fica guardada e marcada `alternativo`; verificar que aparece no feed é critério da US-29 (#92).
+- **Diferenças ao wireframe:** ícones nos estados, título "Assembleia de condóminos" e ano nos cartões, botão "Agendar reunião" fixo no fundo (como na US-13).
+
+**Resultado:** DoR da US-28 cumprida, validada por todos os participantes.
+
+## 2026-11-26
+
+**Participantes:** Pedro Costa e Pedro Soares.
+
+**Objetivo:** aprovar as propostas da US-05 e da US-22 que a sessão de 2026-11-19 deixou por confirmar e, na US-05, as diferenças da implementação face ao wireframe.
+
+### US-05: Mudar estado + histórico
+
+- **Transições:** aprovado só Aberto -> Em curso -> Resolvido, sem recuar, repetir nem reabrir; `409` `transicao_invalida` ou `reporte_resolvido`.
+- **Nota:** aprovada como obrigatória, com 1 a 500 caracteres.
+- **Sem confirmação, sem sucesso:** sem fila offline; sem resposta em 15 segundos ou com outra falha, a app não diz que guardou nem reenvia o pedido.
+- **Diferenças ao wireframe:** aprovadas as que estão em [us-05.md](us-05.md#desenho-da-interface), como as cores do estado iguais às da lista e o botão «Mudar estado» fixo no fundo.
+
+### US-22: Marcar reporte como duplicado
+
+- **Contrato de 2026-11-19:** aprovado: mesmo condomínio, reportes diferentes, sem cadeias; o duplicado fica Resolvido com "Reporte duplicado do #<id>" no histórico e o autor passa a co-reporter do original.
+- **Estados:** aprovado recusar reporte ou original Resolvido, com `409` `reporte_resolvido` ou `original_resolvido`.
+- **Co-reporter, reporters do original e concorrência:** aprovados como na [proposta de 2026-11-26](#us-22-marcar-reporte-como-duplicado): casos especiais do co-reporter, `co_reporters` só para o administrador e bloqueio dos dois reportes por ordem de id.
+- **Wireframe:** o ecrã 4 mostra «Resolvido» em vez de «Fechado».
+
+**Resultado:** DoR da US-05 e da US-22 cumprida, aprovada por Pedro Soares. A da US-05 foi registada depois da implementação, que já seguia estas propostas; a da US-22, antes.
+
+### US-29: Feed iCal do condomínio
+
+[Wireframe](design/us-29.html) ([PNG](design/us-29.png)) proposto
+
+- **Token derivado:** em vez de `condominio.calendario_token_hash` ([8.3](../sprintA/sprintA.md#83-modelo-de-dados)), guarda-se `condominio.calendario_token_versao` e o token é `HMAC-SHA256(SEGREDO_CALENDARIO, "{condominio_id}:{versao}")`, em base64 URL-safe (43 caracteres). Com só o hash, o link seria mostrado uma única vez e voltar a partilhá-lo obrigaria a regenerar, o que corta a subscrição a todo o condomínio, porque há um só token por condomínio. Continua sem token guardado em claro (10.5); regenerar incrementa a versão num só `UPDATE`. A troca muda o Technical Design, por isso foram atualizados o 8.3, o 8.4, o 8.8 e o TM-08 do 10.6 de [sprintA.md](../sprintA/sprintA.md).
+- **`SEGREDO_CALENDARIO`:** variável de ambiente da API, com pelo menos 32 caracteres e sem valor por omissão no código. Na VM fica no `.env` de `/opt/domuscast`, criado pelo `deploy.sh` com `openssl rand -hex 32` se ainda não existir, e o `docker-compose.prod.yml` recusa arrancar sem ele; o `docker-compose.yml` de desenvolvimento tem um valor fixo, só para uso local. Se faltar ou for curto, as três rotas do calendário respondem 503 e o resto da API continua a funcionar. Mudar o segredo invalida os links de todos os condomínios, por isso nunca se muda depois de criado.
+- **Ver o link:** novo `GET /condominios/{id}/calendario`, que devolve `{url}` ao administrador e aos residentes do condomínio; 401 sem credencial, 404 de outro condomínio, sem revelar que existe ([8.4](../sprintA/sprintA.md#84-api-esboço)). O residente vê-o no separador Reuniões, sem depender da US-27. Só o administrador regenera (`POST .../calendario/regenerar`, 200 com o novo `{url}`, 403 residente, 404 de outro condomínio), depois de confirmar. Para a app do residente saber o condomínio, `POST /identidades` passa a devolver também `condominio_id` (US-15); numa sessão criada antes disso, a app pede ao residente que peça o link ao administrador.
+- **Sem `webcal_url`:** a app não abre `webcal://` e o wireframe não o usa, por isso o contrato devolve só o `url` em `https`.
+- **Feed:** `GET /condominios/{id}/calendario.ics?token=`, sem credencial Bearer, porque as apps de calendário não a enviam. O parâmetro `token` é opcional (`token: str | None = None`), para um token em falta dar 404 e não 422, e compara-se com `hmac.compare_digest`. Token em falta, inválido, antigo ou de outro condomínio, e condomínio inexistente: 404 nos cinco casos, para não revelar que o condomínio existe (TM-01).
+- **429 só para tokens inválidos:** o Google Calendar e o Outlook vão buscar os feeds a partir de poucos IPs partilhados por todos os condomínios. A API verifica o token primeiro e um token válido nunca recebe 429; só os pedidos com token inválido contam para o limite de 20 por hora por IP. Assim, as subscrições antigas que continuam a pedir um link regenerado não bloqueiam o feed de outros condomínios pedido do mesmo IP.
+- **Token fora dos logs:** já garantido pelo T-07: o access log do uvicorn está desligado e a linha JSON de cada pedido regista o modelo da rota (`/condominios/{condominio_id}/calendario.ics`), nunca o caminho real nem a query string ([8.7](../sprintA/sprintA.md#87-observabilidade), TM-08). O Caddy não tem access log ativo.
+- **Conteúdo:** as reuniões dos últimos 12 meses e as futuras, qualquer que seja o `estado_sync`, porque o feed é o fallback da US-28. Cada reunião é um `VEVENT` com `UID` estável `reuniao-{id}@domuscast`, para não duplicar ao atualizar, e 2 horas de duração, porque a reunião não tem hora de fim. `SUMMARY` é sempre "Assembleia de condóminos", como na US-28, e `LOCATION` é o local; o evento não leva nomes, frações, estado da publicação nem texto da ata (TM-08). Gerado com a biblioteca `icalendar` (RFC 5545).
+- **Datas em UTC:** `reuniao.data_hora` está em UTC e `DTSTART` e `DTEND` são escritos em UTC, com o sufixo `Z`; sem fuso, a app de calendário trataria a hora como hora local de quem subscreve. `LAST-MODIFIED` usa `reuniao.atualizado_em`, que entrou com a US-28 (PR #129) e muda quando a reunião é alterada. As reuniões ainda não se editam (US-13), por isso `DTSTAMP` é `criado_em` e `SEQUENCE` é 0; `SEQUENCE` só deve subir quando houver edição de data, hora ou local, não quando muda o `estado_sync`.
+- **Migração:** `0010`, com `down_revision = "0009"`.
+- **Subscrever no telemóvel:** a app do Google Calendar para Android não subscreve por URL, por isso a app não abre o `webcal://`: mostra o link com "Copiar" e "Partilhar" e instruções para Google Calendar, Apple Calendar e Outlook. O ecrã avisa que uma reunião nova pode demorar até um dia a aparecer, porque o Google Calendar pode demorar até um dia a atualizar um calendário subscrito.
+- **Validação:** feed válido (parse do `.ics`), um evento por reunião com `UID` estável, horas em UTC, só data, hora e local, reuniões `pendente` e `alternativo` incluídas, isolamento entre condomínios, 404 igual para token em falta, inválido, antigo ou de outro condomínio, 429 só para tokens inválidos, token válido sem 429, regenerar invalida o anterior, residente não regenera (403), 503 sem `SEGREDO_CALENDARIO` e token ausente do log do pedido ao feed. Sucesso: subscrito no Google Calendar ou Outlook com o URL público da VM. App: TalkBack em PT-PT (gestos, ativação e anúncio dos erros).
+
+### US-18: Fila local sem Internet
+
+[Wireframe](design/us-18.html) ([PNG](design/us-18.png)) proposto. Os pontos seguintes são propostas para validação da equipa.
+
+- **Ponto de partida:** a fila da US-02 (`queue.db`, tabela `pending_reportes`) só guarda reportes sem foto, não guarda o autor e só é enviada quando o residente abre a lista de reportes. Quando o envio recebe um 4xx que não seja 401, o item é apagado sem aviso, o que contraria o "sem perda" do critério. A US-18 alarga-a a reuniões e áudio, com uma fila por tipo.
+- **Uma fila por tipo:** três tabelas no SQLite da app (`queue.db`): `pending_reportes` (a da US-02, alargada), `pending_reunioes` e `pending_audios`, cada uma com os campos do seu pedido. As três têm em comum `autor` (id da identidade ou do administrador e o papel), `idempotency_key` (nos reportes e nas reuniões), `ficheiro` (caminho da foto ou do áudio, copiado para a pasta privada da app), `estado` (`pendente` ou `recusado`), `motivo` e `criado_em`. Cada tabela tem colunas próprias em vez de um JSON genérico, como a fila da US-02 já faz. A migração da base local (versão 3) acrescenta as colunas novas a `pending_reportes`, preenchendo o autor com o da sessão atual, e cria as outras duas tabelas.
+- **Autor:** cada item guarda quem o criou e só é enviado com a credencial dessa mesma identidade ou administrador. Se o telemóvel entrar com outra identidade (por exemplo, depois de removido e identificado de novo com outro nome), os itens antigos não são enviados com a nova credencial, porque ficariam com o autor errado. A credencial continua só no armazenamento seguro; a fila não a copia.
+- **Envio:** um único serviço na app envia a fila, em vez do ecrã da lista de reportes. Corre ao arrancar a app, ao voltar ao primeiro plano, logo depois de guardar um item e, com a app aberta e itens pendentes, de 30 em 30 segundos, como a lista de reportes (US-03) e de reuniões (US-28). Um só envio de cada vez (trinco), para dois gatilhos seguidos não mandarem o mesmo item em paralelo. Sem envio com a app fechada: a sincronização em segundo plano é da US-11.
+- **Ordem dentro de cada tipo:** cada fila é enviada por `criado_em`, do mais antigo para o mais recente; entre tipos não há ordem garantida. É seguro porque nenhum item depende de outro tipo: o áudio só existe para reuniões que já estão no servidor (ver Áudio). Uma falha transitória (sem ligação, timeout, erro de TLS, 5xx, 429) para o envio dessa fila e o item volta a ser tentado na vez seguinte, sem passar à frente dos outros do mesmo tipo.
+- **Recusa definitiva sem perda:** um 4xx que não seja 401, 408 ou 429 (por exemplo 422, 403, 409 ou 413) marca o item como `recusado`, com o motivo da API, e o envio continua com o seguinte. O item não é apagado: aparece em "Por enviar" com o motivo, e o utilizador pode ver o texto ou remover o item. Uma reunião recusada (por exemplo, a data passou enquanto estava sem rede, 422) abre o formulário da US-13 com os dados preenchidos, para a reagendar.
+- **Identidade removida (US-23):** um 401 para o envio e marca os itens desse autor como `recusados` com "O seu acesso foi removido". Ficam no telemóvel e o ecrã "O seu acesso foi removido" indica quantos itens por enviar ficaram guardados. Não são enviados se a pessoa voltar a entrar, porque seria outra identidade.
+- **Reportes:** a foto (até 5 MB, já validada pela US-02) e o texto alternativo também entram na fila. Mantém-se a `Idempotency-Key` gerada quando o formulário é submetido pela primeira vez.
+- **Reuniões:** `POST /reunioes` passa a receber o cabeçalho `Idempotency-Key` (1 a 64 caracteres, obrigatório, como em `POST /reportes`), guardado na nova coluna `reuniao.idempotency_key`, única por condomínio. Um reenvio com a mesma chave devolve 200 com a reunião já criada, sem criar outra nem outro job `publicar_calendario`. Muda o 8.3 e o 8.4 de [sprintA.md](../sprintA/sprintA.md), a atualizar depois da aprovação. Migração com o número seguinte ao da US-29 (hoje `0011`). A data continua a ser validada pela API no momento do envio. Sem ligação, o ecrã da US-13 deixa de mostrar o erro e passa a guardar a reunião na fila.
+- **Áudio:** só para reuniões que já estão no servidor; o ecrã da ata não existe para uma reunião ainda na fila, por isso não há dependências entre itens. O ficheiro (até 200 MB, MP3, M4A ou WAV, como na US-10) é copiado para a pasta da app. O reenvio é idempotente sem chave nova: a US-10 compara o SHA-256 do áudio e devolve a mesma ata. `409 audio_diferente` ou `409 ata_ja_aprovada` marcam o item como `recusado`. Depende do PR #130 (US-10).
+- **Ver o que falta enviar:** uma faixa "Por enviar (n)" no topo da lista de reportes (residente) e da lista de reuniões (administrador) abre o ecrã "Por enviar", com o estado de cada item. Ao guardar sem ligação, a app mostra "Sem ligação. O reporte fica guardado e é enviado quando a ligação voltar." (texto já usado na US-02), com a variante para a reunião e para o áudio. O item enviado sai da fila e os ficheiros copiados são apagados.
+- **Lista de reportes sem ligação:** a lista de reportes passa a ficar guardada no telemóvel, como a US-28 fez para as reuniões (`reunioes_cache.dart`), e cumpre a nota do wireframe da US-03 ("a cache da última lista é da US-18"). Não é um critério do Product Backlog; a proposta é incluí-la nesta US. A fila envia o que se cria; a cache mostra o que já veio do servidor.
+  - **O que se guarda:** a última lista recebida de `GET /reportes`, em JSON, numa tabela `ultima_lista` de `reportes.db`, com a data em que foi recebida. Só texto (descrição, estado, datas, autor quando visível); as fotos não, para não ocupar espaço, e o cartão mostra "Foto disponível com ligação".
+  - **Chave:** a sessão (id da identidade ou do administrador) e os filtros (`filtro` e `estado`), porque os filtros são aplicados pela API. Guardar só por condomínio, como na US-28, não chega: o administrador vê o nome e a fração de cada autor e o residente não (US-09), por isso a lista de uma sessão nunca pode aparecer a outra no mesmo telemóvel.
+  - **Quando se mostra:** nas mesmas falhas da US-28: sem ligação, 5xx, timeout de 15 s, erro de TLS ou resposta que não é JSON. Um 4xx não usa a lista guardada. Aparece com o aviso "Sem ligação. A mostrar a lista guardada de DD/MM às HH:MM.", com a data, porque os estados dos reportes mudam. A atualização de 30 em 30 segundos da US-03 continua e o aviso desaparece quando a lista volta. Um filtro que nunca foi carregado com ligação mostra "Sem lista guardada para este filtro."
+  - **Detalhe:** abrir um reporte sem ligação mostra os dados que estão na lista guardada e "O histórico precisa de ligação"; o histórico (US-05) não é guardado.
+  - **Apagar:** quando a identidade é removida (401, US-23), a lista guardada dessa sessão é apagada, porque a pessoa deixou de ter acesso aos reportes do condomínio. Os itens da fila ficam, como pede o critério.
+  - **Tamanho:** cada combinação de filtros guarda só a última lista, que substitui a anterior; sem paginação, a lista é pequena (US-03).
+- **Fora:** editar um item na fila antes de ser enviado; envio com a app fechada (US-11).
+- **Validação:** testes da app com as filas em memória (ordem dentro de cada tipo, paragem na falha transitória, item `recusado` sem perda, 401 recusa só os itens desse autor, itens de outra identidade não enviados, um só envio de cada vez, migração de `pending_reportes`) e da lista guardada (mostrada sem ligação, 5xx, timeout, TLS e resposta que não é JSON, não usada com 4xx, lista de outra sessão nunca aparece, filtro sem lista guardada, aviso com a data e que desaparece quando a ligação volta, apagada com 401). pytest: `Idempotency-Key` em `POST /reunioes` (reenvio devolve a mesma reunião, um só job, 422 sem cabeçalho, chave igual noutro condomínio não colide). Teste de resiliência ([5.4](../sprintA/sprintA.md#54-critérios-de-sucesso)) no emulador em modo de avião: 3 reportes (um com foto), 1 reunião e 1 áudio; ao repor a ligação, contar na base de dados 0 perdidos e 0 duplicados. Reenvio depois de a API ter gravado mas a resposta não ter chegado (API parada a meio): sem duplicado. App: TalkBack em PT-PT (faixa "Por enviar", ativação, anúncio do item recusado e do aviso da lista guardada).
+
+### US-31: Modo degradado da app
+
+[Wireframe](design/us-31.html) ([PNG](design/us-31.png)) proposto. Os pontos seguintes são propostas para validação da equipa.
+
+- **Ponto de partida:** parte do modo degradado já existe. A US-28 mostra o estado `alternativo` em cada reunião, guarda a última lista no telemóvel e regista cada falha com `componente: "calendario"`; a US-10 mostra `falhou_transcricao` e "Tentar transcrição novamente"; a US-25 dá a ata manual. A US-31 fecha o que falta entre elas, sem repetir esse trabalho.
+- **Só o administrador:** a IA e a publicação no calendário só dizem respeito ao administrador. O residente recebe a reunião pelo feed iCal (US-29) e a ata só depois de aprovada, por isso não vê avisos de modo degradado; o "sem ligação" do residente já está nas US-03 e US-28.
+- **Calendário em baixo:** além do estado em cada reunião, o separador Reuniões do administrador mostra no topo "Calendário externo indisponível. As reuniões continuam no feed iCal e a publicação volta a ser tentada automaticamente." enquanto houver reuniões futuras `alternativo`. Texto em linguagem simples; a expressão "modo degradado" não aparece na app.
+- **Tentar mais tarde:** hoje, à 5.ª falha, o job fica `falhou` e a reunião `alternativo` para sempre: se o serviço voltar 20 minutos depois, a reunião nunca chega ao calendário externo. Isto contradiz o Workflow 4 e o 8.6 ("regista o erro e tenta mais tarde") e deixaria o aviso do topo a prometer uma nova tentativa que não existe. Proposta:
+  - **Quem e quando:** o Worker do calendário (US-28), que já está sempre a correr, procura de hora a hora as reuniões `alternativo` com data no futuro.
+  - **O quê:** repõe como `pendente` o job que já existe (`publicar_calendario:{id}`), para uma única tentativa, sem novo ciclo de 5. Reutilizar o job mantém a chave de idempotência, sem jobs duplicados; o evento também não duplica, porque o id é `domuscast<id>` e o `409` do simulador conta como já publicado (US-28).
+  - **Resultado:** se resultar, a reunião passa a `sincronizada` e, na lista seguinte (de 30 em 30 segundos), o cartão fica verde e o aviso do topo desaparece, sem ação do administrador. Se falhar, continua `alternativo` e volta a ser tentada na hora seguinte. Cada tentativa fica no log como na US-28.
+  - **Porquê estes valores:** só reuniões futuras, porque publicar uma assembleia que já passou não serve para nada e assim a lista não cresce; uma só tentativa, porque o serviço já falhou 5 vezes e, se tiver voltado, uma basta; de hora a hora, como compromisso entre não insistir num serviço em baixo e não deixar uma reunião próxima muitas horas sem calendário. Automático e não um botão "Tentar publicar de novo", porque o botão precisaria de um endpoint novo e obrigava o administrador a lembrar-se.
+  - **Em aberto para a equipa:** o intervalo (por exemplo, 30 minutos em vez de 1 hora), o número de tentativas por ciclo e se há um limite (por exemplo, parar 24 horas antes da reunião). A mudança é no Worker da US-28 (Pedro Soares), a fazer nesta US.
+- **IA em baixo, antes das 5 tentativas:** a US-10 só mostra a falha no fim, que com as esperas de 1, 2, 4 e 8 minutos chega ao fim de cerca de 15 minutos. Proposta: depois da primeira falha, o ecrã da ata mostra "O serviço de IA não respondeu. Nova tentativa às HH:MM (tentativa 2 de 5). Pode escrever a ata manualmente." Para isso, `GET /reunioes/{id}/ata` passa a devolver `tentativas` e `proxima_tentativa_em` também enquanto a ata está `a_transcrever` (hoje só os devolve depois de falhar). É um campo no endpoint que já existe, não um endpoint novo.
+- **Ata manual com a IA a tentar:** o critério diz que, com a IA em baixo, a ata manual está disponível, mas a US-25 responde `409 ata_em_processamento` enquanto houver um job ativo. Proposta: depois de pelo menos uma falha, `PUT /reunioes/{id}/ata` com uma ata manual é aceite, passa a ata a `origem=manual` e fecha o job da transcrição como `falhou`, com `erro` "substituida_por_ata_manual" (sem novo estado de job); o Worker, antes de gravar, confirma com a linha bloqueada que a ata continua `origem=ia` e, se não, descarta o resultado. Durante a primeira tentativa, o `409` mantém-se, para não se perder uma transcrição que está a correr bem. Muda a US-25 e o Worker da US-10.
+- **Logs:** os dois Workers usam o mesmo formato JSON, com `timestamp`, `componente`, `evento` e o id do objeto. O Worker da US-28 já usa `componente: "calendario"`; o da US-10 usa `"worker"` e passa a `"ia"`. A US-28 já distingue cada falha (`tentativa_falhou`) da entrada em modo degradado (`publicacao_falhou`); a US-10 regista `transcricao_falhou` nos dois casos e passa a usar `tentativa_falhou` nas falhas intermédias. A recuperação de uma reunião `alternativo` fica como `publicada`, com o estado anterior. Sem áudio, transcrição nem nomes no log (8.6).
+- **Critério "tenta outra alternativa antes de degradar":** no calendário, o feed iCal não é tentado, está sempre disponível; na IA não há segundo fornecedor (ADR-010). Proposta de redação no Product Backlog: "Antes de degradar, o sistema usa a alternativa que existe: no calendário, a reunião continua no feed iCal (US-29) e, sem acesso à API, nos dados locais; na IA, a ata manual (US-25)." A alterar no [Product Backlog](../backlog.md) só depois da aprovação.
+- **Injetar a falha da IA:** o simulador do calendário já tem `/_chaos`, mas a OpenAI não tem forma de falhar a pedido. Proposta: o endereço da OpenAI passa a vir da variável `OPENAI_BASE_URL` (por omissão `https://api.openai.com/v1`); para a demonstração aponta para o simulador, que no modo `indisponivel` responde 503 também em `/ia/*`. O Worker da US-10 ganha o `WORKER_BACKOFF_UNIDADE_S` da US-28, para as esperas serem em segundos na demonstração.
+- **Dependências:** US-28 (concluída), US-10 (PR #130) e US-25 (à espera da US-10). A DoR pode fechar antes, mas a US-31 só fica concluída depois dessas entrarem.
+- **Estimativa:** com a nova tentativa de hora a hora, a ata manual durante as tentativas e o simulador da IA, os 2 SP parecem curtos. Proposta: 3 SP.
+- **Validação:** pytest: reunião `alternativo` futura volta a ser tentada uma vez por hora e passa a `sincronizada`, reunião passada não é tentada; `tentativas` e `proxima_tentativa_em` em `a_transcrever`; ata manual aceite depois de uma falha e `409` durante a primeira tentativa; o Worker não grava sobre uma ata manual; formato dos logs com `timestamp` e `componente` nos dois Workers. Docker: simulador `indisponivel` para o calendário e para a IA, com screenshots dos avisos e da recuperação ao voltar a `ok`. App: aviso no topo das reuniões, aviso de nova tentativa e "Escrever ata manualmente"; TalkBack em PT-PT (avisos anunciados ao aparecer, ativação do botão).
+
+## 2026-11-27
+
+**Participantes:** Pedro Soares, Luis Santos, Pedro Costa, Marco Garcia e Leonardo Costa.
+
+### T-06: Testes end-to-end da jornada principal
+
+- **Porquê:** o entregável 10 do Sprint 2 pede testes unitários, de integração e end-to-end relevantes. A CI só fazia `docker compose up` e chamava `/health`; não havia nenhum teste da jornada contra a stack a correr.
+- **Item técnico e não US:** não muda comportamento para o utilizador, por isso fica como T-06 (EP-04, issue #157), a seguir aos T-01 a T-05 do Sprint C, para os IDs não se repetirem.
+- **Âmbito:** só por HTTP contra os containers reais (API, `worker-calendario`, simulador e PostgreSQL), sem importar o código da API. Cobre a jornada do reporte (US-01, US-15, US-02, US-03, US-05, US-09), a publicação da reunião no calendário (US-13, US-28) e a condição de falha do calendário, com a recuperação.
+- **Tempo do job:** com `WORKER_BACKOFF_UNIDADE_S=1` as 5 tentativas do calendário cabem em cerca de 15 s; os quatro testes correm em menos de 30 s.
+- **Testes de UI:** ficam fora. Os ecrãs têm testes de widget e evidências no emulador; um teste no emulador na CI teria um custo de tempo e de estabilidade desproporcionado para este sprint.
+- **Sobreposição com o T-03 (Sprint C):** o T-03 previa automatizar na CI o calendário em baixo até `alternativo`. Essa parte fica feita aqui (`test_calendario_indisponivel_passa_a_alternativo` e `test_calendario_recupera_depois_de_falhar`), por isso o T-03 parte de `tests_e2e/` e deixa de a contar; o âmbito do T-03 foi ajustado no [Sprint C Backlog](../sprintC/backlog.md) e no [refinamento do Sprint C](../sprintC/refinamento.md#t-03-t-04-e-t-05-operação).
+- **Prova da tentativa falhada:** o simulador passa a contar os pedidos de criação por calendário (`GET /_chaos`, campo `pedidos`), também os que falham. O teste de recuperação espera que o Worker tenha tentado pelo menos uma vez com o serviço em baixo antes de o repor, em vez de esperar um tempo fixo. Acrescentado depois da revisão do PR #158.
+
+**Resultado:** DoR do T-06 cumprida, aprovada por Pedro Soares com a concordância dos participantes.
+
+### T-07: Logs estruturados e métricas iniciais na API e no Worker
+
+- **Porquê:** o entregável 12 do Sprint 2 pede logs estruturados, health checks e métricas iniciais. Os health checks já existiam (`/health` na API e nos workers, com a base de dados), mas a API só escrevia as linhas de texto do uvicorn, sem `request_id`, e nem a API nem o `worker-calendario` tinham `/metrics`.
+- **Item técnico, Must:** não muda comportamento para o utilizador, por isso fica como T-07 (EP-04, issue #159); é Must porque é um entregável obrigatório do sprint.
+- **Modelo da rota e não o caminho:** o log e as etiquetas das métricas usam `/reportes/{reporte_id}` e não `/reportes/12?token=...`, porque os caminhos têm ids e, no feed iCal, tokens (TM-08); também mantém as séries das métricas em número limitado. O access log do uvicorn fica desligado, porque é ele que escreve a query string.
+- **Só ids, nunca nomes:** o log leva o `identidade_id` ou o `administrador_id` de quem fez o pedido, como pede 8.7.
+- **`/metrics` só na rede interna:** o Caddy responde 404 a `/metrics*`; o Prometheus do T-05 (Sprint C) lê-o dentro do Compose.
+- **Motivo das falhas por categoria:** `integracao_falhas_total` guarda só `indisponivel`, `atrasado`, `incompleto`, `invalido` ou `recusado`, sem o detalhe, para as etiquetas não crescerem sem limite.
+- **Efeito no Sprint C:** o `/metrics` deixa de fazer parte do T-05, que passa de 3 para 2 SP ([refinamento do Sprint C](../sprintC/refinamento.md#2026-11-27)).
+
+**Resultado:** DoR do T-07 cumprida, aprovada por Pedro Soares com a concordância dos participantes.
+
+### T-08: Relatórios dos testes e cobertura nos resultados da pipeline
+
+- **Porquê:** os testes já faziam a pipeline falhar, mas a prova de que passaram estava só no log de cada job, que é longo de ler e desaparece com o tempo. Os entregáveis 10 e 11 do Sprint 2 (testes e CI/CD) mostram-se melhor com um resumo por run.
+- **Item técnico e não defect:** nenhum documento pedia relatórios de testes, por isso não há um comportamento esperado que falhe (o critério do template de defect). Fica como T-08 (EP-04, issue #160), Should, porque os testes já correm e já bloqueiam.
+- **Âmbito:** relatório JUnit do pytest (API em SQLite, em PostgreSQL e end-to-end), JSON do `flutter test` e cobertura de linhas da API (`pytest-cov`), como artefactos e com um resumo no Summary, também quando os testes falham. Ficam fora os relatórios de lint, Semgrep, Trivy e gitleaks: já falham o job quando encontram algo, e um relatório vazio não prova nada.
+- **Cobertura sem mínimo:** informativa, para não bloquear PRs por uma percentagem.
+- **Sem actions de terceiros novas:** o resumo é um script do repositório (`.github/scripts/resumo-testes.py`), testado em `tests.sh`; a única action nova é a oficial `actions/upload-artifact`, fixada ao SHA.
+- **Nomes da pipeline:** no mesmo item, os workflows passam a numerados pela ordem do fluxo, os jobs ao formato `Área: o quê` e todos os passos têm nome, porque os nomes antigos não diziam o que cada workflow faz. Os nomes dos jobs são os das verificações obrigatórias da `main`; `Pipeline: testes dos scripts` passa também a obrigatória.
+
+**Resultado:** DoR do T-08 cumprida, aprovada por Pedro Soares com a concordância dos participantes.

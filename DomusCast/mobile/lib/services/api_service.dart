@@ -37,12 +37,83 @@ class ApiService {
 
   /// US-09: o residente recebe `autor_nome` só se o autor o mostrou e nunca a
   /// `fracao`; `meu` indica os seus reportes. O administrador recebe nome e fração.
-  Future<List<Map<String, dynamic>>> getReportes({String? credencial}) async {
+  Future<List<Map<String, dynamic>>> getReportes({
+    String? credencial,
+    String filtro = 'todos',
+    String? estado,
+  }) async {
+    final query = <String, String>{
+      if (filtro != 'todos') 'filtro': filtro,
+      if (estado != null) 'estado': estado,
+    };
     final r = await _client.get(
-      Uri.parse('$baseUrl/reportes'),
+      Uri.parse('$baseUrl/reportes')
+          .replace(queryParameters: query.isEmpty ? null : query),
       headers: credencial == null ? null : _auth(credencial),
     );
     return (_corpo(r, 200) as List<dynamic>).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> getReporte(int id, {String? credencial}) async {
+    final r = await _client.get(
+      Uri.parse('$baseUrl/reportes/$id'),
+      headers: credencial == null ? null : _auth(credencial),
+    );
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
+  /// US-05: o administrador avança o estado e regista uma nota (1 a 500 caracteres).
+  /// Devolve o detalhe atualizado, com o histórico.
+  /// Erros: 403 residente, 404 reporte de outro condomínio, 409 com `codigo`
+  /// `transicao_invalida` ou `reporte_resolvido`, 422 nota inválida, 503 base de dados.
+  Future<Map<String, dynamic>> mudarEstado({
+    required String credencial,
+    required int reporteId,
+    required String estado,
+    required String nota,
+  }) async {
+    final r = await _client
+        .patch(
+          Uri.parse('$baseUrl/reportes/$reporteId/estado'),
+          headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+          body: jsonEncode({'estado': estado, 'nota': nota}),
+        )
+        // Numa rede que não responde, o pedido não fica pendurado: a app mostra
+        // que a alteração não foi confirmada (TimeoutException).
+        .timeout(timeoutMudarEstado);
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
+  /// Tempo máximo à espera da confirmação de `mudarEstado`.
+  static const timeoutMudarEstado = Duration(seconds: 15);
+
+  /// US-22: o administrador fecha [reporteId] como duplicado de [originalId].
+  /// Devolve o detalhe do reporte, já Resolvido e ligado ao original.
+  /// Erros: 403 residente, 404 reporte ou original inexistente ou de outro
+  /// condomínio, 409 com `codigo` `reporte_igual`, `reporte_ja_duplicado`,
+  /// `original_ja_duplicado`, `reporte_resolvido` ou `original_resolvido`, 503.
+  Future<Map<String, dynamic>> marcarDuplicado({
+    required String credencial,
+    required int reporteId,
+    required int originalId,
+  }) async {
+    final r = await _client
+        .post(
+          Uri.parse('$baseUrl/reportes/$reporteId/duplicado'),
+          headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+          body: jsonEncode({'original_id': originalId}),
+        )
+        .timeout(timeoutMudarEstado);
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
+  Future<Uint8List> getReporteFoto(int id, {String? credencial}) async {
+    final r = await _client.get(
+      Uri.parse('$baseUrl/reportes/$id/foto'),
+      headers: credencial == null ? null : _auth(credencial),
+    );
+    if (r.statusCode != 200) throw _apiException(r);
+    return r.bodyBytes;
   }
 
   /// Erros: 401 sem credencial válida, 403 administrador, 422 dados inválidos.
@@ -234,18 +305,27 @@ class ApiService {
 
   // --- US-13: reuniões -------------------------------------------------------
 
-  /// Reuniões por data: `{id, data_hora, local, estado_sync, criado_em}`.
-  /// Sem [desde], só as de hoje em diante; com [desde], as criadas desde essa data,
-  /// incluindo as que já passaram (a ata de uma assembleia é feita depois dela).
+  /// Reuniões do condomínio, por data:
+  /// `{id, data_hora, local, estado_sync, criado_em, atualizado_em}`.
+  /// Sem [desde], só as de hoje em diante; com [desde], as criadas ou alteradas
+  /// desde essa data (`atualizado_em`), incluindo as que já passaram (a ata de uma
+  /// assembleia é feita depois dela, US-24).
   Future<List<Map<String, dynamic>>> getReunioes(String credencial, {DateTime? desde}) async {
-    final r = await _client.get(
-      Uri.parse('$baseUrl/reunioes').replace(
-        queryParameters: desde == null ? null : {'desde': desde.toUtc().toIso8601String()},
-      ),
-      headers: _auth(credencial),
-    );
+    final r = await _client
+        .get(
+          Uri.parse('$baseUrl/reunioes').replace(
+            queryParameters: desde == null ? null : {'desde': desde.toUtc().toIso8601String()},
+          ),
+          headers: _auth(credencial),
+        )
+        // Uma API que não responde (em vez de recusar a ligação) não deixa o
+        // ecrã a carregar: lança TimeoutException e a app mostra a lista guardada.
+        .timeout(timeoutReunioes);
     return (_corpo(r, 200) as List<dynamic>).cast<Map<String, dynamic>>();
   }
+
+  /// Tempo máximo à espera de `getReunioes` (US-28).
+  static const timeoutReunioes = Duration(seconds: 15);
 
   // --- US-24: rever e aprovar a ata ------------------------------------------
 

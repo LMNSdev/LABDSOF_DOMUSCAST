@@ -83,12 +83,12 @@
         </mxGraphModel>
     </diagram>
     <diagram id="td2" name="2. Vista de contentores">
-        <mxGraphModel dx="1302" dy="1077" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="800" math="0" shadow="0">
+        <mxGraphModel dx="1400" dy="1100" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1420" pageHeight="880" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
-                <mxCell id="td2-2" parent="1" style="text;html=1;fontSize=16;fontStyle=1;align=left;" value="Technical Design 8.2 - Vista de contentores: App, API, Worker, PostgreSQL, volume de ficheiros, Prometheus e Grafana" vertex="1">
-                    <mxGeometry height="30" width="1100" x="40" y="20" as="geometry"/>
+                <mxCell id="td2-2" parent="1" style="text;html=1;fontSize=16;fontStyle=1;align=left;" value="Technical Design 8.2 - Vista de contentores no fim do Sprint B: App, API, dois processos Worker, PostgreSQL, volume e simulador de calendário" vertex="1">
+                    <mxGeometry height="30" width="1300" x="40" y="20" as="geometry"/>
                 </mxCell>
                 <mxCell id="td2-3" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#999999;dashed=1;verticalAlign=top;align=left;spacingLeft=8;fontStyle=1;" value="Dispositivo" vertex="1">
                     <mxGeometry height="200" width="260" x="40" y="80" as="geometry"/>
@@ -97,85 +97,95 @@
                     <mxGeometry height="130" width="220" x="60" y="115" as="geometry"/>
                 </mxCell>
                 <mxCell id="td2-5" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#999999;dashed=1;verticalAlign=top;align=left;spacingLeft=8;fontStyle=1;" value="Backend (Docker Compose)" vertex="1">
-                    <mxGeometry height="640" width="640" x="380" y="80" as="geometry"/>
+                    <mxGeometry height="760" width="680" x="380" y="80" as="geometry"/>
                 </mxCell>
-                <mxCell id="td2-6" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="API (FastAPI)&lt;br&gt;&lt;br&gt;REST, autenticação, autorização,&lt;br&gt;validação, regras de negócio,&lt;br&gt;cria jobs no outbox, publica o feed iCal" vertex="1">
-                    <mxGeometry height="120" width="240" x="410" y="120" as="geometry"/>
+                <mxCell id="td2-6" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="API (FastAPI)&lt;br&gt;&lt;br&gt;REST, autenticação, autorização,&lt;br&gt;validação, regras de negócio,&lt;br&gt;cria jobs no outbox, publica o feed iCal,&lt;br&gt;logs JSON, /health e /metrics" vertex="1">
+                    <mxGeometry height="120" width="260" x="410" y="120" as="geometry"/>
                 </mxCell>
                 <mxCell id="td2-7" parent="1" style="shape=folder;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;tabWidth=60;tabHeight=14;" value="Volume media&lt;br&gt;fotos e áudios" vertex="1">
-                    <mxGeometry height="90" width="240" x="410" y="300" as="geometry"/>
+                    <mxGeometry height="80" width="260" x="410" y="290" as="geometry"/>
                 </mxCell>
-                <mxCell id="td2-8" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="Worker (Python)&lt;br&gt;&lt;br&gt;consome a tabela job: transcrição&lt;br&gt;e rascunho via IA, calendário,&lt;br&gt;limpeza por retenção" vertex="1">
-                    <mxGeometry height="120" width="240" x="410" y="450" as="geometry"/>
+                <mxCell id="td2-8" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="worker (Python): transcrição&lt;br&gt;&lt;br&gt;jobs transcrever: transcrição e&lt;br&gt;rascunho de ata via IA (US-10),&lt;br&gt;apaga os áudios das atas aprovadas" vertex="1">
+                    <mxGeometry height="100" width="260" x="410" y="420" as="geometry"/>
+                </mxCell>
+                <mxCell id="td2-25" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="worker-calendario (Python)&lt;br&gt;&lt;br&gt;jobs publicar_calendario:&lt;br&gt;publica as reuniões no calendário (US-28)" vertex="1">
+                    <mxGeometry height="90" width="260" x="410" y="570" as="geometry"/>
                 </mxCell>
                 <mxCell id="td2-9" parent="1" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#fff2cc;strokeColor=#d6b656;" value="PostgreSQL&lt;br&gt;dados + tabela job" vertex="1">
-                    <mxGeometry height="110" width="160" x="780" y="125" as="geometry"/>
+                    <mxGeometry height="110" width="160" x="820" y="125" as="geometry"/>
+                </mxCell>
+                <mxCell id="td2-11" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" value="calendario&lt;br&gt;simulador do serviço de calendário&lt;br&gt;(falhas a pedido em /_chaos)" vertex="1">
+                    <mxGeometry height="70" width="210" x="820" y="580" as="geometry"/>
                 </mxCell>
                 <mxCell id="td2-10" parent="1" style="ellipse;shape=cloud;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" value="Serviço de IA&lt;br&gt;(OpenAI)" vertex="1">
-                    <mxGeometry height="80" width="200" x="1090" y="500" as="geometry"/>
+                    <mxGeometry height="80" width="200" x="1110" y="420" as="geometry"/>
                 </mxCell>
-                <mxCell id="td2-11" parent="1" style="ellipse;shape=cloud;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" value="Simulador de calendário&lt;br&gt;(contentor)" vertex="1">
-                    <mxGeometry height="80" width="200" x="1090" y="600" as="geometry"/>
+                <mxCell id="td2-20" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;dashed=1;fontColor=#666666;" value="Prometheus&lt;br&gt;(Sprint C, T-05)" vertex="1">
+                    <mxGeometry height="60" width="140" x="470" y="740" as="geometry"/>
                 </mxCell>
-                <mxCell id="td2-19" parent="1" style="text;html=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=11;" value="API e Worker partilham o mesmo código Python e a mesma imagem Docker; arrancam como contentores separados (ADR-004). PostgreSQL é a única base de dados e serve de fila de jobs (ADR-005). Só o Worker chama a IA (áudio para transcrição, texto para o rascunho) e o serviço de calendário. Prometheus recolhe /metrics de API e Worker; Grafana mostra o dashboard operacional." vertex="1">
-                    <mxGeometry height="140" width="300" x="40" y="310" as="geometry"/>
+                <mxCell id="td2-21" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;dashed=1;fontColor=#666666;" value="Grafana&lt;br&gt;(Sprint C, T-05)" vertex="1">
+                    <mxGeometry height="60" width="140" x="700" y="740" as="geometry"/>
                 </mxCell>
-                <mxCell id="td2-20" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" value="Prometheus" vertex="1">
-                    <mxGeometry height="50" width="130" x="465" y="640" as="geometry"/>
+                <mxCell id="td2-19" parent="1" style="text;html=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=11;" value="API e os dois processos do Worker partilham o mesmo código Python e a mesma imagem Docker; arrancam como contentores separados (ADR-004). Cada processo do Worker só consome os jobs do seu tipo, para uma transcrição longa não atrasar a publicação de uma reunião. PostgreSQL é a única base de dados e serve de fila de jobs (ADR-005). Só o Worker chama a IA e o serviço de calendário. API e workers expõem /health e /metrics (T-07); Prometheus e Grafana, a tracejado, entram no Sprint C (T-05)." vertex="1">
+                    <mxGeometry height="230" width="310" x="40" y="310" as="geometry"/>
                 </mxCell>
-                <mxCell id="td2-21" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" value="Grafana" vertex="1">
-                    <mxGeometry height="50" width="130" x="680" y="640" as="geometry"/>
-                </mxCell>
-                <mxCell id="td2-22" edge="1" parent="1" source="td2-20" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;dashed=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" target="td2-8" value="scrape /metrics">
+                <mxCell id="td2-12" edge="1" parent="1" source="td2-4" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="td2-6" value="REST/JSON (síncrono)">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="td2-23" edge="1" parent="1" source="td2-20" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;dashed=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.15;entryY=1;entryDx=0;entryDy=0;" target="td2-6" value="scrape /metrics">
+                <mxCell id="td2-13" edge="1" parent="1" source="td2-6" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1;exitY=0.4;exitDx=0;exitDy=0;entryX=0;entryY=0.4;entryDx=0;entryDy=0;" target="td2-9" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="td2-14" edge="1" parent="1" source="td2-6" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="td2-7" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="td2-15" edge="1" parent="1" source="td2-8" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" target="td2-7" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="td2-16" edge="1" parent="1" source="td2-8" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1;exitY=0.25;exitDx=0;exitDy=0;entryX=0;entryY=0.7;entryDx=0;entryDy=0;" target="td2-9" value="tabela job">
                     <mxGeometry relative="1" as="geometry">
                         <Array as="points">
-                            <mxPoint x="395" y="665"/>
-                            <mxPoint x="395" y="270"/>
-                            <mxPoint x="446" y="270"/>
+                            <mxPoint x="760" y="445"/>
+                            <mxPoint x="760" y="202"/>
                         </Array>
                     </mxGeometry>
+                </mxCell>
+                <mxCell id="td2-26" edge="1" parent="1" source="td2-25" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1;exitY=0.2;exitDx=0;exitDy=0;entryX=0;entryY=0.88;entryDx=0;entryDy=0;" target="td2-9" value="tabela job">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="790" y="588"/>
+                            <mxPoint x="790" y="222"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="td2-17" edge="1" parent="1" source="td2-8" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1;exitY=0.8;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="td2-10" value="">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1080" y="500"/>
+                            <mxPoint x="1080" y="460"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="td2-18" edge="1" parent="1" source="td2-25" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1;exitY=0.75;exitDx=0;exitDy=0;entryX=0;entryY=0.75;entryDx=0;entryDy=0;" target="td2-11" value="">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="760" y="638"/>
+                            <mxPoint x="760" y="633"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="td2-23" edge="1" parent="1" source="td2-20" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;dashed=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.75;entryDx=0;entryDy=0;" target="td2-6" value="/metrics">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="395" y="770"/>
+                            <mxPoint x="395" y="210"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="td2-22" edge="1" parent="1" source="td2-20" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;dashed=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" target="td2-25" value="/metrics">
+                    <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
                 <mxCell id="td2-24" edge="1" parent="1" source="td2-21" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;dashed=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="td2-20" value="consulta">
                     <mxGeometry relative="1" as="geometry"/>
-                </mxCell>
-                <mxCell id="td2-12" edge="1" parent="1" source="td2-4" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1.0000;exitY=0.5000;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;entryPerimeter=0;" target="td2-6" value="REST/JSON (síncrono)">
-                    <mxGeometry relative="1" as="geometry"/>
-                </mxCell>
-                <mxCell id="td2-13" edge="1" parent="1" source="td2-6" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1.0000;exitY=0.5000;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;entryPerimeter=0;" target="td2-9" value="">
-                    <mxGeometry relative="1" as="geometry"/>
-                </mxCell>
-                <mxCell id="td2-14" edge="1" parent="1" source="td2-6" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;entryPerimeter=0;" target="td2-7" value="">
-                    <mxGeometry relative="1" as="geometry"/>
-                </mxCell>
-                <mxCell id="td2-15" edge="1" parent="1" source="td2-8" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0.5000;exitY=0.0000;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5000;entryY=1.0000;entryDx=0;entryDy=0;entryPerimeter=0;" target="td2-7" value="">
-                    <mxGeometry relative="1" as="geometry"/>
-                </mxCell>
-                <mxCell id="td2-16" edge="1" parent="1" source="td2-8" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1.0000;exitY=0.2500;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0000;entryY=0.8818;entryDx=0;entryDy=0;entryPerimeter=0;" target="td2-9" value="tabela job">
-                    <mxGeometry relative="1" as="geometry">
-                        <Array as="points">
-                            <mxPoint x="720" y="480"/>
-                            <mxPoint x="720" y="222"/>
-                        </Array>
-                    </mxGeometry>
-                </mxCell>
-                <mxCell id="td2-17" edge="1" parent="1" source="td2-8" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1.0000;exitY=0.5833;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;entryPerimeter=0;" target="td2-10" value="">
-                    <mxGeometry relative="1" as="geometry">
-                        <Array as="points">
-                            <mxPoint x="1050" y="520"/>
-                            <mxPoint x="1050" y="540"/>
-                        </Array>
-                    </mxGeometry>
-                </mxCell>
-                <mxCell id="td2-18" edge="1" parent="1" source="td2-8" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1.0000;exitY=0.8750;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;entryPerimeter=0;" target="td2-11" value="">
-                    <mxGeometry relative="1" as="geometry">
-                        <Array as="points">
-                            <mxPoint x="1060" y="555"/>
-                            <mxPoint x="1060" y="640"/>
-                        </Array>
-                    </mxGeometry>
                 </mxCell>
             </root>
         </mxGraphModel>
@@ -402,114 +412,154 @@
         </mxGraphModel>
     </diagram>
     <diagram id="td5" name="5. Vista de deployment">
-        <mxGraphModel dx="1375" dy="1138" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1420" pageHeight="780" math="0" shadow="0">
+        <mxGraphModel dx="1400" dy="1100" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1460" pageHeight="900" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
-                <mxCell id="td5-2" parent="1" style="text;html=1;fontSize=16;fontStyle=1;align=left;" value="Technical Design 8.8 - Vista de deployment: pipeline, contentores e app" vertex="1">
-                    <mxGeometry height="30" width="1100" x="40" y="20" as="geometry"/>
+                <mxCell id="td5-2" parent="1" style="text;html=1;fontSize=16;fontStyle=1;align=left;" value="Technical Design 8.8 - Vista de deployment no fim do Sprint B: workflows do GitHub Actions, VM Azure com Docker Compose e app" vertex="1">
+                    <mxGeometry height="30" width="1300" x="40" y="20" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-3" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#999999;dashed=1;verticalAlign=top;align=left;spacingLeft=8;fontStyle=1;" value="GitHub Actions" vertex="1">
-                    <mxGeometry height="150" width="1060" x="40" y="70" as="geometry"/>
+                <mxCell id="td5-3" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#999999;dashed=1;verticalAlign=top;align=left;spacingLeft=8;fontStyle=1;" value="GitHub Actions (workflows numerados)" vertex="1">
+                    <mxGeometry height="170" width="1120" x="40" y="70" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="lint + testes&lt;br&gt;ruff, pytest,&lt;br&gt;flutter analyze/test" vertex="1">
-                    <mxGeometry height="80" width="190" x="70" y="120" as="geometry"/>
+                <mxCell id="td5-4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="1. Testes e segurança&lt;br&gt;(cada push)&lt;br&gt;ruff, pip-audit, pytest, flutter,&lt;br&gt;Semgrep, OSV, gitleaks" vertex="1">
+                    <mxGeometry height="100" width="200" x="60" y="115" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-5" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="build de imagens" vertex="1">
-                    <mxGeometry height="80" width="190" x="310" y="120" as="geometry"/>
+                <mxCell id="td5-31" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="2 e 3. PR para a main&lt;br&gt;convenções, PostgreSQL,&lt;br&gt;Docker + testes end-to-end,&lt;br&gt;Trivy, APK" vertex="1">
+                    <mxGeometry height="100" width="200" x="290" y="115" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-6" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="push GHCR&lt;br&gt;(tag do commit)" vertex="1">
-                    <mxGeometry height="80" width="190" x="550" y="120" as="geometry"/>
+                <mxCell id="td5-5" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="4. Versão&lt;br&gt;tag semântica e&lt;br&gt;GitHub Release" vertex="1">
+                    <mxGeometry height="100" width="160" x="520" y="115" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-7" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="deploy (SSH)" vertex="1">
-                    <mxGeometry height="80" width="190" x="790" y="120" as="geometry"/>
+                <mxCell id="td5-6" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="4. Imagem&lt;br&gt;push GHCR&lt;br&gt;(tag da versão)" vertex="1">
+                    <mxGeometry height="100" width="160" x="710" y="115" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-8" parent="1" style="shape=note;whiteSpace=wrap;html=1;size=14;fillColor=#fff2cc;strokeColor=#d6b656;" value="APK Android&lt;br&gt;(distribuído aos docentes)" vertex="1">
-                    <mxGeometry height="80" width="200" x="1160" y="115" as="geometry"/>
+                <mxCell id="td5-7" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="5. Deploy&lt;br&gt;OIDC na Azure, liga a VM,&lt;br&gt;SSH + docker compose up,&lt;br&gt;confirma /health" vertex="1">
+                    <mxGeometry height="100" width="240" x="900" y="115" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-9" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#999999;dashed=1;verticalAlign=top;align=left;spacingLeft=8;fontStyle=1;" value="Docker Compose - ambiente de avaliação (VM Linux única, deploy por SSH)" vertex="1">
-                    <mxGeometry height="430" width="1060" x="40" y="290" as="geometry"/>
+                <mxCell id="td5-8" parent="1" style="shape=note;whiteSpace=wrap;html=1;size=14;fillColor=#fff2cc;strokeColor=#d6b656;" value="APK Android&lt;br&gt;anexado à GitHub Release&lt;br&gt;(distribuído aos docentes)" vertex="1">
+                    <mxGeometry height="90" width="220" x="1200" y="115" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-10" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" value="simulador-&lt;br&gt;calendario" vertex="1">
-                    <mxGeometry height="70" width="120" x="900" y="560" as="geometry"/>
+                <mxCell id="td5-32" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" value="6. VM&lt;br&gt;liga e desliga&lt;br&gt;(à mão e todas as noites)" vertex="1">
+                    <mxGeometry height="70" width="220" x="1200" y="300" as="geometry"/>
+                </mxCell>
+                <mxCell id="td5-9" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#999999;dashed=1;verticalAlign=top;align=left;spacingLeft=8;fontStyle=1;" value="VM Azure Standard_D2as_v4 (2 vCPU, 8 GB, Ubuntu 24.04) - Docker Compose de produção" vertex="1">
+                    <mxGeometry height="480" width="1120" x="40" y="290" as="geometry"/>
+                </mxCell>
+                <mxCell id="td5-33" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" value="caddy&lt;br&gt;HTTPS (Let's Encrypt)&lt;br&gt;única porta pública" vertex="1">
+                    <mxGeometry height="70" width="200" x="900" y="340" as="geometry"/>
                 </mxCell>
                 <mxCell id="td5-11" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="api" vertex="1">
-                    <mxGeometry height="70" width="160" x="700" y="340" as="geometry"/>
+                    <mxGeometry height="70" width="180" x="420" y="340" as="geometry"/>
                 </mxCell>
                 <mxCell id="td5-12" parent="1" style="shape=folder;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;tabWidth=60;tabHeight=14;" value="media&lt;br&gt;(volume)" vertex="1">
-                    <mxGeometry height="70" width="160" x="700" y="450" as="geometry"/>
+                    <mxGeometry height="60" width="180" x="420" y="455" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-13" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="worker" vertex="1">
-                    <mxGeometry height="70" width="160" x="700" y="560" as="geometry"/>
+                <mxCell id="td5-13" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="worker&lt;br&gt;(transcrição)" vertex="1">
+                    <mxGeometry height="70" width="180" x="420" y="570" as="geometry"/>
+                </mxCell>
+                <mxCell id="td5-34" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="worker-calendario" vertex="1">
+                    <mxGeometry height="70" width="180" x="660" y="570" as="geometry"/>
+                </mxCell>
+                <mxCell id="td5-10" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" value="calendario&lt;br&gt;(simulador)" vertex="1">
+                    <mxGeometry height="70" width="200" x="900" y="570" as="geometry"/>
                 </mxCell>
                 <mxCell id="td5-14" parent="1" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#fff2cc;strokeColor=#d6b656;" value="postgres" vertex="1">
-                    <mxGeometry height="90" width="140" x="300" y="460" as="geometry"/>
+                    <mxGeometry height="100" width="140" x="120" y="460" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-15" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" value="prometheus" vertex="1">
-                    <mxGeometry height="70" width="120" x="900" y="340" as="geometry"/>
+                <mxCell id="td5-15" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;dashed=1;fontColor=#666666;" value="prometheus&lt;br&gt;(Sprint C)" vertex="1">
+                    <mxGeometry height="55" width="130" x="80" y="680" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-16" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" value="grafana" vertex="1">
-                    <mxGeometry height="70" width="120" x="900" y="450" as="geometry"/>
+                <mxCell id="td5-16" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;dashed=1;fontColor=#666666;" value="grafana&lt;br&gt;(Sprint C)" vertex="1">
+                    <mxGeometry height="55" width="130" x="240" y="680" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-29" parent="1" style="text;html=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=11;" value="api e worker partilham a mesma imagem (comando diferente). Prometheus recolhe /metrics de api e worker. Configuração por variáveis de ambiente; segredos (chave de IA, chave SSH de deploy) só em .env não versionado ou GitHub secrets. Rollback: docker compose up com a tag anterior; migrações Alembic só aditivas e retrocompatíveis no MVP." vertex="1">
-                    <mxGeometry height="40" width="1300" x="40" y="735" as="geometry"/>
+                <mxCell id="td5-35" parent="1" style="ellipse;shape=cloud;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" value="Serviço de IA&lt;br&gt;(OpenAI)" vertex="1">
+                    <mxGeometry height="80" width="200" x="1200" y="560" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-17" edge="1" parent="1" source="td5-4" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1.0000;exitY=0.5000;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;entryPerimeter=0;" target="td5-5" value="">
+                <mxCell id="td5-36" parent="1" style="ellipse;shape=cloud;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" value="Telemóveis&lt;br&gt;(app Flutter)" vertex="1">
+                    <mxGeometry height="80" width="200" x="1200" y="420" as="geometry"/>
+                </mxCell>
+                <mxCell id="td5-29" parent="1" style="text;html=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=11;" value="api, worker, worker-calendario e calendario usam a mesma imagem do GHCR (comando diferente). Fora o caddy, nenhum contentor publica portas; /metrics não passa pelo caddy. Configuração por variáveis de ambiente; segredos (chave da OpenAI, segredo do calendário, chave SSH) só no .env da VM, não versionado, ou nos secrets do GitHub; o acesso à Azure é por OIDC, sem credenciais guardadas. Rollback: workflow 5 com a versão anterior; migrações Alembic só aditivas. Prometheus e grafana, a tracejado, entram no Sprint C (T-05)." vertex="1">
+                    <mxGeometry height="60" width="1380" x="40" y="790" as="geometry"/>
+                </mxCell>
+                <mxCell id="td5-17" edge="1" parent="1" source="td5-4" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="td5-31" value="">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-18" edge="1" parent="1" source="td5-5" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1.0000;exitY=0.5000;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;entryPerimeter=0;" target="td5-6" value="">
+                <mxCell id="td5-18" edge="1" parent="1" source="td5-31" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="td5-5" value="merge">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-19" edge="1" parent="1" source="td5-6" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1.0000;exitY=0.5000;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;entryPerimeter=0;" target="td5-7" value="">
+                <mxCell id="td5-19" edge="1" parent="1" source="td5-5" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="td5-6" value="">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-20" edge="1" parent="1" source="td5-5" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0.5000;exitY=0.0000;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;entryPerimeter=0;" target="td5-8" value="build da app">
+                <mxCell id="td5-37" edge="1" parent="1" source="td5-6" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="td5-7" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="td5-20" edge="1" parent="1" source="td5-5" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="td5-8" value="4. build da app">
                     <mxGeometry relative="1" as="geometry">
                         <Array as="points">
-                            <mxPoint x="405" y="100"/>
-                            <mxPoint x="1260" y="100"/>
+                            <mxPoint x="600" y="95"/>
+                            <mxPoint x="1310" y="95"/>
                         </Array>
                     </mxGeometry>
                 </mxCell>
-                <mxCell id="td5-21" edge="1" parent="1" source="td5-7" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.7972;entryY=0.0000;entryDx=0;entryDy=0;entryPerimeter=0;" target="td5-9" value="docker compose up">
+                <mxCell id="td5-21" edge="1" parent="1" source="td5-7" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.875;entryY=0;entryDx=0;entryDy=0;" target="td5-9" value="docker compose up (SSH)">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-22" edge="1" parent="1" source="td5-11" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0.0000;exitY=0.3571;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1.0000;entryY=0.3333;entryDx=0;entryDy=0;entryPerimeter=0;" target="td5-14" value="">
+                <mxCell id="td5-38" edge="1" parent="1" source="td5-32" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;dashed=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.05;entryDx=0;entryDy=0;" target="td5-9" value="liga / desliga">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="td5-39" edge="1" parent="1" source="td5-36" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="td5-33" value="HTTPS 443">
                     <mxGeometry relative="1" as="geometry">
                         <Array as="points">
-                            <mxPoint x="630" y="365"/>
-                            <mxPoint x="630" y="490"/>
+                            <mxPoint x="1150" y="460"/>
+                            <mxPoint x="1150" y="375"/>
                         </Array>
                     </mxGeometry>
                 </mxCell>
-                <mxCell id="td5-23" edge="1" parent="1" source="td5-11" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;entryPerimeter=0;" target="td5-12" value="">
+                <mxCell id="td5-40" edge="1" parent="1" source="td5-33" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="td5-11" value="reverse proxy">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-24" edge="1" parent="1" source="td5-13" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0.5000;exitY=0.0000;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5000;entryY=1.0000;entryDx=0;entryDy=0;entryPerimeter=0;" target="td5-12" value="">
-                    <mxGeometry relative="1" as="geometry"/>
-                </mxCell>
-                <mxCell id="td5-25" edge="1" parent="1" source="td5-13" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0.0000;exitY=0.5000;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5000;entryY=1.0000;entryDx=0;entryDy=0;entryPerimeter=0;" target="td5-14" value="">
+                <mxCell id="td5-22" edge="1" parent="1" source="td5-11" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="td5-14" value="">
                     <mxGeometry relative="1" as="geometry">
                         <Array as="points">
-                            <mxPoint x="370" y="595"/>
+                            <mxPoint x="190" y="375"/>
                         </Array>
                     </mxGeometry>
                 </mxCell>
-                <mxCell id="td5-26" edge="1" parent="1" source="td5-15" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;dashed=1;exitX=0.0000;exitY=0.5000;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1.0000;entryY=0.5000;entryDx=0;entryDy=0;entryPerimeter=0;" target="td5-11" value="scrape">
+                <mxCell id="td5-23" edge="1" parent="1" source="td5-11" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="td5-12" value="">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-27" edge="1" parent="1" source="td5-16" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;dashed=1;exitX=0.5000;exitY=0.0000;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5000;entryY=1.0000;entryDx=0;entryDy=0;entryPerimeter=0;" target="td5-15" value="">
+                <mxCell id="td5-24" edge="1" parent="1" source="td5-13" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" target="td5-12" value="">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="td5-30" edge="1" parent="1" source="td5-15" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;dashed=1;exitX=0.0000;exitY=0.9000;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1.0000;entryY=0.7500;entryDx=0;entryDy=0;entryPerimeter=0;" target="td5-13" value="scrape">
+                <mxCell id="td5-25" edge="1" parent="1" source="td5-13" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" target="td5-14" value="">
                     <mxGeometry relative="1" as="geometry">
                         <Array as="points">
-                            <mxPoint x="880" y="403"/>
-                            <mxPoint x="880" y="612"/>
+                            <mxPoint x="190" y="605"/>
                         </Array>
                     </mxGeometry>
                 </mxCell>
-                <mxCell id="td5-28" edge="1" parent="1" source="td5-13" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1.0000;exitY=0.5000;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;entryPerimeter=0;" target="td5-10" value="">
+                <mxCell id="td5-26" edge="1" parent="1" source="td5-34" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=1;entryY=0.85;entryDx=0;entryDy=0;" target="td5-14" value="">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="750" y="545"/>
+                            <mxPoint x="260" y="545"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="td5-28" edge="1" parent="1" source="td5-34" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="td5-10" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="td5-41" edge="1" parent="1" source="td5-13" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.8;entryDx=0;entryDy=0;" target="td5-35" value="">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="510" y="660"/>
+                            <mxPoint x="1170" y="660"/>
+                            <mxPoint x="1170" y="624"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="td5-27" edge="1" parent="1" source="td5-16" style="html=1;rounded=0;endArrow=block;endFill=1;labelBackgroundColor=#ffffff;fontSize=11;dashed=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="td5-15" value="">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
             </root>

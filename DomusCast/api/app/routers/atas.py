@@ -132,12 +132,14 @@ def aprovar_ata(
     """Publica o rascunho guardado e regista quem aprovou.
 
     No mesmo UPDATE: `texto_aprovado` recebe o rascunho e são limpos o rascunho,
-    a transcrição e `audio_path`. O ficheiro de áudio só é apagado depois do
+    a transcrição e `audio_path`. Na mesma transação, `reuniao.atualizado_em`
+    passa para a hora da aprovação. O ficheiro de áudio só é apagado depois do
     commit; se o commit falhar, o áudio continua guardado.
     """
     try:
         ata = _ata_do_admin(db, admin, reuniao_id)
         audio_path = ata.audio_path
+        agora = datetime.now(timezone.utc)
         alteradas = (
             db.query(models.Ata)
             .filter(
@@ -154,7 +156,7 @@ def aprovar_ata(
                     "transcricao": None,
                     "audio_path": None,
                     "estado": models.EstadoAta.aprovada,
-                    "aprovada_em": datetime.now(timezone.utc),
+                    "aprovada_em": agora,
                     "aprovada_por": admin.id,
                 },
                 synchronize_session=False,
@@ -165,6 +167,11 @@ def aprovar_ata(
             db.refresh(ata)
             # Pendente mas sem rascunho (ou só espaços) também dá `ata_sem_rascunho`.
             raise _conflito(ata.estado)
+        # A aprovação altera a reunião: com `GET /reunioes?desde=`, a app só vê a
+        # mudança se `reuniao.atualizado_em` avançar (8.4).
+        db.query(models.Reuniao).filter(models.Reuniao.id == ata.reuniao_id).update(
+            {"atualizado_em": agora}, synchronize_session=False
+        )
         db.commit()
         db.refresh(ata)
     except OperationalError as exc:
