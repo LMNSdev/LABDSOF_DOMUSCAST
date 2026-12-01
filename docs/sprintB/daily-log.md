@@ -103,3 +103,17 @@ Facilitada por Pedro Soares.
 | Pedro Costa | Implementou a US-05 (#82) com evidências e a proposta de DoR; PR #131 integrado, o que fechou a #82 | Trabalhar na US-22 (#83) | Nenhum reportado |
 | Marco Garcia | US-24 (#89) e US-25 (#90): API, app e testes; refinamento e wireframe da US-29 (#92), atualizado com o feedback do PR | Integrar a US-24 (#89), a US-25 (#90) e a US-29 (#92) | Nenhum reportado |
 | Leonardo Costa | US-03 (#81) integrada no PR #128; US-10 (#88): API, Worker, app, evidências e registo da DoR, já com a `main` atual | Abrir o PR da US-10 (#88) | Nenhum reportado |
+
+## 2026-12-01
+
+Facilitada por Luis Santos.
+
+"Ontem" resume a atividade de cada pessoa no GitHub (commits, PRs integrados, revisões e issues) desde a daily de 26/11.
+
+| Pessoa | Ontem | Hoje | Bloqueios |
+|---|---|---|---|
+| Luis Santos | Reviu os PRs #130 (US-10), #132 (#134), #158 (T-06), #161 (T-08), #162 (T-07) e #166 (US-29); integrou o #158 a 27/11. Proposta de refinamento da US-27 (#93), PR #167 | Levar a proposta da US-27 à equipa para aprovar a DoR e implementá-la depois do merge do #166; rever o #166 depois das correções | Nenhum reportado |
+| Pedro Soares | T-06 (#157), T-07 (#159) e T-08 (#160), com o refinamento de 27/11: PRs #158, #161 e #162 integrados. Technical Design e diagramas atualizados com o Sprint B (#164), PR #165 integrado; Sprint C Backlog (#133), PR #154 integrado; a US-16 passa para si. Integrou os PRs #156 (dependências da API) e #163 (US-22) | Rever o #166 (US-29) e o #167 (refinamento da US-27) | Nenhum reportado |
+| Pedro Costa | Implementou a US-22 (#83) com a DoR e a documentação; PR #163 integrado, o que fechou a #83. Aprovou os PRs #132, #161, #162 e #165 | Pegar na US-18 (#94) ou na US-31 (#95), que ainda não têm responsável | Nenhum reportado |
+| Marco Garcia | Refinamento do Sprint B de 26/11 (#134): propostas da US-29, da US-18 e da US-31, PR #132 integrado a 01/12. US-29 (#92): implementação, testes e evidências, PR #166 aberto | Corrigir os dois pontos da revisão do #166 e integrá-lo; abrir os PRs da US-24 (#89) e da US-25 (#90) | A US-24 e a US-25 dependem da US-10 (#130), ainda por integrar |
+| Leonardo Costa | US-10 (#88): integrou a `main` e separou a proposta da aprovação da DoR (29/11); 6.ª revisão do PR #130 a 30/11 | Resolver os conflitos do #130 com a `main` e os três pontos da 6.ª revisão | Nenhum reportado |
