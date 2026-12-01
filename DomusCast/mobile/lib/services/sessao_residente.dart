@@ -8,18 +8,29 @@ class SessaoResidente {
   final String nome;
   final String fracao;
 
+  /// Para pedir o link do calendário (US-29). Nulo nas sessões criadas antes
+  /// da US-29, porque a API ainda não o devolvia.
+  final int? condominioId;
+
   const SessaoResidente({
     required this.credencial,
     required this.nome,
     required this.fracao,
+    this.condominioId,
   });
 
-  Map<String, dynamic> toJson() => {'credencial': credencial, 'nome': nome, 'fracao': fracao};
+  Map<String, dynamic> toJson() => {
+        'credencial': credencial,
+        'nome': nome,
+        'fracao': fracao,
+        if (condominioId != null) 'condominio_id': condominioId,
+      };
 
   factory SessaoResidente.fromJson(Map<String, dynamic> j) => SessaoResidente(
         credencial: j['credencial'] as String,
         nome: j['nome'] as String,
         fracao: j['fracao'] as String,
+        condominioId: j['condominio_id'] as int?,
       );
 }
 

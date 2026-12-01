@@ -78,7 +78,8 @@ class _HomeScreenState extends State<HomeScreen> {
         Separador.reunioes => ReunioesScreen(
             api: widget.api,
             credencial: widget.sessao?.credencial,
-            condominioId: widget.sessao?.condominioId,
+            credencialResidente: widget.sessaoResidente?.credencial,
+            condominioId: widget.sessao?.condominioId ?? widget.sessaoResidente?.condominioId,
           ),
         Separador.avisos => const SizedBox.shrink(),
         Separador.condominio => CondominioScreen(api: widget.api, sessao: widget.sessao!),

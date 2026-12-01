@@ -2,8 +2,8 @@
 # e arrancado por deploy.sh. Ver docs/sprintB/VM/README.md.
 #
 # Só o Caddy está exposto (80/443); a API e o PostgreSQL ficam na rede interna.
-# Variáveis: IMAGE_TAG (vX.Y.Z, passada pelo deploy.sh) e POSTGRES_PASSWORD
-# (no .env da VM, criado no primeiro deploy e nunca versionado).
+# Variáveis: IMAGE_TAG (vX.Y.Z, passada pelo deploy.sh), POSTGRES_PASSWORD e
+# SEGREDO_CALENDARIO (no .env da VM, criados pelo deploy.sh e nunca versionados).
 name: domuscast
 
 services:
@@ -31,6 +31,9 @@ services:
       # Confiar no X-Forwarded-For é seguro porque a API não tem portas publicadas
       # (só o Caddy lhe chega) e o Caddy substitui o cabeçalho enviado pelo cliente.
       FORWARDED_ALLOW_IPS: "*"
+      # US-29: segredo do HMAC dos links do calendário. Sem valor por omissão;
+      # mudá-lo invalida os links de todos os condomínios.
+      SEGREDO_CALENDARIO: ${SEGREDO_CALENDARIO:?defina SEGREDO_CALENDARIO no .env}
     depends_on:
       postgres:
         condition: service_healthy

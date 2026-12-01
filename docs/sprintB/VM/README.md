@@ -305,7 +305,7 @@ O *environment* `production` só aceita jobs que corram na `main` (*deployment b
 - **Ligar/desligar a VM:** *Actions → 6. VM: ligar e desligar → Run workflow → ligar* (ou *desligar*). Ligar demora cerca de 1 minuto; a API arranca sozinha (`restart: unless-stopped`).
 - **Desalocação noturna:** o mesmo workflow `6. VM: ligar e desligar` corre todos os dias às 00:00 **UTC** (00:00 em Lisboa no inverno, 01:00 no verão), porque o cron do GitHub não tem fuso horário.
 - **APK:** em cada GitHub Release, ficheiro `domuscast-vX.Y.Z.apk`, já a apontar para `https://domuscast.belgiumcentral.cloudapp.azure.com`.
-- **Na VM** (como `deploy`): `cd /opt/domuscast && docker compose -f docker-compose.prod.yml ps` (ou `logs api`). A versão em uso está em `VERSION` e a password do PostgreSQL no `.env` (modo 600), criado no primeiro deploy e nunca alterado depois.
+- **Na VM** (como `deploy`): `cd /opt/domuscast && docker compose -f docker-compose.prod.yml ps` (ou `logs api`). A versão em uso está em `VERSION`; a password do PostgreSQL e o `SEGREDO_CALENDARIO` dos links do feed iCal (US-29) estão no `.env` (modo 600), criados pelo `deploy.sh` (o segredo no primeiro deploy em que faltar) e nunca alterados depois: mudar o segredo invalida os links de calendário de todos os condomínios.
 
 ### Manutenção
 

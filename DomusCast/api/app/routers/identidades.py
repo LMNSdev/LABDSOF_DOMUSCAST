@@ -91,6 +91,7 @@ def criar_identidade(
         nome=identidade.nome,
         fracao=qr.fracao.designacao,
         credencial=credencial,
+        condominio_id=qr.fracao.condominio_id,
     )
 
 

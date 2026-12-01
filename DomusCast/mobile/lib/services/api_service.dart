@@ -24,6 +24,9 @@ const String kApiBaseUrl = String.fromEnvironment(
   defaultValue: 'http://10.0.2.2:8000',
 );
 
+/// Tempo máximo à espera do link do calendário (US-29).
+const kTimeoutCalendario = Duration(seconds: 15);
+
 class ApiService {
   static const _maxFotoBytes = 5 * 1024 * 1024;
 
@@ -268,7 +271,8 @@ class ApiService {
 
   // --- US-15: identidade do residente ---------------------------------------
 
-  /// Cria a identidade com o token do QR code; devolve `{id, nome, fracao, credencial}`.
+  /// Cria a identidade com o token do QR code; devolve
+  /// `{id, nome, fracao, credencial, condominio_id}` (`condominio_id` desde a US-29).
   /// Erros: 404 QR code inválido ou revogado, 409 `nome_duplicado` ou `fracao_cheia`,
   /// 422 nome vazio, 429 demasiadas tentativas.
   Future<Map<String, dynamic>> criarIdentidade({
@@ -335,5 +339,33 @@ class ApiService {
       body: jsonEncode({'data_hora': dataHora.toUtc().toIso8601String(), 'local': local}),
     );
     return _corpo(r, 201) as Map<String, dynamic>;
+  }
+
+  // --- US-29: feed iCal do condomínio ----------------------------------------
+  // Com a API a aceitar a ligação mas sem responder, o pedido ficava pendurado e o
+  // ecrã nunca mostrava o erro; com o timeout, passa a "Tentar novamente".
+
+  /// Link de subscrição do calendário do condomínio (administrador e residentes).
+  /// Erros: 401 sem credencial válida, 403 outro condomínio, 503 indisponível.
+  Future<String> getLinkCalendario(int condominioId, String credencial) async {
+    final r = await _client
+        .get(
+          Uri.parse('$baseUrl/condominios/$condominioId/calendario'),
+          headers: _auth(credencial),
+        )
+        .timeout(kTimeoutCalendario);
+    return (_corpo(r, 200) as Map<String, dynamic>)['url'] as String;
+  }
+
+  /// Gera um novo link (só o administrador); o anterior deixa de funcionar.
+  /// Erros: 403 residente ou outro condomínio, 503 indisponível.
+  Future<String> regenerarLinkCalendario(int condominioId, String credencial) async {
+    final r = await _client
+        .post(
+          Uri.parse('$baseUrl/condominios/$condominioId/calendario/regenerar'),
+          headers: _auth(credencial),
+        )
+        .timeout(kTimeoutCalendario);
+    return (_corpo(r, 200) as Map<String, dynamic>)['url'] as String;
   }
 }

@@ -61,6 +61,7 @@ class _NomeResidenteScreenState extends State<NomeResidenteScreen> {
         credencial: r['credencial'] as String,
         nome: r['nome'] as String,
         fracao: r['fracao'] as String,
+        condominioId: r['condominio_id'] as int?,
       );
       await widget.store.guardar(sessao);
       if (!mounted) return;
