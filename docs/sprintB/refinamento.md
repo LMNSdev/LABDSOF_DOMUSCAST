@@ -213,6 +213,8 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 - **Subscrever no telemóvel:** a app do Google Calendar para Android não subscreve por URL, por isso a app não abre o `webcal://`: mostra o link com "Copiar" e "Partilhar" e instruções para Google Calendar, Apple Calendar e Outlook. O ecrã avisa que uma reunião nova pode demorar até um dia a aparecer, porque o Google Calendar pode demorar até um dia a atualizar um calendário subscrito.
 - **Validação:** feed válido (parse do `.ics`), um evento por reunião com `UID` estável, horas em UTC, só data, hora e local, reuniões `pendente` e `alternativo` incluídas, isolamento entre condomínios, 404 igual para token em falta, inválido, antigo ou de outro condomínio, 429 só para tokens inválidos, token válido sem 429, regenerar invalida o anterior, residente não regenera (403), 503 sem `SEGREDO_CALENDARIO` e token ausente do log do pedido ao feed. Sucesso: subscrito no Google Calendar ou Outlook com o URL público da VM. App: TalkBack em PT-PT (gestos, ativação e anúncio dos erros).
 
+**Resultado:** proposta preparada na aula PL de 2026-11-26 e registada no PR #132. DoR da US-29 cumprida a 2026-11-30, aprovada por Pedro Costa na revisão desse PR. Alterações posteriores, feitas na revisão do PR #166: ver [us-29.md](us-29.md#alterações-depois-da-revisão-do-pr-166).
+
 ### US-18: Fila local sem Internet
 
 [Wireframe](design/us-18.html) ([PNG](design/us-18.png)) proposto. Os pontos seguintes são propostas para validação da equipa.

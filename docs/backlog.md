@@ -95,7 +95,7 @@ As descrições seguintes complementam cada user story com o comportamento esper
 | US-26 | Apresentar aos residentes as atas aprovadas. | `GET /reunioes/{id}/ata` (só atas aprovadas) |
 | US-27 | Apresentar as reuniões aos residentes e agendar um lembrete local antes de cada uma. | `GET /reunioes?desde=`; o lembrete é gerado localmente, sem endpoint próprio |
 | US-28 | Publicar a reunião no serviço de calendário externo (simulador) através do Worker, tratando as quatro condições de falha. | `POST /reunioes` (enfileira o job `publicar_calendario`); sem endpoint próprio |
-| US-29 | Disponibilizar o calendário do condomínio em formato iCal, protegido por token regenerável. | `GET /condominios/{id}/calendario.ics?token=`; `POST /condominios/{id}/calendario/regenerar` |
+| US-29 | Disponibilizar o calendário do condomínio em formato iCal, protegido por token regenerável. | `GET /condominios/{id}/calendario.ics?token=`; `GET /calendario`; `POST /calendario/regenerar` |
 | US-30 | Consultar os administradores do condomínio e remover um administrador que saiu, impedindo a remoção do último. | `GET /condominios/{id}/administradores`; `DELETE /administradores/{id}` |
 | US-31 | Informar o utilizador de que a transcrição ou o calendário estão indisponíveis e recorrer às alternativas manuais ou aos dados locais. | Não existe endpoint exclusivo; aplica-se aos endpoints de US-10, US-25, US-28 e US-29. |
 | US-32 | Ocultar e repor um reporte com dados de terceiros. | `PUT /reportes/{id}/oculto` |
