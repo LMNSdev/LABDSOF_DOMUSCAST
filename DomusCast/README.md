@@ -50,7 +50,7 @@ cd DomusCast
 docker compose up --build
 ```
 
-Para processar atas com a OpenAI, cria `DomusCast/.env` com `OPENAI_API_KEY=<chave>` antes de arrancar. A chave só entra no Worker. Sem a chave, a API continua disponível e os jobs de transcrição terminam em `falhou_transcricao` após as tentativas previstas.
+Para processar atas com a OpenAI, cria `DomusCast/.env` com `OPENAI_API_KEY=<chave>` antes de arrancar. A chave só entra no Worker. Sem a chave, a API continua disponível e cada job de transcrição falha logo à primeira tentativa (`chave_ia_ausente`, uma falha definitiva): a ata fica em `falhou_transcricao` com o áudio guardado, e a app mostra o motivo.
 
 Aguarda a mensagem `Uvicorn running on http://0.0.0.0:8000`.  
 A base de dados é criada e as migrações correm automaticamente.
@@ -336,7 +336,7 @@ docs/                              ← Documentação do projeto (Sprint A, back
 | `GET /fracoes/{id}/identidades` | US-23: residentes ativos `{id, nome, criado_em}`; 401 sem credencial, 403 residente, 404 fração inexistente ou de outro condomínio |
 | `DELETE /identidades/{id}` | US-23: apaga o nome, preenche `removida_em` e `removida_por` (migração `0007`) e devolve 204; a credencial removida recebe 401 e os reportes ficam como "Residente removido" (o administrador recebe `autor_removido` e a fração); 404 se já foi removida ou é de outro condomínio |
 | `GET /health` | Verifica ligação à BD; devolve `{"status":"ok","db":"ok"}` ou 503 em modo degradado |
-| `GET /metrics` | T-07: métricas Prometheus (`pedidos_total{metodo, rota, codigo}`, `pedido_duracao_segundos{metodo, rota}`, `erros_total`). O worker do calendário tem o seu em `:8082/metrics` (`jobs_pendentes`, `jobs_falhados_total`, `job_duracao_segundos`, `integracao_falhas_total{provider, motivo}`). Só na rede interna: o Caddy responde 404 a `/metrics` |
+| `GET /metrics` | T-07: métricas Prometheus (`pedidos_total{metodo, rota, codigo}`, `pedido_duracao_segundos{metodo, rota}`, `erros_total`). Os workers têm o seu na porta do `/health`, com as mesmas métricas e o tipo de job em `tipo`: o do calendário em `:8082/metrics` (`jobs_pendentes`, `jobs_falhados_total`, `job_duracao_segundos`, `integracao_falhas_total{provider, motivo}`) e o da transcrição em `:8081/metrics` (`jobs_pendentes`, `jobs_falhados_total`, `job_duracao_segundos`, `job_pendente_mais_antigo_segundos`). Só na rede interna: o Caddy responde 404 a `/metrics` |
 | Logs | T-07: uma linha JSON por pedido em stdout (`timestamp`, `nivel`, `componente`, `request_id`, `metodo`, `rota` com o modelo e não o caminho, `status`, `duracao_ms`, `identidade_id` ou `administrador_id`), sem nomes, tokens nem query string; exceções não tratadas com stack trace. O `X-Request-ID` da app é reutilizado se for válido. Ver com `docker compose logs -f api` |
 | Worker do calendário (`python -m app.worker.calendario`) | US-28: consome o job `publicar_calendario` criado por `POST /reunioes` e publica a reunião no simulador com o id `domuscast<reuniao_id>` (repetir não duplica o evento: `409` conta como já publicado); timeout de 10 s, 5 tentativas com esperas de 1, 2, 4 e 8 min, `Retry-After` respeitado; `estado_sync` passa a `sincronizada` ou, à 5.ª falha, a `alternativo` |
 | `GET /reunioes?desde=` | US-28: devolve as reuniões criadas ou alteradas desde essa data (`reuniao.atualizado_em`, migração `0008`), para a app ver a mudança de `estado_sync` |

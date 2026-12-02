@@ -260,12 +260,6 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 - **Estimativa:** com a nova tentativa de hora a hora, a ata manual durante as tentativas e o simulador da IA, os 2 SP parecem curtos. Proposta: 3 SP.
 - **Validação:** pytest: reunião `alternativo` futura volta a ser tentada uma vez por hora e passa a `sincronizada`, reunião passada não é tentada; `tentativas` e `proxima_tentativa_em` em `a_transcrever`; ata manual aceite depois de uma falha e `409` durante a primeira tentativa; o Worker não grava sobre uma ata manual; formato dos logs com `timestamp` e `componente` nos dois Workers. Docker: simulador `indisponivel` para o calendário e para a IA, com screenshots dos avisos e da recuperação ao voltar a `ok`. App: aviso no topo das reuniões, aviso de nova tentativa e "Escrever ata manualmente"; TalkBack em PT-PT (avisos anunciados ao aparecer, ativação do botão).
 
-## 2026-11-29: verificação documental da US-10
-
-Leonardo Costa informou que a decisão sobre MP3/M4A/WAV, 200 MB, 3 horas, partes de até 15 minutos e 25 MB, 5 tentativas com 4 esperas (1, 2, 4 e 8 minutos) e as diferenças ao wireframe ocorreu em 2026-11-19, com Pedro Costa, Pedro Soares, Luis Santos, Marco Garcia e Leonardo Costa. O registo original de 2026-11-19, preservado acima, lista apenas os três primeiros e deixa os limites por decidir. Ainda faltam confirmações individuais de Pedro Costa, Pedro Soares, Luis Santos e Marco Garcia para corrigir essa ata e registar a aprovação da equipa. Até lá, a DoR da US-10 permanece pendente no [Sprint Backlog](backlog.md).
-
-A escuta dos dois anúncios do TalkBack em PT-PT foi confirmada separadamente por Leonardo Costa em 2026-11-26 nas [evidências da US-10](us-10.md#talkback).
-
 ## 2026-11-27
 
 **Participantes:** Pedro Soares, Luis Santos, Pedro Costa, Marco Garcia e Leonardo Costa.
@@ -304,3 +298,9 @@ A escuta dos dois anúncios do TalkBack em PT-PT foi confirmada separadamente po
 - **Nomes da pipeline:** no mesmo item, os workflows passam a numerados pela ordem do fluxo, os jobs ao formato `Área: o quê` e todos os passos têm nome, porque os nomes antigos não diziam o que cada workflow faz. Os nomes dos jobs são os das verificações obrigatórias da `main`; `Pipeline: testes dos scripts` passa também a obrigatória.
 
 **Resultado:** DoR do T-08 cumprida, aprovada por Pedro Soares com a concordância dos participantes.
+
+## 2026-11-29: verificação documental da US-10
+
+Leonardo Costa informou que a decisão sobre MP3/M4A/WAV, 200 MB, 3 horas, partes de até 15 minutos e 25 MB, 5 tentativas com 4 esperas (1, 2, 4 e 8 minutos) e as diferenças ao wireframe ocorreu em 2026-11-19, com Pedro Costa, Pedro Soares, Luis Santos, Marco Garcia e Leonardo Costa. O registo original de 2026-11-19, preservado acima, lista apenas os três primeiros e deixa os limites por decidir. Ainda faltam confirmações individuais de Pedro Costa, Pedro Soares, Luis Santos e Marco Garcia para corrigir essa ata e registar a aprovação da equipa. Até lá, a DoR da US-10 permanece pendente no [Sprint Backlog](backlog.md).
+
+A escuta dos dois anúncios do TalkBack em PT-PT foi confirmada separadamente por Leonardo Costa em 2026-11-26 nas [evidências da US-10](us-10.md#talkback).
