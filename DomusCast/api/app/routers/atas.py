@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
@@ -25,6 +26,30 @@ EXTENSOES = {".mp3", ".m4a", ".wav"}
 BLOCO = 1024 * 1024
 JOB_TRANSCRICAO = "transcrever"
 logger = logging.getLogger("domuscast.atas")
+
+
+def chave_job(ata_id: int) -> str:
+    """Chave de idempotência do job de transcrição de uma ata (8.5)."""
+    return f"{JOB_TRANSCRICAO}:{ata_id}"
+
+
+def caminho_audio(audio_path: str | None, raiz: Path) -> Path | None:
+    """Caminho do áudio dentro de `raiz` (já resolvida), ou None se faltar ou sair dela.
+
+    Usado pela API e pelo Worker, para a verificação do caminho estar num só sítio.
+    Não verifica se o ficheiro existe: quem chama decide o que fazer nesse caso.
+    """
+    if not audio_path:
+        return None
+    caminho = (raiz / audio_path).resolve()
+    return caminho if caminho.is_relative_to(raiz) else None
+
+
+def _no_futuro(data_hora: datetime) -> bool:
+    # O SQLite dos testes devolve datas sem fuso; a API guarda-as sempre em UTC.
+    if data_hora.tzinfo is None:
+        data_hora = data_hora.replace(tzinfo=timezone.utc)
+    return data_hora > datetime.now(timezone.utc)
 
 
 def _indisponivel() -> HTTPException:
@@ -79,7 +104,7 @@ def _guardar_audio(audio: UploadFile) -> tuple[str, Path, str]:
 
 
 def _resposta(ata: models.Ata, db: Session) -> dict:
-    job = (db.query(models.Job).filter_by(chave_idempotencia=f"transcrever:{ata.id}").first()
+    job = (db.query(models.Job).filter_by(chave_idempotencia=chave_job(ata.id)).first()
            if ata.estado == models.EstadoAta.falhou_transcricao else None)
     return {
         "id": ata.id,
@@ -95,7 +120,7 @@ def _resposta(ata: models.Ata, db: Session) -> dict:
 
 
 def _repor_job(db: Session, ata: models.Ata, request_id: str) -> None:
-    job = db.query(models.Job).filter_by(chave_idempotencia=f"transcrever:{ata.id}").one()
+    job = db.query(models.Job).filter_by(chave_idempotencia=chave_job(ata.id)).one()
     job.estado = models.EstadoJob.pendente
     job.tentativas = 0
     job.proxima_tentativa_em = None
@@ -122,6 +147,10 @@ def carregar_audio(
         ).first()
         if reuniao is None:
             raise HTTPException(status_code=404, detail="Reunião não encontrada.")
+        if _no_futuro(reuniao.data_hora):
+            # A gravação só existe depois da assembleia; um áudio enviado antes ficava
+            # ligado à reunião e a gravação real seria recusada com `audio_diferente`.
+            raise ErroApi(409, "reuniao_futura", "A reunião ainda não aconteceu.")
         ata_existente = db.query(models.Ata).filter_by(reuniao_id=reuniao_id).first()
         if ata_existente is not None and ata_existente.estado == models.EstadoAta.aprovada:
             raise ErroApi(409, "ata_ja_aprovada", "A ata já foi aprovada.")
@@ -145,19 +174,15 @@ def carregar_audio(
             if ata.estado == models.EstadoAta.aprovada:
                 raise ErroApi(409, "ata_ja_aprovada", "A ata já foi aprovada.")
             if ata.estado == models.EstadoAta.falhou_transcricao and ata.origem == models.OrigemAta.ia:
-                raiz = MEDIA_ROOT.resolve()
-                anterior = (raiz / (ata.audio_path or "")).resolve()
-                caminho_anterior_valido = bool(ata.audio_path and anterior.is_relative_to(raiz))
-                if ata.audio_sha256 != digest or not (
-                    caminho_anterior_valido and anterior.is_file()
-                ):
+                anterior = caminho_audio(ata.audio_path, MEDIA_ROOT.resolve())
+                if ata.audio_sha256 != digest or anterior is None or not anterior.is_file():
                     ata.audio_path = caminho_relativo
                     ata.audio_sha256 = digest
                     ata.transcricao = None
                     _repor_job(db, ata, request.state.request_id)
                     db.commit()
                     manter_ficheiro = True
-                    if caminho_anterior_valido:
+                    if anterior is not None:
                         try:
                             anterior.unlink(missing_ok=True)
                         except OSError:
@@ -181,7 +206,7 @@ def carregar_audio(
         db.flush()
         db.add(models.Job(
             tipo=JOB_TRANSCRICAO,
-            chave_idempotencia=f"transcrever:{ata.id}",
+            chave_idempotencia=chave_job(ata.id),
             payload=json.dumps({"ata_id": ata.id}),
             request_id=request.state.request_id,
         ))
@@ -222,9 +247,8 @@ def repetir_transcricao(
             return _resposta(ata, db)
         if ata.estado != models.EstadoAta.falhou_transcricao or ata.origem != models.OrigemAta.ia:
             raise ErroApi(409, "ata_nao_falhou", "Esta ata não está em falha de transcrição.")
-        raiz = MEDIA_ROOT.resolve()
-        caminho = (raiz / (ata.audio_path or "")).resolve()
-        if not ata.audio_path or not caminho.is_relative_to(raiz) or not caminho.is_file():
+        caminho = caminho_audio(ata.audio_path, MEDIA_ROOT.resolve())
+        if caminho is None or not caminho.is_file():
             raise ErroApi(409, "audio_em_falta", "O áudio original não está disponível.")
         _repor_job(db, ata, request.state.request_id)
         db.commit()
@@ -270,9 +294,8 @@ def consultar_audio(
         raise _indisponivel() from exc
     if ata is None or ata.audio_path is None or ata.estado == models.EstadoAta.aprovada:
         raise HTTPException(status_code=404, detail="Áudio não encontrado.")
-    raiz = MEDIA_ROOT.resolve()
-    caminho = (raiz / ata.audio_path).resolve()
-    if not caminho.is_relative_to(raiz) or not caminho.is_file():
+    caminho = caminho_audio(ata.audio_path, MEDIA_ROOT.resolve())
+    if caminho is None or not caminho.is_file():
         raise HTTPException(status_code=404, detail="Áudio não encontrado.")
     tipo = {
         ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav",

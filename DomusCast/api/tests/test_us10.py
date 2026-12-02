@@ -7,9 +7,18 @@ import wave
 import pytest
 from sqlalchemy.exc import OperationalError
 
-from app import models
+from app import limite_corpo, models
 from app.routers import atas
 from tests.test_reunioes import _admin, _agendar, _auth, _residente
+
+
+def _reuniao_passada(client, db, token) -> int:
+    """Agenda pela API (só aceita datas futuras) e passa a reunião para ontem."""
+    agendada = _agendar(client, token).json()["id"]
+    reuniao = db.get(models.Reuniao, agendada)
+    reuniao.data_hora = datetime.now(timezone.utc) - timedelta(days=1)
+    db.commit()
+    return agendada
 
 
 def _wav(amostras: int = 16) -> bytes:
@@ -33,7 +42,7 @@ def _enviar(client, reuniao_id: int, token: str, conteudo: bytes | None = None, 
 def test_upload_cria_ata_e_job_sem_esperar_pela_ia(client, db, tmp_path, monkeypatch):
     monkeypatch.setattr(atas, "MEDIA_ROOT", tmp_path)
     _, token = _admin(db)
-    reuniao_id = _agendar(client, token).json()["id"]
+    reuniao_id = _reuniao_passada(client, db, token)
 
     resposta = _enviar(client, reuniao_id, token)
 
@@ -56,7 +65,7 @@ def test_upload_cria_ata_e_job_sem_esperar_pela_ia(client, db, tmp_path, monkeyp
 def test_reenvio_reutiliza_ata_e_job_e_reinicia_falha(client, db, tmp_path, monkeypatch):
     monkeypatch.setattr(atas, "MEDIA_ROOT", tmp_path)
     _, token = _admin(db)
-    reuniao_id = _agendar(client, token).json()["id"]
+    reuniao_id = _reuniao_passada(client, db, token)
     primeiro = _enviar(client, reuniao_id, token).json()
     ata = db.get(models.Ata, primeiro["id"])
     job = db.query(models.Job).filter_by(chave_idempotencia=f"transcrever:{ata.id}").one()
@@ -83,7 +92,7 @@ def test_reenvio_reutiliza_ata_e_job_e_reinicia_falha(client, db, tmp_path, monk
 def test_repetir_a_partir_do_audio_guardado_sem_novo_upload(client, db, tmp_path, monkeypatch):
     monkeypatch.setattr(atas, "MEDIA_ROOT", tmp_path)
     admin, token = _admin(db)
-    reuniao_id = _agendar(client, token).json()["id"]
+    reuniao_id = _reuniao_passada(client, db, token)
     ata_id = _enviar(client, reuniao_id, token).json()["id"]
     ata = db.get(models.Ata, ata_id)
     job = db.query(models.Job).filter_by(chave_idempotencia=f"transcrever:{ata_id}").one()
@@ -124,7 +133,7 @@ def test_repetir_a_partir_do_audio_guardado_sem_novo_upload(client, db, tmp_path
 def test_audio_invalido_pode_ser_substituido_apos_falha(client, db, tmp_path, monkeypatch):
     monkeypatch.setattr(atas, "MEDIA_ROOT", tmp_path)
     _, token = _admin(db)
-    reuniao_id = _agendar(client, token).json()["id"]
+    reuniao_id = _reuniao_passada(client, db, token)
     ata_id = _enviar(client, reuniao_id, token).json()["id"]
     ata = db.get(models.Ata, ata_id)
     antigo = tmp_path / ata.audio_path
@@ -154,7 +163,7 @@ def test_audio_invalido_pode_ser_substituido_apos_falha(client, db, tmp_path, mo
 def test_reenvio_do_mesmo_audio_recupera_ficheiro_em_falta(client, db, tmp_path, monkeypatch):
     monkeypatch.setattr(atas, "MEDIA_ROOT", tmp_path)
     _, token = _admin(db)
-    reuniao_id = _agendar(client, token).json()["id"]
+    reuniao_id = _reuniao_passada(client, db, token)
     ata_id = _enviar(client, reuniao_id, token).json()["id"]
     ata = db.get(models.Ata, ata_id)
     caminho_antigo = tmp_path / ata.audio_path
@@ -184,7 +193,7 @@ def test_reenvio_do_mesmo_audio_recupera_ficheiro_em_falta(client, db, tmp_path,
 def test_repetir_recusa_ata_aprovada_sem_falha_ou_audio(client, db, tmp_path, monkeypatch):
     monkeypatch.setattr(atas, "MEDIA_ROOT", tmp_path)
     _, token = _admin(db)
-    reuniao_id = _agendar(client, token).json()["id"]
+    reuniao_id = _reuniao_passada(client, db, token)
     url = f"/reunioes/{reuniao_id}/ata/repetir"
     assert client.post(url, headers=_auth(token)).status_code == 404
     ata_id = _enviar(client, reuniao_id, token).json()["id"]
@@ -204,7 +213,7 @@ def test_repetir_recusa_ata_aprovada_sem_falha_ou_audio(client, db, tmp_path, mo
 def test_audio_aprovado_nao_pode_ser_substituido(client, db, tmp_path, monkeypatch):
     monkeypatch.setattr(atas, "MEDIA_ROOT", tmp_path)
     _, token = _admin(db)
-    reuniao_id = _agendar(client, token).json()["id"]
+    reuniao_id = _reuniao_passada(client, db, token)
     ata_id = _enviar(client, reuniao_id, token).json()["id"]
     ata = db.get(models.Ata, ata_id)
     ata.estado = models.EstadoAta.aprovada
@@ -217,7 +226,7 @@ def test_audio_aprovado_nao_pode_ser_substituido(client, db, tmp_path, monkeypat
 def test_apenas_admin_do_condominio_consulta_e_carrega(client, db, tmp_path, monkeypatch):
     monkeypatch.setattr(atas, "MEDIA_ROOT", tmp_path)
     admin, token = _admin(db)
-    reuniao_id = _agendar(client, token).json()["id"]
+    reuniao_id = _reuniao_passada(client, db, token)
     residente = _residente(db, db.get(models.Condominio, admin.condominio_id))
     _, outro_admin = _admin(db)
     assert _enviar(client, reuniao_id, residente).status_code == 403
@@ -232,7 +241,7 @@ def test_apenas_admin_do_condominio_consulta_e_carrega(client, db, tmp_path, mon
 def test_audio_original_so_esta_disponivel_ao_admin_antes_da_aprovacao(client, db, tmp_path, monkeypatch):
     monkeypatch.setattr(atas, "MEDIA_ROOT", tmp_path)
     admin, token = _admin(db)
-    reuniao_id = _agendar(client, token).json()["id"]
+    reuniao_id = _reuniao_passada(client, db, token)
     residente = _residente(db, db.get(models.Condominio, admin.condominio_id))
     _, outro_admin = _admin(db)
     ata_id = _enviar(client, reuniao_id, token).json()["id"]
@@ -254,7 +263,7 @@ def test_audio_original_so_esta_disponivel_ao_admin_antes_da_aprovacao(client, d
 def test_formato_tamanho_e_pedido_invalidos(client, db, tmp_path, monkeypatch):
     monkeypatch.setattr(atas, "MEDIA_ROOT", tmp_path)
     _, token = _admin(db)
-    reuniao_id = _agendar(client, token).json()["id"]
+    reuniao_id = _reuniao_passada(client, db, token)
     assert _enviar(client, reuniao_id, token, b"", "vazio.wav").status_code == 422
     assert _enviar(client, reuniao_id, token, b"texto", "ata.txt").status_code == 415
     assert _enviar(client, reuniao_id, token, b"texto", "ata.wav").status_code == 415
@@ -268,7 +277,7 @@ def test_formato_tamanho_e_pedido_invalidos(client, db, tmp_path, monkeypatch):
 def test_base_indisponivel_devolve_503(client, db, tmp_path, monkeypatch, metodo):
     monkeypatch.setattr(atas, "MEDIA_ROOT", tmp_path)
     _, token = _admin(db)
-    reuniao_id = _agendar(client, token).json()["id"]
+    reuniao_id = _reuniao_passada(client, db, token)
     original = db.query
 
     def falhar_ata(modelo, *args):
@@ -299,3 +308,66 @@ def test_admin_pode_consultar_reuniao_passada_para_anexar_audio(client, db):
     assert len(resposta.json()) == 1
     residente = _residente(db, db.get(models.Condominio, admin.condominio_id))
     assert client.get("/reunioes?incluir_passadas=true", headers=_auth(residente)).status_code == 403
+
+
+def test_reuniao_futura_nao_aceita_audio(client, db, tmp_path, monkeypatch):
+    """A gravação só existe depois da assembleia: sem ata, sem job e sem ficheiro."""
+    monkeypatch.setattr(atas, "MEDIA_ROOT", tmp_path)
+    _, token = _admin(db)
+    reuniao_id = _agendar(client, token).json()["id"]
+    jobs_antes = db.query(models.Job).filter_by(tipo=atas.JOB_TRANSCRICAO).count()
+
+    resposta = _enviar(client, reuniao_id, token)
+
+    assert resposta.status_code == 409
+    assert resposta.json()["codigo"] == "reuniao_futura"
+    assert db.query(models.Ata).filter_by(reuniao_id=reuniao_id).count() == 0
+    assert db.query(models.Job).filter_by(tipo=atas.JOB_TRANSCRICAO).count() == jobs_antes
+    assert not (tmp_path / "atas").exists() or list((tmp_path / "atas").glob("*")) == []
+
+
+def test_corpo_acima_do_limite_e_recusado_antes_da_autenticacao(client, db, monkeypatch):
+    """Com Content-Length acima do limite, 413 sem ler o corpo nem pedir credencial."""
+    monkeypatch.setattr(limite_corpo, "LIMITE_AUDIO", 1000)
+    resposta = client.post(
+        "/reunioes/1/ata/audio", files={"audio": ("ata.wav", b"x" * 2000, "audio/wav")}
+    )
+    assert resposta.status_code == 413
+    assert resposta.json()["codigo"] == "pedido_demasiado_grande"
+    assert resposta.json()["request_id"] == resposta.headers["X-Request-ID"]
+
+
+def test_corpo_sem_content_length_e_contado_a_medida_que_chega(client, db, tmp_path, monkeypatch):
+    """Envio chunked (sem Content-Length): a leitura pára com 413 ao passar o limite."""
+    monkeypatch.setattr(atas, "MEDIA_ROOT", tmp_path)
+    monkeypatch.setattr(limite_corpo, "LIMITE_AUDIO", 1000)
+    _, token = _admin(db)
+    reuniao_id = _reuniao_passada(client, db, token)
+    fronteira = "fronteira"
+    partes = [
+        f"--{fronteira}\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"ata.wav\"\r\n"
+        "Content-Type: audio/wav\r\n\r\n".encode(),
+        *([b"x" * 500] * 4),
+        f"\r\n--{fronteira}--\r\n".encode(),
+    ]
+
+    resposta = client.post(
+        f"/reunioes/{reuniao_id}/ata/audio",
+        headers={**_auth(token), "Content-Type": f"multipart/form-data; boundary={fronteira}"},
+        content=iter(partes),
+    )
+
+    assert resposta.status_code == 413
+    assert resposta.json()["codigo"] == "pedido_demasiado_grande"
+    assert db.query(models.Ata).filter_by(reuniao_id=reuniao_id).count() == 0
+
+
+def test_outras_rotas_tem_um_limite_menor(client, db, monkeypatch):
+    monkeypatch.setattr(limite_corpo, "LIMITE_PADRAO", 100)
+    resposta = client.post(
+        "/condominios", json={"nome": "x" * 200, "nome_admin": "Ana", "n_fracoes": 1}
+    )
+    assert resposta.status_code == 413
+    assert limite_corpo.limite_do_pedido("POST", "/reunioes/7/ata/audio") == limite_corpo.LIMITE_AUDIO
+    assert limite_corpo.limite_do_pedido("GET", "/reunioes/7/ata/audio") == 100
+    assert limite_corpo.limite_do_pedido("POST", "/reportes") == 100

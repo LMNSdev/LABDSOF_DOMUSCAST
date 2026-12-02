@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from .database import get_db
 from .erros import ErroApi, tratar_erro_api
+from .limite_corpo import LimiteCorpo
 from .observabilidade import configurar_logs, middleware_observabilidade
 from .routers import atas, condominios, fracoes, identidades, qr, reportes, reunioes
 
@@ -24,6 +25,9 @@ configurar_logs()
 
 app = FastAPI(title="DomusCast API", version="0.1.0", lifespan=lifespan)
 
+# Limite do corpo antes de o ler (US-10). Registado antes do T-07 para ficar por dentro:
+# o 413 também tem request_id e entra no log e nas métricas.
+app.add_middleware(LimiteCorpo)
 # T-07: request_id (do cabeçalho X-Request-ID, se válido), log JSON e métricas por pedido.
 app.middleware("http")(middleware_observabilidade)
 

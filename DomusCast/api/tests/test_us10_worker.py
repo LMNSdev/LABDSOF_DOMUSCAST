@@ -8,10 +8,20 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from sqlalchemy.exc import OperationalError
+
 from app import models
 from app.database import Base
+from app.worker import estado, main as worker_main, processor
 from app.worker.openai_provider import FalhaProvider, _formatar_rascunho
-from app.worker.processor import limpar_audios_aprovados, processar_job, recuperar_jobs, reservar_job
+from app.worker.processor import ciclo, limpar_audios_aprovados, processar_job, recuperar_jobs, reservar_job
+
+
+@pytest.fixture(autouse=True)
+def limpar_adiamentos():
+    processor._limpeza_adiada.clear()
+    yield
+    processor._limpeza_adiada.clear()
 
 
 @pytest.fixture
@@ -236,6 +246,9 @@ def test_falha_ao_apagar_audio_nao_perde_referencia(trabalho, monkeypatch):
     with sessoes() as db:
         assert db.get(models.Ata, ata_id).audio_path == "ata.wav"
     assert (raiz / "ata.wav").exists()
+    # Fica adiado ESPERA_LIMPEZA_S; passado esse tempo, volta a ser tentado.
+    assert limpar_audios_aprovados(sessoes, raiz) == 0
+    monkeypatch.setattr(processor, "monotonic", lambda: 10**9)
     assert limpar_audios_aprovados(sessoes, raiz) == 1
 
 
@@ -265,3 +278,106 @@ def test_decisoes_sem_excerto_confirmado_ficam_para_revisao():
     assert "Reparar a entrada: por confirmar" in texto
     assert "Excerto não encontrado na transcrição" in texto
     assert "5000" not in texto
+
+
+def _outra_ata_aprovada(sessoes, raiz, nome):
+    (raiz / nome).write_bytes(b"outro-audio")
+    with sessoes() as db:
+        reuniao = models.Reuniao(
+            condominio_id=db.query(models.Condominio).first().id,
+            data_hora=datetime.now(timezone.utc), local="Sala",
+        )
+        db.add(reuniao)
+        db.flush()
+        ata = models.Ata(
+            reuniao_id=reuniao.id, audio_path=nome, origem=models.OrigemAta.ia,
+            estado=models.EstadoAta.aprovada, texto_aprovado="Aprovada",
+        )
+        db.add(ata)
+        db.commit()
+        return ata.id
+
+
+def test_um_audio_que_nao_se_apaga_nao_bloqueia_os_outros(trabalho, monkeypatch):
+    """O primeiro ficheiro falha; os seguintes são apagados na mesma volta."""
+    sessoes, _, ata_id, raiz = trabalho
+    with sessoes() as db:
+        ata = db.get(models.Ata, ata_id)
+        ata.estado = models.EstadoAta.aprovada
+        ata.texto_aprovado = "Texto aprovado"
+        db.commit()
+    outra_id = _outra_ata_aprovada(sessoes, raiz, "outra.wav")
+    unlink_original = Path.unlink
+
+    def falhar_so_no_primeiro(caminho, **kwargs):
+        if caminho.name == "ata.wav":
+            raise OSError("permissão negada")
+        return unlink_original(caminho, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", falhar_so_no_primeiro)
+    assert limpar_audios_aprovados(sessoes, raiz) == 1
+
+    with sessoes() as db:
+        assert db.get(models.Ata, ata_id).audio_path == "ata.wav"
+        assert db.get(models.Ata, outra_id).audio_path is None
+    assert not (raiz / "outra.wav").exists()
+    # Na volta seguinte (2 s depois), o ficheiro com erro não é tentado outra vez.
+    assert limpar_audios_aprovados(sessoes, raiz) == 0
+
+
+def test_falha_da_base_de_dados_a_meio_nao_deixa_o_job_em_curso(trabalho, monkeypatch):
+    """A BD cai ao gravar o rascunho e ao registar a falha: o ciclo seguinte repõe o job."""
+    sessoes, job_id, ata_id, raiz = trabalho
+    monkeypatch.setenv("MEDIA_ROOT", str(raiz))
+
+    def bd_em_baixo(*_args, **_kwargs):
+        raise OperationalError("UPDATE", {}, Exception("ligação perdida"))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(processor, "_gravar_rascunho", bd_em_baixo)
+        patch.setattr(processor, "_registar_falha", bd_em_baixo)
+        with pytest.raises(OperationalError):
+            ciclo(ProviderFalso(), recuperar=False, sessoes=sessoes)
+    with sessoes() as db:
+        assert db.get(models.Job, job_id).estado == models.EstadoJob.em_curso
+
+    # O main volta a chamar o ciclo com recuperar=True depois de uma falha da BD.
+    assert ciclo(ProviderFalso(), recuperar=True, sessoes=sessoes) is True
+    with sessoes() as db:
+        assert db.get(models.Job, job_id).estado == models.EstadoJob.concluido
+        assert db.get(models.Ata, ata_id).estado == models.EstadoAta.pendente_revisao
+
+
+def test_ciclo_sem_jobs_nao_faz_nada(trabalho):
+    sessoes, job_id, _, raiz = trabalho
+    with sessoes() as db:
+        db.get(models.Job, job_id).estado = models.EstadoJob.concluido
+        db.commit()
+    assert ciclo(ProviderFalso(), recuperar=True, sessoes=sessoes) is False
+
+
+def test_metricas_da_transcricao_com_o_prometheus_client(trabalho, monkeypatch):
+    """Os mesmos nomes do Worker do calendário (T-07), com tipo="transcrever"."""
+    sessoes, job_id, _, raiz = trabalho
+
+    def valor(nome):
+        return estado.generate_latest().decode().count(nome)
+
+    falhados_antes = estado.JOBS_FALHADOS.labels("transcrever")._value.get()
+
+    class AudioLongo(ProviderFalso):
+        def transcrever(self, _caminho):
+            raise FalhaProvider("duracao_audio_invalida")
+
+    assert reservar_job(sessoes) == job_id
+    processar_job(job_id, AudioLongo(), sessoes, raiz)
+    assert estado.JOBS_FALHADOS.labels("transcrever")._value.get() == falhados_antes + 1
+
+    with sessoes() as db:
+        texto = worker_main.metricas(db).decode()
+        assert worker_main.estado_saude(db)["jobs_pendentes"] == 0
+    assert 'jobs_pendentes{tipo="transcrever"} 0.0' in texto
+    assert 'jobs_falhados_total{tipo="transcrever"}' in texto
+    assert 'job_duracao_segundos_count{tipo="transcrever"}' in texto
+    assert 'job_pendente_mais_antigo_segundos{tipo="transcrever"}' in texto
+    assert valor("job_duracao_segundos_bucket") > 0
