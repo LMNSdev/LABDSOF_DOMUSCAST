@@ -79,8 +79,6 @@ class IdentidadeCriada(BaseModel):
     nome: str
     fracao: str
     credencial: str
-    # US-29: a app do residente precisa dele para pedir o link do calendário.
-    condominio_id: int
 
 
 class IdentidadeResumo(BaseModel):

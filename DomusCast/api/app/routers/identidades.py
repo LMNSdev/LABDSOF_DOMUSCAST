@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .. import models, rate_limit, schemas
+from .. import feed_ical, models, rate_limit, schemas
 from ..database import get_db
 from ..erros import ErroApi
 from ..security import admin_do_pedido, gerar_token, hash_token
@@ -91,7 +91,6 @@ def criar_identidade(
         nome=identidade.nome,
         fracao=qr.fracao.designacao,
         credencial=credencial,
-        condominio_id=qr.fracao.condominio_id,
     )
 
 
@@ -109,6 +108,10 @@ def remover_identidade(
 
     Um só UPDATE condicional: numa remoção em simultâneo, a segunda recebe 404 e
     não sobrescreve quem removeu primeiro.
+
+    Na mesma transação, o link do calendário do condomínio (US-29) é regenerado:
+    o residente removido podia tê-lo guardado e continuaria a ver as reuniões.
+    Quem subscreveu tem de subscrever o novo link.
     """
     do_condominio = db.query(models.Fracao.id).filter(
         models.Fracao.condominio_id == admin.condominio_id
@@ -132,5 +135,6 @@ def remover_identidade(
     )
     if n == 0:
         raise HTTPException(status_code=404, detail="Identidade não encontrada.")
+    feed_ical.invalidar_link(db, admin.condominio_id)
     db.commit()
     return Response(status_code=204)

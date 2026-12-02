@@ -16,6 +16,7 @@ import os
 from datetime import datetime, timedelta, timezone
 
 from icalendar import Calendar, Event
+from sqlalchemy.orm import Session
 
 from . import models
 
@@ -57,6 +58,18 @@ def token_valido(chave: bytes, condominio: models.Condominio | None, token: str 
     return hmac.compare_digest(token.encode(), esperado.encode())
 
 
+def invalidar_link(db: Session, condominio_id: int) -> None:
+    """Incrementa a versão num só UPDATE: o link anterior deixa de funcionar.
+
+    Não faz commit, para entrar na transação de quem chama: regenerar o link ou
+    remover um residente (US-23), que não pode continuar a ver as reuniões.
+    """
+    db.query(models.Condominio).filter(models.Condominio.id == condominio_id).update(
+        {models.Condominio.calendario_token_versao: models.Condominio.calendario_token_versao + 1},
+        synchronize_session=False,
+    )
+
+
 def _utc(valor: datetime) -> datetime:
     # O SQLite dos testes devolve datas sem fuso; a API guarda-as sempre em UTC.
     if valor.tzinfo is None:
@@ -72,9 +85,11 @@ def gerar_ics(reunioes: list[models.Reuniao]) -> bytes:
     """Calendário RFC 5545 com um VEVENT por reunião, com as horas em UTC (sufixo Z).
 
     O UID é estável (`reuniao-{id}@domuscast`), para as apps atualizarem o evento
-    em vez de o duplicarem. LAST-MODIFIED é `atualizado_em` (US-28), que muda
-    quando a reunião é alterada. As reuniões ainda não se editam (US-13), por isso
-    DTSTAMP é a data de criação e SEQUENCE é 0.
+    em vez de o duplicarem. DTSTAMP e LAST-MODIFIED são `atualizado_em` (US-28),
+    que muda quando a reunião é alterada: sem METHOD, o DTSTAMP é a última
+    revisão do evento (RFC 5545, 3.8.7.2), e as apps que comparam o DTSTAMP do
+    mesmo UID (Apple, Outlook) veem assim a versão nova. As reuniões ainda não se
+    editam (US-13), por isso SEQUENCE é 0.
     """
     cal = Calendar()
     cal.add("prodid", "-//DomusCast//Feed iCal do condomínio//PT")
@@ -87,11 +102,11 @@ def gerar_ics(reunioes: list[models.Reuniao]) -> bytes:
 
     for reuniao in reunioes:
         inicio = _utc(reuniao.data_hora)
-        criado = _utc(reuniao.criado_em)
+        alterado = _utc(reuniao.atualizado_em)
         evento = Event()
         evento.add("uid", f"reuniao-{reuniao.id}@domuscast")
-        evento.add("dtstamp", criado)
-        evento.add("last-modified", _utc(reuniao.atualizado_em))
+        evento.add("dtstamp", alterado)
+        evento.add("last-modified", alterado)
         evento.add("sequence", 0)
         evento.add("dtstart", inicio)
         evento.add("dtend", inicio + DURACAO_REUNIAO)

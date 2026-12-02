@@ -75,7 +75,7 @@ app.add_exception_handler(ErroApi, tratar_erro_api)
 
 app.include_router(reportes.router, prefix="/reportes", tags=["reportes"])
 app.include_router(condominios.router, prefix="/condominios", tags=["condominios"])
-app.include_router(feed_ical.router, prefix="/condominios", tags=["calendario"])
+app.include_router(feed_ical.router, tags=["calendario"])
 app.include_router(fracoes.router, prefix="/fracoes", tags=["fracoes"])
 app.include_router(identidades.router, prefix="/identidades", tags=["identidades"])
 app.include_router(qr.router, prefix="/qr", tags=["qr"])
