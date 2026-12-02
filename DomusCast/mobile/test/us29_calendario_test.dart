@@ -212,7 +212,8 @@ void main() {
       await tester.tap(find.descendant(
           of: find.byType(NavigationBar), matching: find.text('Reuniões')));
       await tester.pumpAndSettle();
-      expect(find.text('As reuniões vão aparecer aqui.'), findsOneWidget);
+      // A lista de reuniões do residente é a US-27.
+      expect(find.text('Ainda não há reuniões agendadas.'), findsOneWidget);
 
       await tester.tap(find.text('Subscrever no calendário'));
       await tester.pumpAndSettle();

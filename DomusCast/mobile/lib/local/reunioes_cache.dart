@@ -16,6 +16,9 @@ abstract class CacheReunioes {
 
   /// `null` se nunca foi guardada nenhuma lista deste condomínio.
   Future<List<Map<String, dynamic>>?> ler(int condominioId);
+
+  /// Apaga a lista do condomínio (US-27: o residente perdeu o acesso).
+  Future<void> apagar(int condominioId);
 }
 
 class SqliteCacheReunioes implements CacheReunioes {
@@ -59,6 +62,16 @@ class SqliteCacheReunioes implements CacheReunioes {
       return null;
     }
   }
+
+  @override
+  Future<void> apagar(int condominioId) async {
+    try {
+      final db = await _database;
+      await db.delete('ultima_lista', where: 'condominio_id = ?', whereArgs: [condominioId]);
+    } catch (_) {
+      return;
+    }
+  }
 }
 
 /// Usada nos testes.
@@ -73,4 +86,7 @@ class MemoriaCacheReunioes implements CacheReunioes {
 
   @override
   Future<List<Map<String, dynamic>>?> ler(int condominioId) async => listas[condominioId];
+
+  @override
+  Future<void> apagar(int condominioId) async => listas.remove(condominioId);
 }

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../local/lembretes.dart';
 import '../local/queue_db.dart';
+import '../local/reunioes_cache.dart';
 import '../services/api_service.dart';
 import '../services/sessao_admin.dart';
 import '../services/sessao_residente.dart';
@@ -29,6 +31,12 @@ class HomeScreen extends StatefulWidget {
   final FilaReportes? fila;
   final Separador separadorInicial;
 
+  /// Lembretes das reuniões do residente (US-27); o plugin, se nulo.
+  final Lembretes? lembretes;
+
+  /// Lista de reuniões guardada no telemóvel (US-28); o SQLite, se nula.
+  final CacheReunioes? cacheReunioes;
+
   const HomeScreen({
     super.key,
     required this.api,
@@ -37,6 +45,8 @@ class HomeScreen extends StatefulWidget {
     this.storeResidente,
     this.fila,
     this.separadorInicial = Separador.reportes,
+    this.lembretes,
+    this.cacheReunioes,
   });
 
   @override
@@ -58,10 +68,37 @@ class _HomeScreenState extends State<HomeScreen> {
   late final ValueNotifier<bool> _reportesAtivos =
       ValueNotifier(_separadores[_atual] == Separador.reportes);
 
+  /// O separador Reuniões só pede a autorização dos lembretes quando está visível.
+  late final ValueNotifier<bool> _reunioesAtivas =
+      ValueNotifier(_separadores[_atual] == Separador.reunioes);
+
+  late final Lembretes _lembretes = widget.lembretes ?? PluginLembretes.instancia;
+  late final CacheReunioes _cacheReunioes = widget.cacheReunioes ?? SqliteCacheReunioes();
+
+  /// O Reportes e o Reuniões podem receber o 401 ao mesmo tempo.
+  bool _removido = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // US-27: tocar num lembrete (também quando abriu a app) mostra as reuniões.
+    abrirReunioesPedido.addListener(_abrirReunioes);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _abrirReunioes());
+  }
+
   @override
   void dispose() {
+    abrirReunioesPedido.removeListener(_abrirReunioes);
     _reportesAtivos.dispose();
+    _reunioesAtivas.dispose();
     super.dispose();
+  }
+
+  void _abrirReunioes() {
+    if (!abrirReunioesPedido.value || !mounted) return;
+    abrirReunioesPedido.value = false;
+    final i = _separadores.indexOf(Separador.reunioes);
+    if (i != _atual) _escolher(i);
   }
 
   Widget _raiz(Separador s) => switch (s) {
@@ -80,6 +117,10 @@ class _HomeScreenState extends State<HomeScreen> {
             credencial: widget.sessao?.credencial,
             credencialResidente: widget.sessaoResidente?.credencial,
             condominioId: widget.sessao?.condominioId ?? widget.sessaoResidente?.condominioId,
+            cache: _cacheReunioes,
+            lembretes: _lembretes,
+            onAcessoRemovido: widget.sessao == null ? _acessoRemovido : null,
+            ativo: _reunioesAtivas,
           ),
         Separador.avisos => const SizedBox.shrink(),
         Separador.condominio => CondominioScreen(api: widget.api, sessao: widget.sessao!),
@@ -110,10 +151,21 @@ class _HomeScreenState extends State<HomeScreen> {
       };
 
   /// US-23: a API deixou de aceitar a credencial do residente. Apaga-a e mostra
-  /// o aviso em vez da app; a fila offline fica no telemóvel.
+  /// o aviso em vez da app; a fila offline fica no telemóvel. Quem saiu do
+  /// prédio deixa de ser avisado das assembleias (US-27): os lembretes são
+  /// cancelados e a lista de reuniões guardada é apagada.
   Future<void> _acessoRemovido() async {
+    if (_removido) return;
+    _removido = true;
     final store = widget.storeResidente ?? SeguraSessaoResidenteStore();
     await store.apagar();
+    try {
+      await _lembretes.cancelarTodos();
+    } catch (_) {
+      // Sem notificações neste telemóvel: não há lembretes a cancelar.
+    }
+    final condominio = widget.sessaoResidente?.condominioId;
+    if (condominio != null) await _cacheReunioes.apagar(condominio);
     if (!mounted) return;
     Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => AcessoRemovidoScreen(api: widget.api, store: store)),
@@ -129,6 +181,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     setState(() => _atual = i);
     _reportesAtivos.value = _separadores[i] == Separador.reportes;
+    _reunioesAtivas.value = _separadores[i] == Separador.reunioes;
   }
 
   /// "Voltar" do Android: fecha o ecrã aberto no separador; no início de outro
@@ -140,6 +193,7 @@ class _HomeScreenState extends State<HomeScreen> {
     } else if (_atual != 0) {
       setState(() => _atual = 0);
       _reportesAtivos.value = true;
+      _reunioesAtivas.value = false;
     } else {
       SystemNavigator.pop();
     }

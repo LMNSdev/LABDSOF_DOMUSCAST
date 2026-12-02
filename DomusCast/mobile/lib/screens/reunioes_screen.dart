@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:http/http.dart' as http;
 
+import '../local/lembretes.dart';
 import '../local/reunioes_cache.dart';
 import '../services/api_service.dart';
 import '../theme.dart';
@@ -16,14 +19,20 @@ import 'nova_reuniao_screen.dart';
 /// estado da publicação no calendário (US-28), e "Agendar reunião" (US-13). Se a
 /// API não responder, mostra a última lista do seu condomínio ([condominioId])
 /// guardada no telemóvel ([cache]).
-/// Residente: o aviso (ver as reuniões é a US-27) e "Subscrever no calendário"
-/// (US-29), com a [credencialResidente] e o [condominioId] da sua sessão.
+/// Residente (com [credencialResidente]): a lista das reuniões, com o lembrete
+/// local 24 horas antes de cada uma ([lembretes], US-27), e "Subscrever no
+/// calendário" (US-29). Um 401 chama [onAcessoRemovido] (US-23).
 class ReunioesScreen extends StatelessWidget {
   final ApiService? api;
   final String? credencial;
   final String? credencialResidente;
   final int? condominioId;
   final CacheReunioes? cache;
+  final Lembretes? lembretes;
+  final VoidCallback? onAcessoRemovido;
+
+  /// Se o separador está visível; nulo fora do ecrã principal (sempre visível).
+  final ValueListenable<bool>? ativo;
 
   const ReunioesScreen({
     super.key,
@@ -32,6 +41,9 @@ class ReunioesScreen extends StatelessWidget {
     this.credencialResidente,
     this.condominioId,
     this.cache,
+    this.lembretes,
+    this.onAcessoRemovido,
+    this.ativo,
   });
 
   @override
@@ -42,32 +54,21 @@ class ReunioesScreen extends StatelessWidget {
       return _ReunioesAdmin(
           api: api, credencial: credencial, condominioId: condominioId, cache: cache);
     }
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final credencialResidente = this.credencialResidente;
+    if (api != null && credencialResidente != null) {
+      return _ReunioesResidente(
+        api: api,
+        credencial: credencialResidente,
+        condominioId: condominioId,
+        cache: cache,
+        lembretes: lembretes ?? PluginLembretes.instancia,
+        onAcessoRemovido: onAcessoRemovido,
+        ativo: ativo,
+      );
+    }
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     return Scaffold(
       appBar: AppBar(title: const Text('Reuniões')),
-      bottomNavigationBar: api == null || credencialResidente == null
-          ? null
-          : SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: OutlinedButton.icon(
-                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => CalendarioScreen(
-                      api: api,
-                      credencial: credencialResidente,
-                      condominioId: condominioId,
-                    ),
-                  )),
-                  icon: const Icon(Icons.calendar_month_outlined),
-                  label: const Text('Subscrever no calendário'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                ),
-              ),
-            ),
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(32),
@@ -348,6 +349,383 @@ class _ReunioesAdminState extends State<_ReunioesAdmin> with WidgetsBindingObser
                 ),
               ),
             ),
+    );
+  }
+}
+
+// --- US-27: lista do residente e lembretes ------------------------------------
+
+const kExplicacaoLembretes = 'A app avisa 24 horas antes de cada assembleia, mesmo sem internet. '
+    'Para isso, precisa de autorização para mostrar notificações.';
+const kAvisoLembretesDesligados = 'Lembretes desligados. Para receber um aviso 24 horas antes de '
+    'cada assembleia, ative as notificações do DomusCast nas definições do telemóvel.';
+const kAnuncioPedidoRecusado = 'Lembretes desligados. Para os ativar, use Abrir definições.';
+const kAvisoListaGuardada ='Não foi possível atualizar. A mostrar dados guardados no dispositivo.';
+
+/// A API não respondeu (sem ligação, timeout, TLS, 5xx ou resposta que não é
+/// JSON): mostra-se a lista guardada, como no administrador (US-28).
+bool _semRespostaDaApi(Object e) =>
+    e is http.ClientException ||
+    e is SocketException ||
+    e is TimeoutException ||
+    e is TlsException ||
+    e is FormatException ||
+    (e is ApiException && e.statusCode >= 500);
+
+String _dois(int v) => v.toString().padLeft(2, '0');
+
+/// "Lembrete a 04/12 às 19:00", na hora local.
+String _textoLembrete(LembreteReuniao l) {
+  final d = l.quando.toLocal();
+  return 'Lembrete a ${_dois(d.day)}/${_dois(d.month)} às ${_dois(d.hour)}:${_dois(d.minute)}';
+}
+
+class _ReunioesResidente extends StatefulWidget {
+  final ApiService api;
+  final String credencial;
+
+  /// Nulo nas sessões criadas antes da US-29: a lista não fica guardada.
+  final int? condominioId;
+  final CacheReunioes? cache;
+  final Lembretes lembretes;
+  final VoidCallback? onAcessoRemovido;
+  final ValueListenable<bool>? ativo;
+
+  const _ReunioesResidente({
+    required this.api,
+    required this.credencial,
+    required this.lembretes,
+    this.condominioId,
+    this.cache,
+    this.onAcessoRemovido,
+    this.ativo,
+  });
+
+  @override
+  State<_ReunioesResidente> createState() => _ReunioesResidenteState();
+}
+
+class _ReunioesResidenteState extends State<_ReunioesResidente> with WidgetsBindingObserver {
+  late final CacheReunioes _cache = widget.cache ?? SqliteCacheReunioes();
+  List<Map<String, dynamic>> _reunioes = [];
+  bool _aCarregar = true;
+  String? _erro;
+
+  /// A API não respondeu e a lista vem do telemóvel (ecrã 5 do wireframe).
+  bool _guardadas = false;
+  Timer? _atualizacao;
+  bool _pausada = false;
+
+  /// `null` se o telemóvel não tem notificações: sem pedido nem aviso.
+  bool? _autorizados;
+
+  /// "Ativar lembretes" já pediu e não ficou autorizado: o botão abre as definições.
+  bool _pedidoRecusado = false;
+
+  /// Os lembretes das reuniões da lista, por id da reunião.
+  Map<int, LembreteReuniao> _lembretes = {};
+
+  /// A explicação espera que o separador fique visível: o ecrã principal
+  /// constrói todos os separadores ao arrancar.
+  bool _explicacaoPendente = false;
+
+  bool get _visivel => widget.ativo?.value ?? true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.ativo?.addListener(_mudouVisibilidade);
+    _carregar();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.ativo?.removeListener(_mudouVisibilidade);
+    _atualizacao?.cancel();
+    super.dispose();
+  }
+
+  void _mudouVisibilidade() {
+    if (_visivel && _explicacaoPendente) {
+      _explicacaoPendente = false;
+      _tratarLembretes(_reunioes, agendar: !_guardadas);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _pausada = true;
+      _atualizacao?.cancel();
+    } else if (state == AppLifecycleState.resumed && _pausada) {
+      // Também ao voltar das definições, depois de "Ativar lembretes".
+      _pausada = false;
+      _carregar(silencioso: true);
+    }
+  }
+
+  Future<void> _carregar({bool silencioso = false}) async {
+    _atualizacao?.cancel();
+    if (!silencioso) {
+      setState(() {
+        _aCarregar = true;
+        _erro = null;
+      });
+    }
+    try {
+      final reunioes = await widget.api.getReunioes(widget.credencial);
+      if (!mounted) return;
+      setState(() {
+        _reunioes = reunioes;
+        _guardadas = false;
+        _erro = null;
+        _aCarregar = false;
+      });
+      final condominio = widget.condominioId;
+      if (condominio != null) await _cache.guardar(condominio, reunioes);
+      await _tratarLembretes(reunioes, agendar: true);
+    } on ApiException catch (e) {
+      final aoRemover = widget.onAcessoRemovido;
+      if (e.statusCode == 401 && aoRemover != null) {
+        // O ecrã principal mostra "O seu acesso foi removido".
+        _mostrarErro();
+        aoRemover();
+        return;
+      }
+      if (_semRespostaDaApi(e)) {
+        await _semApi();
+      } else {
+        _mostrarErro();
+      }
+    } catch (e) {
+      if (!_semRespostaDaApi(e)) rethrow;
+      await _semApi();
+    }
+    if (mounted && !_pausada && _guardadas) {
+      _atualizacao = Timer(intervaloAtualizacao, () => _carregar(silencioso: true));
+    }
+  }
+
+  Future<void> _semApi() async {
+    final condominio = widget.condominioId;
+    final guardadas = condominio == null ? null : await _cache.ler(condominio);
+    // A lista guardada pode ter dias: só as reuniões de hoje em diante.
+    final agora = DateTime.now();
+    final hoje = DateTime(agora.year, agora.month, agora.day);
+    final futuras = (guardadas ?? [])
+        .where((r) => !DateTime.parse(r['data_hora'] as String).toLocal().isBefore(hoje))
+        .toList();
+    if (!mounted) return;
+    if (futuras.isEmpty) {
+      _mostrarErro();
+      return;
+    }
+    setState(() {
+      _reunioes = futuras;
+      _guardadas = true;
+      _erro = null;
+      _aCarregar = false;
+    });
+    await _tratarLembretes(futuras, agendar: false);
+  }
+
+  void _mostrarErro() {
+    if (!mounted) return;
+    setState(() {
+      _erro = 'Não foi possível carregar as reuniões.';
+      _guardadas = false;
+      _aCarregar = false;
+    });
+  }
+
+  /// Com a lista da API ([agendar]), os lembretes passam a ser os desta lista.
+  /// Na primeira vez sem autorização, explica antes de a pedir.
+  Future<void> _tratarLembretes(List<Map<String, dynamic>> reunioes, {required bool agendar}) async {
+    final lembretes = lembretesDasReunioes(reunioes, agora: DateTime.now());
+    bool? autorizados;
+    try {
+      autorizados = await widget.lembretes.autorizados();
+      if (!autorizados && agendar && lembretes.isNotEmpty && !await widget.lembretes.jaExplicado()) {
+        if (!_visivel) {
+          _explicacaoPendente = true;
+          return;
+        }
+        autorizados = await _explicarEPedir();
+      }
+      if (autorizados && agendar) await widget.lembretes.sincronizar(lembretes);
+    } catch (_) {
+      // Sem notificações neste telemóvel: a lista funciona na mesma.
+      autorizados = null;
+    }
+    if (!mounted) return;
+    setState(() {
+      _autorizados = autorizados;
+      _lembretes = {for (final l in lembretes) l.id: l};
+    });
+  }
+
+  Future<bool> _explicarEPedir() async {
+    if (!mounted) return false;
+    final continuar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Lembretes das assembleias'),
+        content: const Text(kExplicacaoLembretes),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Agora não')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Continuar')),
+        ],
+      ),
+    );
+    await widget.lembretes.marcarExplicado();
+    if (continuar != true) return false;
+    return widget.lembretes.pedirAutorizacao();
+  }
+
+  /// "Ativar lembretes": volta a pedir. O plugin devolve false tanto numa recusa
+  /// como quando o Android já não pergunta, por isso a app não abre as
+  /// definições logo a seguir: o botão passa a "Abrir definições". Ao regressar,
+  /// a lista volta a verificar a autorização.
+  Future<void> _ativar() async {
+    try {
+      if (_pedidoRecusado) {
+        await widget.lembretes.abrirDefinicoes();
+        return;
+      }
+      if (!await widget.lembretes.pedirAutorizacao()) {
+        if (!mounted) return;
+        setState(() => _pedidoRecusado = true);
+        // Depois do pedido do Android, o TalkBack devolve o foco ao separador e
+        // não lê o botão: a mudança é anunciada.
+        unawaited(SemanticsService.sendAnnouncement(
+            View.of(context), kAnuncioPedidoRecusado, TextDirection.ltr));
+        return;
+      }
+      if (!_guardadas) await widget.lembretes.sincronizar(_lembretes.values.toList());
+      if (mounted) setState(() => _autorizados = true);
+    } catch (_) {
+      return;
+    }
+  }
+
+  Widget _caixa(IconData icone, String texto) => Semantics(
+        container: true,
+        liveRegion: true,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(color: avisoFundo, borderRadius: BorderRadius.circular(8)),
+          child: Row(children: [
+            Icon(icone, size: 18, color: avisoTexto),
+            const SizedBox(width: 8),
+            Expanded(child: Text(texto, style: const TextStyle(color: avisoTexto))),
+          ]),
+        ),
+      );
+
+  Widget _cartao(ColorScheme scheme, Map<String, dynamic> r) {
+    final lembrete = _autorizados == true ? _lembretes[r['id']] : null;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Assembleia de condóminos',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+          const SizedBox(height: 4),
+          Text('${formatarReuniao(r['data_hora'] as String)}\n${r['local']}',
+              style: TextStyle(color: scheme.onSurfaceVariant)),
+          if (lembrete != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(children: [
+                Icon(Icons.notifications_outlined, size: 18, color: scheme.primary),
+                const SizedBox(width: 6),
+                Text(_textoLembrete(lembrete), style: TextStyle(color: scheme.primary)),
+              ]),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final Widget corpo;
+    if (_aCarregar) {
+      corpo = const Center(child: CircularProgressIndicator());
+    } else if (_erro != null) {
+      corpo = Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(_erro!, textAlign: TextAlign.center),
+          TextButton(onPressed: _carregar, child: const Text('Tentar novamente')),
+        ]),
+      );
+    } else if (_reunioes.isEmpty) {
+      corpo = Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.event_outlined, size: 56, color: scheme.onSurfaceVariant),
+            const SizedBox(height: 12),
+            Text('Ainda não há reuniões agendadas.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 16)),
+          ]),
+        ),
+      );
+    } else {
+      final desligados = _autorizados == false && _lembretes.isNotEmpty;
+      corpo = RefreshIndicator(
+        onRefresh: _carregar,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (_guardadas) ...[
+              _caixa(Icons.cloud_off, kAvisoListaGuardada),
+              const SizedBox(height: 10),
+            ],
+            if (desligados) ...[
+              _caixa(Icons.notifications_off_outlined, kAvisoLembretesDesligados),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: _ativar,
+                child: Text(_pedidoRecusado ? 'Abrir definições' : 'Ativar lembretes'),
+              ),
+              const SizedBox(height: 10),
+            ],
+            for (final r in _reunioes) _cartao(scheme, r),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Reuniões')),
+      body: corpo,
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => CalendarioScreen(
+                api: widget.api,
+                credencial: widget.credencial,
+                condominioId: widget.condominioId,
+              ),
+            )),
+            icon: const Icon(Icons.calendar_month_outlined),
+            label: const Text('Subscrever no calendário'),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
