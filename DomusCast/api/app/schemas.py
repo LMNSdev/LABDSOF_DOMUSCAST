@@ -140,8 +140,27 @@ class ReporteHistoricoOut(BaseModel):
     criado_em: datetime
 
 
+class CoReporterOut(BaseModel):
+    """US-22: quem também reportou o problema (só na resposta ao administrador)."""
+
+    nome: Optional[str] = None  # None se a identidade foi removida (US-23)
+    fracao: str
+    removido: bool = False
+
+
 class ReporteDetalheOut(ReporteOut):
     historico: list[ReporteHistoricoOut]
+    # US-22: só o administrador recebe a lista; o residente recebe sempre None.
+    co_reporters: Optional[list[CoReporterOut]] = None
+
+
+# --- US-22: marcar como duplicado ---
+
+
+class MarcarDuplicadoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    original_id: int
 
 
 # --- US-05: mudar estado ---

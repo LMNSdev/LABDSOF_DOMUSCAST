@@ -600,26 +600,26 @@ Comecemos pelo exterior. Marta (a [persona da residente ocupada](#51-personas)) 
 
 ### 8.2 Vista de Containers
 
-Dentro do backend há duas peças, não uma. A **API** responde aos pedidos da app no momento: criar um reporte, listar, mudar o estado. O **Worker** trata do que é lento ou depende de terceiros, como transcrever o áudio de uma assembleia ou marcar uma reunião no calendário, e fá-lo em segundo plano, lendo tarefas de uma tabela que a API lhe deixa. Os dois partilham o mesmo código Python e a mesma base de dados PostgreSQL, mas arrancam como containers separados ([ADR-004](#adr-004-dois-componentes-backend-api-e-worker-com-base-de-dados-partilhada), [ADR-005](#adr-005-postgresql-como-única-base-de-dados-e-como-fila-de-jobs)).
+Dentro do backend há duas peças, não uma. A **API** responde aos pedidos da app no momento: criar um reporte, listar, mudar o estado. O **Worker** trata do que é lento ou depende de terceiros, como transcrever o áudio de uma assembleia ou marcar uma reunião no calendário, e fá-lo em segundo plano, lendo tarefas de uma tabela que a API lhe deixa. Os dois partilham o mesmo código Python e a mesma base de dados PostgreSQL, mas arrancam como containers separados. No Sprint B, o Worker passou a correr em dois processos com a mesma imagem, um por tipo de job: `worker` para a transcrição (US-10) e `worker-calendario` para a publicação no calendário (US-28), para uma transcrição longa (até 3 horas de áudio) não atrasar a publicação de uma reunião ([ADR-004](#adr-004-dois-componentes-backend-api-e-worker-com-base-de-dados-partilhada), [ADR-005](#adr-005-postgresql-como-única-base-de-dados-e-como-fila-de-jobs)).
 
-![Vista de containers: app móvel, API, Worker, PostgreSQL, volume de ficheiros, simulador de calendário, Prometheus e Grafana](<images/Vista de contentores.png>)
+![Vista de containers: app móvel, API, os dois processos do Worker (transcrição e calendário), PostgreSQL, volume de ficheiros, simulador de calendário e, no Sprint C, Prometheus e Grafana](<images/Vista de contentores.png>)
 
 | Container | Responsabilidade | Dono dos dados |
 |---|---|---|
 | **App móvel** (Flutter, demonstrada em Android) | Jornadas dos [Workflows 1 a 6](#53-user-journey); guarda a credencial do dispositivo; fila local SQLite para reportes, reuniões e áudios criados sem internet (US-18), enviados por ordem quando a ligação volta; sincronização em segundo plano que gera notificações locais (US-11) e agenda lembretes de reuniões (US-27) | Identidade local, fila local, preferências (ex.: ocultar indicador) |
 | **API** (FastAPI) | Pedidos síncronos da app: autenticação por credencial de dispositivo, autorização no servidor ([10.2](#102-controlo-de-acessos)), validação, regras de negócio (duplicados, histórico, visibilidade do autor), criação de jobs na tabela `job`, publicação do feed iCal | Condomínio, fração, QR code, identidade, reporte, histórico, aviso, reunião (dados de agendamento), ata (`estado`, `texto_aprovado`), criação de `job` |
-| **Worker** (Python, mesmo repositório) | Consome a tabela `job`: transcrição de áudio e rascunho de ata (serviço de IA da OpenAI, [7.1](#71-fluxo-assistido-por-ia)), publicação de reuniões no serviço de calendário e limpeza diária por retenção. Nunca é chamado pela app | Estado de processamento de `job`, `ata.transcricao` e `ata.rascunho`, `reuniao.calendario_externo_id` e `reuniao.estado_sync` |
+| **Worker** (Python, mesmo repositório e mesma imagem, em dois processos) | Consome a tabela `job`, cada processo só os jobs do seu tipo: `worker` faz a transcrição de áudio e o rascunho de ata (serviço de IA da OpenAI, [7.1](#71-fluxo-assistido-por-ia)) e apaga o áudio das atas aprovadas; a limpeza diária dos reportes resolvidos há mais de 24 meses ([10.4](#104-retenção)) ainda não está implementada; `worker-calendario` publica as reuniões no serviço de calendário. Nunca é chamado pela app | Estado de processamento de `job`, `ata.transcricao` e `ata.rascunho`, `reuniao.calendario_externo_id` e `reuniao.estado_sync` |
 | **PostgreSQL** | Única base de dados; serve também de fila de jobs (outbox), o que evita um broker extra | - |
 | **Volume de ficheiros** | Fotos de reportes (sem metadados EXIF, removidos pela API no upload) e áudios de assembleias, referenciados por caminho na base de dados; partilhado entre API e Worker | - |
 | **Simulador de calendário** (container, FastAPI mínimo) | Faz de serviço de calendário externo, com o contrato descrito em [8.6](#86-integração-externa): aceita eventos, devolve ids, e a pedido falha, atrasa ou devolve dados incompletos ou inválidos, para testes e para a demonstração de degradação | Eventos simulados (descartáveis) |
-| **Prometheus e Grafana** (containers) | Recolhem `/metrics` de API e Worker e mostram o dashboard operacional ([8.7](#87-observabilidade)) | Séries temporais de métricas |
+| **Prometheus e Grafana** (containers, Sprint C, T-05) | Recolhem `/metrics` de API e Worker e mostram o dashboard operacional ([8.7](#87-observabilidade)); no fim do Sprint B, o `/metrics` já existe, mas estes dois containers ainda não | Séries temporais de métricas |
 
 Quatro consequências desta separação, que o enunciado pede para justificar:
 
 - **Comunicação.** App para API é síncrona (REST/JSON). API para Worker é assíncrona, pela tabela `job` ([8.5](#85-workflow-assíncrono)); o Worker não expõe endpoints além de `/health` e `/metrics`.
 - **Acoplamento e propriedade dos dados.** Os dois componentes partilham o esquema da base de dados e o código de domínio, por isso não evoluem o esquema de forma independente. Aceitamos isso por sermos 5 pessoas com um produto pequeno. Três tabelas têm escritores dos dois lados (`job`, `reuniao`, `ata`); para evitar conflitos, a propriedade é por coluna: a API escreve os dados de negócio e cria o job, o Worker só escreve as colunas listadas acima.
-- **Implantação independente.** São dois containers com ciclos de vida separados: o Worker pode ser reiniciado, escalado ou ficar parado sem afetar a API. Como as migrações são aditivas e retrocompatíveis ([8.8](#88-vista-de-deployment)), cada um pode ser implantado por ordem (migração primeiro) sem parar o outro.
-- **Falhas.** Se o Worker cair, a API continua a aceitar reportes e a enfileirar jobs, que são processados quando ele voltar. Se a API cair, a app usa a fila local. Se a base de dados cair, a API responde 503 e a app mantém os dados na fila local.
+- **Implantação independente.** API e Worker são containers com ciclos de vida separados (o Worker em dois, um por tipo de job): o Worker pode ser reiniciado, escalado ou ficar parado sem afetar a API. Como as migrações são aditivas e retrocompatíveis ([8.8](#88-vista-de-deployment)), cada um pode ser implantado por ordem (migração primeiro) sem parar o outro.
+- **Falhas.** Se o Worker cair, a API continua a aceitar reportes e a enfileirar jobs, que são processados quando ele voltar; como há um processo por tipo de job, uma transcrição parada não impede a publicação das reuniões, nem o contrário. Se a API cair, a app usa a fila local. Se a base de dados cair, a API responde 503 e a app mantém os dados na fila local.
 
 ### 8.3 Modelo de dados
 
@@ -629,7 +629,7 @@ Agora o que fica guardado. A história começa num **condomínio**, criado por u
 
 | Entidade | Campos principais | Notas |
 |---|---|---|
-| `condominio` | id, nome, n_fracoes, calendario_token_hash, criado_em | `calendario_token_hash`: token do feed iCal; só o hash fica guardado e o administrador pode regenerá-lo |
+| `condominio` | id, nome, n_fracoes, calendario_token_versao, criado_em | `calendario_token_versao`: versão do token do feed iCal, que é `HMAC-SHA256(SEGREDO_CALENDARIO, "{id}:{versao}")` e não fica guardado; regenerar incrementa a versão e o token anterior deixa de ser aceite (US-29) |
 | `administrador` | id, condominio_id, nome, credencial_hash, criado_em, removido_em, removido_por | Um ou mais por condomínio (no máximo 5), todos com as mesmas permissões (US-19, US-30); o último não pode ser removido; `removido_por` identifica o administrador que fez a remoção (US-30). Autenticação mock no MVP ([ADR-008](#adr-008-autenticação-do-administrador-mock-no-mvp-autorização-real)); o controlo de acessos mantém-se |
 | `convite_admin` | id, condominio_id, codigo_hash, criado_por, expira_em, usado_em | Código de uso único para um residente se tornar administrador (US-19) |
 | `fracao` | id, condominio_id, designacao | |
@@ -681,7 +681,8 @@ Lendo a tabela de cima para baixo, segue-se a ordem natural de uso: criar o cond
 | Método e rota | Quem | User Story |
 |---|---|---|
 | `POST /condominios` | sem auth (bootstrap) | US-01: cria condomínio e frações (A, B, C…); devolve a credencial do primeiro administrador; máximo de 200 frações e de 5 criações por hora por IP ([10.6](#106-modelo-de-ameaças-inicial)) |
-| `POST /condominios/{id}/calendario/regenerar` | admin | US-29: gera novo token do feed iCal e invalida o anterior |
+| `GET /condominios/{id}/calendario` | admin / residente (do condomínio) | US-29: `{url}`, o link de subscrição do feed iCal, com o token; pode ser mostrado sempre, porque o token é derivado da versão; 404 para outro condomínio |
+| `POST /condominios/{id}/calendario/regenerar` | admin | US-29: incrementa `calendario_token_versao` e devolve o novo `{url}`; o token anterior deixa de funcionar; 404 para outro condomínio |
 | `POST /condominios/{id}/convites-admin` | admin | US-19: gera um código de uso único (8 caracteres, só o hash fica guardado), válido 48 h; 409 `limite_administradores` com 5 administradores |
 | `POST /administradores` | sem auth (código de convite) | US-19: `{codigo, nome}` devolve credencial de administrador; 404 `convite_invalido` igual para código errado, expirado ou usado; 20 tentativas falhadas por hora por IP |
 | `GET /condominios/{id}/administradores`, `DELETE /administradores/{id}` | admin | US-19, US-30: lista e remove (também a si próprio); 409 `ultimo_administrador` ao tentar remover o último |
@@ -692,29 +693,29 @@ Lendo a tabela de cima para baixo, segue-se a ordem natural de uso: criar o cond
 | `POST /qr/{id}/revogar` | admin | US-20: revoga um QR code específico |
 | `GET /fracoes/{id}/identidades` | admin | US-23: residentes ativos da fração (id, nome e data de entrada), para escolher quem remover |
 | `DELETE /identidades/{id}` | admin | US-23: remove identidade (204); 404 se já foi removida ou é de outro condomínio |
-| `POST /identidades` | sem auth (token do QR) | US-15: `{token, nome}` devolve `{id, nome, fracao, credencial}`, a credencial do dispositivo; 30 tentativas por hora por QR code, 20 tentativas com token inválido por hora por IP e máximo de 10 identidades ativas por fração ([10.5](#105-qr-code-revogação-e-abuso)); 409 com `codigo` `nome_duplicado` ou `fracao_cheia` |
+| `POST /identidades` | sem auth (token do QR) | US-15: `{token, nome}` devolve `{id, nome, fracao, credencial, condominio_id}`, com a credencial do dispositivo (`condominio_id` desde a US-29, para a app pedir o link do calendário); 30 tentativas por hora por QR code, 20 tentativas com token inválido por hora por IP e máximo de 10 identidades ativas por fração ([10.5](#105-qr-code-revogação-e-abuso)); 409 com `codigo` `nome_duplicado` ou `fracao_cheia` |
 | `GET /identidades/me`, `PATCH /identidades/me` | residente | US-33: a própria identidade `{id, nome, fracao, papel}`, para a app saber o papel; US-21: editar nome, com as regras da US-15 |
 | `PUT /identidades/{id}/papel` | admin | US-33: `{papel: residente\|comissao}` |
 | `POST /reportes` | residente | US-02: multipart com descrição, foto e `foto_alt`, `mostrar_nome`; a API remove os metadados EXIF da foto; exige o cabeçalho `Idempotency-Key`, única por autor, que a fila local reutiliza nos reenvios (um reenvio devolve 200 com o reporte já criado) |
 | `GET /reportes?filtro=todos\|meus\|a_seguir&estado=&atualizado_desde=` | residente / admin | US-03: a resposta ao residente nunca inclui fração nem nome (salvo `mostrar_nome`) nem reportes ocultos; `atualizado_desde` serve a sincronização em segundo plano (US-11) |
-| `GET /reportes/{id}` | residente / admin | US-03: detalhe e histórico |
+| `GET /reportes/{id}` | residente / admin | US-03: detalhe e histórico; US-22: só ao administrador, `co_reporters` (nome e fração) |
 | `PATCH /reportes/{id}/estado` | admin | US-05: `{estado, nota}`, com a nota de 1 a 500 caracteres; só avança Aberto -> Em curso -> Resolvido; cria entrada no histórico e devolve o detalhe; 409 com `codigo` `transicao_invalida` ou `reporte_resolvido`. O arquivo do aviso ligado, quando o reporte fica `resolvido`, é feito pela US-14 |
-| `POST /reportes/{id}/duplicado` | admin | US-22: `{original_id}`; fecha e adiciona co-reporter |
+| `POST /reportes/{id}/duplicado` | admin | US-22: `{original_id}`, do mesmo condomínio; o reporte fica Resolvido com "Reporte duplicado do #<id>" no histórico e o autor passa a co-reporter do original; devolve o detalhe; 409 com `codigo` `reporte_igual`, `reporte_ja_duplicado`, `original_ja_duplicado`, `reporte_resolvido` ou `original_resolvido` |
 | `PUT /reportes/{id}/oculto` | admin | US-32: `{oculto: true\|false, motivo}`: oculta ou repõe um reporte com dados de terceiros ([10.6](#106-modelo-de-ameaças-inicial)); a ação e o motivo ficam no histórico |
 | `POST /reportes/{id}/seguir`, `DELETE .../seguir` | residente | US-17 |
 | `GET /progresso?periodo=mes` | residente / admin | US-16: só totais de resolvidos e abertos, sem nomes nem frações; a opção de ocultar o indicador é uma preferência local da app |
 | `GET /relatorios/reportes?de=&ate=` | admin / comissão | US-12: histórico de reportes e estados num período, só leitura |
 | `POST /avisos`, `GET /avisos?arquivados=&publicado_desde=` | admin / todos | US-06, US-14; `publicado_desde` serve a sincronização em segundo plano |
 | `POST /avisos/{id}/arquivar` | admin | US-06: passa o aviso ao histórico; 409 `aviso_ja_arquivado` |
-| `POST /reunioes`, `GET /reunioes?desde=&incluir_passadas=` | admin / todos | US-13: criar enfileira o job `publicar_calendario`; `desde` devolve reuniões criadas ou alteradas desde essa data (`reuniao.atualizado_em`) para sincronização. `incluir_passadas` permite ao administrador abrir assembleias concluídas para tratar a ata (US-10). O Worker de calendário (US-28) e a aprovação da ata (US-24) atualizam `atualizado_em`; a lista devolve `ata_aprovada_em` (US-26) |
-| `GET /condominios/{id}/calendario.ics?token=` | todos (token do condomínio) | US-29: feed iCal com as reuniões, gerado pela API a partir da tabela `reuniao`, subscrito pela app de calendário do residente |
+| `POST /reunioes`, `GET /reunioes?desde=&incluir_passadas=` | admin / todos | US-13: criar enfileira o job `publicar_calendario`; `desde` devolve as reuniões criadas ou alteradas desde essa data (`reuniao.atualizado_em`), para a sincronização em segundo plano. `incluir_passadas` permite ao administrador abrir assembleias concluídas para tratar a ata (US-10). Muda `atualizado_em` quem altera a reunião: o Worker ao publicá-la (US-28) e a aprovação da ata (US-24), senão a app não vê a mudança; devolve `ata_aprovada_em` (US-26) |
+| `GET /condominios/{id}/calendario.ics?token=` | todos (token do condomínio) | US-29: feed iCal (`text/calendar`) com as reuniões dos últimos 12 meses e as futuras, gerado pela API a partir da tabela `reuniao`, subscrito pela app de calendário do residente; sem Bearer. 404 igual para token em falta, inválido, antigo ou de outro condomínio; 429 só para tokens inválidos, acima de 20 por hora por IP (um token válido nunca recebe 429, porque as apps de calendário partilham poucos IPs) |
 | `POST /reunioes/{id}/ata/audio` | admin | US-10: multipart; guarda o áudio e enfileira o job `transcrever`; `409 audio_diferente` antes de uma falha, mas após `falhou_transcricao` com origem IA um novo ficheiro substitui o original e reutiliza a ata e o job |
 | `POST /reunioes/{id}/ata/repetir` | admin | US-10: repõe o job falhado usando o áudio guardado, sem novo upload |
 | `GET /reunioes/{id}/ata/audio` | admin | US-10: consulta privada do original antes da aprovação, sem cache |
 | `GET /reunioes/{id}/ata`, `PUT .../ata`, `POST .../ata/aprovar` | admin / todos (só aprovada) | US-10, US-24, US-25, US-26: ler, editar, aprovar e publicar |
 | `GET /health`, `GET /metrics` | operação | [8.7](#87-observabilidade) |
 
-Quando algo corre mal, a resposta tem sempre o mesmo formato, `{codigo, mensagem, request_id}`: 401 sem credencial, 403 sem permissão, 404 para recursos de outro condomínio (sem revelar que existem), 409 para nome duplicado na fração ou mudança de estado inválida, 503 com `Retry-After` quando a base de dados está em baixo.
+Quando algo corre mal, a resposta tem sempre o mesmo formato, `{codigo, mensagem, request_id}`: 401 sem credencial, 403 sem permissão, 404 para recursos de outro condomínio (sem revelar que existem), 409 para nome duplicado na fração, mudança de estado inválida ou duplicado inválido, 503 com `Retry-After` quando a base de dados está em baixo.
 
 ### 8.5 Workflow assíncrono
 
@@ -726,15 +727,15 @@ O enunciado pede que o workflow lide com retries, duplicados, falhas e consistê
 
 | Preocupação | Tratamento |
 |---|---|
-| Retries | Se uma tentativa falhar, o job é repetido com backoff exponencial (1, 2, 4, 8, 16 min), máximo 5 tentativas; depois `estado = falhou` e a ata fica `falhou_transcricao`, com aviso ao administrador, que pode reenviar o áudio ou escrever a ata à mão (US-25) |
+| Retries | Se uma tentativa falhar, o job é repetido com backoff exponencial, até 5 tentativas no total e por isso 4 esperas (1, 2, 4 e 8 min; decidido no refinamento de 2026-11-24, porque a 5.ª falha termina o job); depois `estado = falhou` e a ata fica `falhou_transcricao`, com aviso ao administrador, que pode reenviar o áudio ou escrever a ata à mão (US-25) |
 | Eventos duplicados | `chave_idempotencia` única por tipo de job (ex.: `transcrever:{ata_id}`): um segundo upload não cria segundo job, e se a transcrição falhou, reenviar o áudio repõe o job existente como `pendente`; `SKIP LOCKED` evita que dois Workers reservem o mesmo job |
-| Falhas | O Worker reserva o job (`estado = a_processar`). Se cair a meio, ao arrancar repõe os jobs `a_processar` como `pendente` (há um único Worker) |
+| Falhas | O Worker reserva o job (`estado = em_curso`). Se cair a meio, ao arrancar repõe os seus jobs `em_curso` como `pendente`. Cada processo só repõe os jobs do seu tipo, porque o outro pode estar a processar os dele nesse momento |
 | Consistência eventual | A app mostra sempre o estado real da ata (`a_transcrever`, `pendente_revisao`, `falhou_transcricao`) e nunca mostra um rascunho como ata final |
-| Observabilidade | Cada job regista o `request_id` de origem, tentativas, duração e erro; métricas `jobs_pendentes`, `jobs_falhados_total`, `job_duracao_segundos` por tipo |
+| Observabilidade | Cada job regista tentativas e erro, e cada tentativa fica no log JSON do Worker; métricas `jobs_pendentes`, `jobs_falhados_total`, `job_duracao_segundos` por tipo (T-07). Guardar o `request_id` de origem no job continua por fazer ([8.7](#87-observabilidade)) |
 
 A transcrição e o rascunho são dois pedidos ao serviço de IA, feitos em sequência pelo mesmo job: o Worker só pede o rascunho depois de gravar a transcrição. Se o áudio exceder o limite de tamanho por pedido da API de transcrição (25 MB por ficheiro, segundo a documentação da OpenAI), o Worker divide-o em partes.
 
-O mesmo mecanismo e as mesmas regras servem o job `publicar_calendario` (US-28): criado na transação de `POST /reunioes`, com chave `publicar_calendario:{reuniao_id}`, consumido pelo Worker que chama o serviço de calendário ([8.6](#86-integração-externa)).
+O mesmo mecanismo e as mesmas regras servem o job `publicar_calendario` (US-28): criado na transação de `POST /reunioes`, com chave `publicar_calendario:{reuniao_id}`, consumido pelo processo `worker-calendario`, que chama o serviço de calendário ([8.6](#86-integração-externa)).
 
 As **notificações** (US-11, US-17) não passam pelo Worker nem por nenhum fornecedor externo. A app corre uma tarefa periódica em segundo plano (plugin `workmanager`, de 15 em 15 minutos no Android, o mínimo que o sistema permite) que chama `GET /reportes?filtro=a_seguir&atualizado_desde=<última sincronização>`, `GET /avisos?publicado_desde=` e `GET /reunioes?desde=`, e gera uma notificação local para cada mudança de estado de um reporte seguido (com o número do reporte e o novo estado), aviso novo e ata aprovada (`flutter_local_notifications`). O lembrete de reunião (US-27) usa o mesmo plugin: quando uma reunião chega à app, agenda-se uma notificação local para 24 horas antes. O custo é o atraso de até 15 minutos; o ganho é não haver projeto Firebase, token de dispositivo, segredo no servidor nem dados pessoais a passar por terceiros ([ADR-009](#adr-009-notificações-locais-por-sincronização-em-segundo-plano-sem-fornecedor-de-push)).
 
@@ -771,14 +772,14 @@ As regras valem para todas as chamadas externas (calendário e IA): timeout de 1
 
 ### 8.7 Observabilidade
 
-Para a equipa perceber o que se passa em produção sem adivinhar, cada componente conta o que faz:
+Para a equipa perceber o que se passa em produção sem adivinhar, cada componente conta o que faz. No fim do Sprint B, os logs, os health checks e as métricas já existem (T-07); o dashboard é do Sprint C (T-05):
 
-- **Logs estruturados** em JSON (`timestamp`, `nivel`, `componente`, `request_id`, `identidade_id`, nunca o nome), em API e Worker, para stdout.
-- **Health checks:** `GET /health` em API e Worker; liga à base de dados e, no Worker, reporta a idade do job pendente mais antigo.
-- **Métricas** Prometheus em `GET /metrics`: pedidos por rota e código, latência p95, jobs por estado, falhas de integração por provider.
-- **Correlação:** o `X-Request-ID` gerado pela app ou pela API é propagado aos jobs e aos logs, por isso um reporte pode ser seguido do telemóvel até ao Worker.
+- **Logs estruturados** em JSON para stdout, em API e Worker. Na API, uma linha por pedido com `timestamp`, `nivel`, `componente`, `request_id`, `metodo`, `rota` (o modelo da rota, ex. `/reportes/{reporte_id}`, nunca o caminho real nem a query string, que pode ter tokens), `status`, `duracao_ms` e `identidade_id` ou `administrador_id`; nunca o nome. O access log do uvicorn está desligado.
+- **Health checks:** `GET /health` em API e Worker; liga à base de dados e, no Worker, reporta os jobs pendentes. É o healthcheck dos containers e a confirmação do deploy.
+- **Métricas** Prometheus em `GET /metrics`: na API, `pedidos_total{metodo, rota, codigo}`, `pedido_duracao_segundos{metodo, rota}` (para o p95) e `erros_total`; no Worker, na porta do `/health`, `jobs_pendentes`, `jobs_falhados_total`, `job_duracao_segundos` por tipo e `integracao_falhas_total{provider, motivo}`. O Caddy não encaminha `/metrics`, que só se lê dentro do Compose ([TM-08](#106-modelo-de-ameaças-inicial)).
+- **Correlação:** o `X-Request-ID` enviado pela app é reutilizado pela API (ou gerado, se faltar ou for inválido), devolvido na resposta e escrito no log e nas respostas de erro. Propagá-lo aos jobs, para seguir um pedido até ao Worker, continua por fazer.
 - **Erros:** exceções não tratadas registadas com stack trace e `request_id`; contador `erros_total`.
-- **Dashboard operacional:** Prometheus + Grafana em containers, a mostrar os SLIs abaixo.
+- **Dashboard operacional:** Prometheus + Grafana em containers, a mostrar os SLIs abaixo (Sprint C, T-05).
 
 Os SLIs ligam estas métricas aos [critérios de sucesso](#54-critérios-de-sucesso), que remetiam os valores concretos para aqui:
 
@@ -791,19 +792,27 @@ Os SLIs ligam estas métricas aos [critérios de sucesso](#54-critérios-de-suce
 
 ### 8.8 Vista de deployment
 
-Por fim, como tudo isto chega a correr. Um commit em `main` passa pela pipeline, vira imagem Docker e é implantado com Docker Compose no ambiente de avaliação; a app chega aos docentes como APK.
+Por fim, como tudo isto chega a correr. Um commit em `main` passa pela pipeline, vira imagem Docker e é implantado com Docker Compose na VM de produção; a app chega aos docentes como APK. Esta secção descreve o que ficou a funcionar no Sprint B; o detalhe da VM está em [docs/sprintB/VM/README.md](../sprintB/VM/README.md).
 
 ![Vista de deployment: commit em main, pipeline, imagens no GHCR e deploy com Docker Compose no ambiente de avaliação](<images/Vista de deployment.png>)
 
-- **Containers:** `api`, `worker`, `postgres`, `simulador-calendario` e o volume `media`; `prometheus` e `grafana`. API e Worker partilham uma imagem (mesmo código, comando diferente), construída de forma reproduzível com dependências fixadas.
-- **Configuração:** por variáveis de ambiente (`.env` por ambiente, não versionado); segredos (chave da API da OpenAI, chave de assinatura das credenciais) só por variáveis de ambiente ou secrets do GitHub Actions.
-- **Pipeline (CI/CD):** em cada PR, lint e análise estática (ruff, `flutter analyze`), testes (pytest com PostgreSQL em serviço, `flutter test`; hoje a CI usa SQLite, ver [§11](#11-walking-skeleton)) e verificação de dependências. Em `main`, build e push das imagens para o GitHub Container Registry com a tag do commit, e deploy para o ambiente de avaliação. O ambiente de avaliação é uma VM Linux única de dimensão modesta (2 vCPU e 4 GB de RAM, suficiente para os containers; ajustada se os testes de carga do Sprint C o exigirem) com Docker Compose, a que a pipeline se liga por SSH. Se não houver VM disponível, a mesma stack corre na máquina de um membro da equipa para a demonstração.
-- **Rollback:** voltar a `docker compose up` com a tag da imagem anterior; as migrações de base de dados (Alembic) são só aditivas no MVP, para o rollback não exigir reverter o esquema.
-- **App móvel:** APK Android gerado na pipeline e distribuído aos docentes. Android é a plataforma de demonstração; o Flutter mantém o iOS possível, mas não é testado no projeto ([ADR-002](#adr-002-app-móvel-em-flutter-demonstrada-em-android)).
+- **Containers:** `caddy` (HTTPS com certificado Let's Encrypt e reverse proxy para a API; a única porta pública), `api`, `worker` (transcrição), `worker-calendario`, `calendario` (simulador), `postgres` e o volume `media`; `prometheus` e `grafana` entram no Sprint C (T-05). API, workers e simulador partilham uma imagem (mesmo código, comando diferente), construída de forma reproduzível com dependências fixadas e publicada no GitHub Container Registry. Fora o Caddy, nenhum container publica portas.
+- **Configuração:** por variáveis de ambiente (`.env` por ambiente, não versionado); segredos (chave da API da OpenAI, chave de assinatura das credenciais, `SEGREDO_CALENDARIO` dos links do feed iCal) só por variáveis de ambiente ou secrets do GitHub Actions. O `SEGREDO_CALENDARIO` não tem valor por omissão (sem ele, as rotas do calendário respondem 503) e nunca muda depois de criado, porque mudá-lo invalida os links de todos os condomínios (US-29).
+- **Pipeline (CI/CD):** seis workflows do GitHub Actions, numerados pela ordem do fluxo (tabela no [README](../../DomusCast/README.md#cicd)):
+  1. **Testes e segurança**, em cada push e PR: ruff, `pip-audit` e pytest (com cobertura) da API, `flutter analyze` e `flutter test` da app, Semgrep, OSV, gitleaks e testes dos scripts da pipeline.
+  2. **Convenções**, nos PRs para a `main`: nome do branch, título e commits.
+  3. **Pronto para produção**, nos PRs para a `main`: migrações e testes em PostgreSQL, a stack em Docker com os testes end-to-end, Trivy na imagem, o compose de produção e o Caddyfile, e o build do APK.
+  4. **Versão, imagem, APK e deploy**, depois de cada merge na `main`: tag semântica e GitHub Release, imagem no GHCR com a tag da versão, APK anexado à release e deploy, só se mudou o servidor.
+  5. **Deploy na VM**, chamado pelo 4 ou à mão para um rollback: login na Azure por OIDC (sem credenciais guardadas no repositório), liga a VM se estiver desligada, copia os ficheiros por SSH, `docker compose up` com a versão pedida e confirma o `/health`.
+  6. **VM**, à mão e todas as noites: liga ou desliga a VM, para poupar o crédito.
+  Os resultados dos testes e a cobertura ficam no Summary de cada run e como artefactos (T-08). Os jobs dos workflows 1 a 3 são verificações obrigatórias da `main`.
+- **Ambiente:** uma VM Azure (`Standard_D2as_v4`, 2 vCPU e 8 GB de RAM, Ubuntu 24.04, região Belgium Central) com Docker Compose, desalocada fora de uso. Os testes de carga do Sprint C (T-04) confirmam se chega. Se a VM não estiver disponível, a mesma stack corre na máquina de um membro da equipa para a demonstração.
+- **Rollback:** o workflow 5 com a versão anterior (ex.: `v0.3.0`), que volta a `docker compose up` com essa imagem; as migrações de base de dados (Alembic) são só aditivas no MVP, e a CI faz `upgrade`, `downgrade` e `upgrade` em cada PR, para o rollback não exigir reverter o esquema.
+- **App móvel:** APK Android gerado na pipeline, a apontar para a VM em HTTPS, anexado a cada GitHub Release e distribuído aos docentes. Android é a plataforma de demonstração; o Flutter mantém o iOS possível, mas não é testado no projeto ([ADR-002](#adr-002-app-móvel-em-flutter-demonstrada-em-android)).
 
 ### 8.9 Do desenho à entrega
 
-Este desenho é o destino; a ordem de construção segue o [plano de release](#62-plano-de-release-inicial). O Sprint A entrega o [Walking Skeleton](#11-walking-skeleton), a fatia mínima que prova o desenho ponta a ponta: app Flutter com o ecrã de reporte, `POST /reportes`, PostgreSQL, `GET /reportes` de volta na app, `/health`, testes de API e de widget, `docker compose up` a arrancar `api` e `postgres`, e a pipeline com lint e testes. O esquema do skeleton é uma versão reduzida do [8.3](#83-modelo-de-dados) (`reporte` sem `condominio_id`, `autor_id` nem `oculto_em`, e com `foto_url` em vez de `foto_path`), completada no Sprint B. O Sprint B acrescenta o Worker, a IA, o calendário e o resto da jornada principal; o Sprint C acrescenta notificações locais, relatório da comissão, indicador de progresso e o dashboard operacional. Depois do Sprint A só entram componentes que já estão desenhados neste capítulo.
+Este desenho é o destino; a ordem de construção segue o [plano de release](#62-plano-de-release-inicial). O Sprint A entrega o [Walking Skeleton](#11-walking-skeleton), a fatia mínima que prova o desenho ponta a ponta: app Flutter com o ecrã de reporte, `POST /reportes`, PostgreSQL, `GET /reportes` de volta na app, `/health`, testes de API e de widget, `docker compose up` a arrancar `api` e `postgres`, e a pipeline com lint e testes. O esquema do skeleton é uma versão reduzida do [8.3](#83-modelo-de-dados) (`reporte` sem `condominio_id`, `autor_id` nem `oculto_em`, e com `foto_url` em vez de `foto_path`), completada no Sprint B. O Sprint B acrescenta o Worker (nos dois processos descritos em [8.2](#82-vista-de-containers)), a IA, o calendário e o resto da jornada principal, mais o deploy automático na VM, os testes end-to-end, os logs estruturados e as métricas; o Sprint C acrescenta notificações locais, relatório da comissão, indicador de progresso e o dashboard operacional. Depois do Sprint A só entram componentes que já estão desenhados neste capítulo.
 
 ### 8.10 Estimativa de custos operacionais
 
@@ -977,7 +986,7 @@ Os fluxos considerados são: entradas e ficheiros da app para a API por HTTPS; s
 | TM-05 - Repudiation (histórico / atas) | Alterações administrativas ou de estado sem autoria verificável comprometem a rastreabilidade e a prova do que foi decidido. | Histórico de reportes só de inserção, com data e autor; registar ações administrativas e preservar atas aprovadas; restringir permissões da base de dados. | Tentar alterar/apagar histórico por rotas públicas e confirmar autoria e ordem dos registos. |
 | TM-06 - Information Disclosure (IDOR / autor) | Alterar IDs ou explorar respostas da API revela reportes de outro condomínio ou a identidade/fração do autor. | Aplicar autorização no servidor por condomínio e papel; não confiar em IDs ou papéis enviados pelo cliente; omitir nome/fração nas respostas a residentes quando não autorizados ([10.2](#102-controlo-de-acessos)). | Testar IDs de outro condomínio e confirmar que respostas a residentes não expõem dados do autor. |
 | TM-07 - Information Disclosure (EXIF / voz / terceiros) | Metadados de fotos ou gravações expõem localização/identidade; o envio de áudio e texto à OpenAI divulga dados a um terceiro. | Remover EXIF; limitar acesso ao volume `media`; enviar à IA apenas os dados necessários e definir retenção e condições de tratamento para o serviço externo ([10.4](#104-retenção)). | Verificar remoção de EXIF, permissões e ficheiros enviados; confirmar os dados e retenção acordados com o fornecedor. |
-| TM-08 - Information Disclosure (métricas / logs / notificações / token URL) | Métricas expostas, PII em logs/notificações ou divulgação do token iCal permitem inferir atividade ou consultar reuniões. | Restringir `/metrics`; usar `identidade_id` e `request_id` sem nomes nem conteúdo nos logs; notificações locais apenas com dados mínimos; usar token iCal aleatório e regenerável, sem o registar, e limitar o feed a data, hora e local. | Testar acesso não autorizado a métricas; inspecionar logs/notificações; confirmar os campos do feed e a invalidação do URL após regenerar o token. |
+| TM-08 - Information Disclosure (métricas / logs / notificações / token URL) | Métricas expostas, PII em logs/notificações ou divulgação do token iCal permitem inferir atividade ou consultar reuniões. | Restringir `/metrics`; usar `identidade_id` e `request_id` sem nomes nem conteúdo nos logs; notificações locais apenas com dados mínimos; usar token iCal derivado por HMAC de uma versão (256 bits, regenerável, nunca guardado), fora dos logs porque o access log do uvicorn está desligado e o log de cada pedido só tem o modelo da rota ([8.7](#87-observabilidade)), e limitar o feed a data, hora e local, com o título fixo "Assembleia de condóminos" e sem nomes nem texto da ata. | Testar acesso não autorizado a métricas; inspecionar logs/notificações; confirmar os campos do feed, a invalidação do URL após regenerar o token e que o token não aparece no log do pedido ao feed. |
 | TM-09 - Denial of Service (uploads / rate limit / quota) | Flood de pedidos ou uploads esgota recursos; jobs duplicados ou abuso da API de IA aumentam custos e atrasam o serviço. | Limites por IP, tamanho e duração; limite de frações por condomínio; chave de idempotência, `SKIP LOCKED`, máximo de 5 retries e timeout para chamadas externas ([7.4](#74-abordagem-de-avaliação)). | Testar limites de pedidos e uploads, duplicação de jobs, retries e falhas/limites do serviço de IA. |
 | TM-10 - Elevation of Privilege (papéis / admin) | Um residente altera o papel enviado pelo cliente ou acede a operações administrativas sem autorização. | Determinar o papel no servidor a partir da identidade autenticada; validar autorização em todos os endpoints; autenticação mock do MVP apenas para demonstração ([ADR-008](#adr-008-autenticação-do-administrador-mock-no-mvp-autorização-real)). | Chamar endpoints administrativos com credencial de residente e tentar alterar o papel no pedido; exigir recusa. |
 
@@ -989,6 +998,8 @@ Os fluxos considerados são: entradas e ficheiros da app para a API por HTTPS; s
 ## 11. Walking Skeleton
 
 O Walking Skeleton prova o desenho ponta a ponta com a fatia mínima funcional: o residente submete um reporte na app Flutter -> `POST /reportes` -> PostgreSQL -> `GET /reportes` volta à lista na app. Não inclui autenticação real (ADR-008), IA nem calendário; estes componentes entram no Sprint B.
+
+> Esta secção é o retrato do Walking Skeleton no fim do Sprint A e fica como estava. O que existe no fim do Sprint B (dois processos Worker, simulador de calendário, Caddy, deploy na VM, CI com PostgreSQL e testes end-to-end, logs estruturados e métricas) está em [8.2](#82-vista-de-containers), [8.7](#87-observabilidade) e [8.8](#88-vista-de-deployment), e no [README do projeto](../../DomusCast/README.md).
 
 Todo o código vive em `DomusCast/`.
 
