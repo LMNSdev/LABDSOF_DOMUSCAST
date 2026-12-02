@@ -345,26 +345,21 @@ class ApiService {
   // Com a API a aceitar a ligação mas sem responder, o pedido ficava pendurado e o
   // ecrã nunca mostrava o erro; com o timeout, passa a "Tentar novamente".
 
-  /// Link de subscrição do calendário do condomínio (administrador e residentes).
-  /// Erros: 401 sem credencial válida, 403 outro condomínio, 503 indisponível.
-  Future<String> getLinkCalendario(int condominioId, String credencial) async {
+  /// Link de subscrição do calendário do condomínio de quem pede (administrador
+  /// ou residente); a API sabe o condomínio pela credencial.
+  /// Erros: 401 sem credencial válida (ex.: residente removido, US-23), 503 indisponível.
+  Future<String> getLinkCalendario(String credencial) async {
     final r = await _client
-        .get(
-          Uri.parse('$baseUrl/condominios/$condominioId/calendario'),
-          headers: _auth(credencial),
-        )
+        .get(Uri.parse('$baseUrl/calendario'), headers: _auth(credencial))
         .timeout(kTimeoutCalendario);
     return (_corpo(r, 200) as Map<String, dynamic>)['url'] as String;
   }
 
-  /// Gera um novo link (só o administrador); o anterior deixa de funcionar.
-  /// Erros: 403 residente ou outro condomínio, 503 indisponível.
-  Future<String> regenerarLinkCalendario(int condominioId, String credencial) async {
+  /// Gera um novo link para o condomínio do administrador; o anterior deixa de funcionar.
+  /// Erros: 401 sem credencial válida, 403 residente, 503 indisponível.
+  Future<String> regenerarLinkCalendario(String credencial) async {
     final r = await _client
-        .post(
-          Uri.parse('$baseUrl/condominios/$condominioId/calendario/regenerar'),
-          headers: _auth(credencial),
-        )
+        .post(Uri.parse('$baseUrl/calendario/regenerar'), headers: _auth(credencial))
         .timeout(kTimeoutCalendario);
     return (_corpo(r, 200) as Map<String, dynamic>)['url'] as String;
   }

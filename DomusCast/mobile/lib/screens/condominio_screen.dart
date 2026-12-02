@@ -42,7 +42,6 @@ class CondominioScreen extends StatelessWidget {
               builder: (_) => CalendarioScreen(
                 api: api,
                 credencial: sessao.credencial,
-                condominioId: sessao.condominioId,
                 podeRegenerar: true,
               ),
             )),

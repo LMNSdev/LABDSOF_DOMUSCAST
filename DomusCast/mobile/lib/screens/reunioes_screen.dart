@@ -17,13 +17,15 @@ import 'nova_reuniao_screen.dart';
 /// API não responder, mostra a última lista do seu condomínio ([condominioId])
 /// guardada no telemóvel ([cache]).
 /// Residente: o aviso (ver as reuniões é a US-27) e "Subscrever no calendário"
-/// (US-29), com a [credencialResidente] e o [condominioId] da sua sessão.
+/// (US-29), com a [credencialResidente] da sua sessão; se o administrador o
+/// removeu (US-23), [onAcessoRemovido].
 class ReunioesScreen extends StatelessWidget {
   final ApiService? api;
   final String? credencial;
   final String? credencialResidente;
   final int? condominioId;
   final CacheReunioes? cache;
+  final VoidCallback? onAcessoRemovido;
 
   const ReunioesScreen({
     super.key,
@@ -32,6 +34,7 @@ class ReunioesScreen extends StatelessWidget {
     this.credencialResidente,
     this.condominioId,
     this.cache,
+    this.onAcessoRemovido,
   });
 
   @override
@@ -56,7 +59,7 @@ class ReunioesScreen extends StatelessWidget {
                     builder: (_) => CalendarioScreen(
                       api: api,
                       credencial: credencialResidente,
-                      condominioId: condominioId,
+                      onAcessoRemovido: onAcessoRemovido,
                     ),
                   )),
                   icon: const Icon(Icons.calendar_month_outlined),

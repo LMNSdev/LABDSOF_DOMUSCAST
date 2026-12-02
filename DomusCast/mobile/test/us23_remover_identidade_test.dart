@@ -127,7 +127,8 @@ void main() {
       expect(find.text('Remover Marta Silva?'), findsOneWidget);
       expect(
         find.text('O nome é apagado e o telemóvel desta pessoa deixa de ter acesso. '
-            'Os reportes ficam como "Residente removido". Não se pode desfazer.'),
+            'Os reportes ficam como "Residente removido". O link do calendário do '
+            'condomínio muda: partilhe o novo com os residentes. Não se pode desfazer.'),
         findsOneWidget,
       );
 

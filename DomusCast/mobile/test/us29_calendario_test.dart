@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:domuscast/local/queue_db.dart';
+import 'package:domuscast/screens/acesso_removido_screen.dart';
 import 'package:domuscast/screens/calendario_screen.dart';
 import 'package:domuscast/screens/condominio_screen.dart';
 import 'package:domuscast/screens/home_screen.dart';
@@ -56,13 +57,11 @@ class _ApiFalsa {
   int get regeneracoes => pedidos.where((p) => p.url.path.endsWith('/regenerar')).length;
 }
 
-Future<void> _abrir(WidgetTester tester, _ApiFalsa falsa,
-    {bool admin = true, int? condominioId = 7}) async {
+Future<void> _abrir(WidgetTester tester, _ApiFalsa falsa, {bool admin = true}) async {
   await tester.pumpWidget(MaterialApp(
     home: CalendarioScreen(
       api: falsa.api,
       credencial: admin ? 'cred-admin' : 'cred-residente',
-      condominioId: condominioId,
       podeRegenerar: admin,
     ),
   ));
@@ -91,7 +90,7 @@ void main() {
 
       final pedido = falsa.pedidos.single;
       expect(pedido.method, 'GET');
-      expect(pedido.url.path, '/condominios/7/calendario');
+      expect(pedido.url.path, '/calendario');
       expect(pedido.headers['authorization'], 'Bearer cred-admin');
       expect(find.text(_link1), findsOneWidget);
       expect(find.text('Copiar'), findsOneWidget);
@@ -141,7 +140,7 @@ void main() {
       expect(falsa.regeneracoes, 1);
       final post = falsa.pedidos.last;
       expect(post.method, 'POST');
-      expect(post.url.path, '/condominios/7/calendario/regenerar');
+      expect(post.url.path, '/calendario/regenerar');
       expect(post.headers['authorization'], 'Bearer cred-admin');
       expect(find.text(_link2), findsOneWidget);
       expect(find.text(_link1), findsNothing);
@@ -204,7 +203,6 @@ void main() {
             credencial: 'cred-residente',
             nome: 'Marta Silva',
             fracao: 'A',
-            condominioId: 7,
           ),
         ),
       ));
@@ -218,29 +216,79 @@ void main() {
       await tester.pumpAndSettle();
 
       final pedido = falsa.pedidos.last;
-      expect(pedido.url.path, '/condominios/7/calendario');
+      expect(pedido.url.path, '/calendario');
       expect(pedido.headers['authorization'], 'Bearer cred-residente');
       expect(find.text(_link1), findsOneWidget);
       expect(find.text('Copiar'), findsOneWidget);
       expect(find.text('Regenerar link'), findsNothing);
     });
 
-    testWidgets('sessão anterior à US-29 (sem condomínio) manda pedir o link ao administrador',
+    testWidgets('sessão anterior à US-29 também obtém o link (o condomínio vem da credencial)',
         (tester) async {
       final falsa = _ApiFalsa();
-      await _abrir(tester, falsa, admin: false, condominioId: null);
+      final antiga = SessaoResidente.fromJson({'credencial': 'c', 'nome': 'Rui', 'fracao': 'B'});
+      await tester.pumpWidget(MaterialApp(
+        home: CalendarioScreen(api: falsa.api, credencial: antiga.credencial),
+      ));
+      await tester.pumpAndSettle();
 
-      expect(falsa.pedidos, isEmpty);
-      expect(find.text(kMensagemSemCondominio), findsOneWidget);
-      expect(find.text('Regenerar link'), findsNothing);
+      expect(falsa.pedidos.single.url.path, '/calendario');
+      expect(find.text(_link1), findsOneWidget);
     });
 
-    test('a sessão guarda o condomínio e lê sessões antigas sem ele', () {
-      const sessao = SessaoResidente(credencial: 'c', nome: 'Rui', fracao: 'B', condominioId: 7);
-      expect(SessaoResidente.fromJson(sessao.toJson()).condominioId, 7);
-      final antiga = SessaoResidente.fromJson({'credencial': 'c', 'nome': 'Rui', 'fracao': 'B'});
-      expect(antiga.condominioId, isNull);
-      expect(antiga.toJson().containsKey('condominio_id'), isFalse);
+    testWidgets('residente removido (401) vai para o aviso de acesso removido', (tester) async {
+      final falsa = _ApiFalsa()..estadoGet = 401;
+      var removido = 0;
+      // Sem pumpAndSettle: quem trata o aviso (HomeScreen) troca de ecrã; aqui o
+      // ecrã fica a carregar, como fica até a navegação acontecer.
+      await tester.pumpWidget(MaterialApp(
+        home: CalendarioScreen(
+          api: falsa.api,
+          credencial: 'cred-residente',
+          onAcessoRemovido: () => removido++,
+        ),
+      ));
+      await tester.pump();
+      await tester.pump();
+
+      expect(removido, 1);
+      expect(find.text(kMensagemErroLink), findsNothing);
+      expect(find.text('Tentar novamente'), findsNothing);
+    });
+
+    testWidgets('401 sem aviso de acesso removido diz que a sessão já não é válida',
+        (tester) async {
+      final falsa = _ApiFalsa()..estadoGet = 401;
+      await _abrir(tester, falsa);
+
+      expect(find.text(kMensagemSessaoInvalida), findsOneWidget);
+      expect(find.text('Tentar novamente'), findsNothing);
+    });
+
+    testWidgets('no separador Reuniões, o 401 leva ao ecrã de acesso removido', (tester) async {
+      final falsa = _ApiFalsa()..estadoGet = 401;
+      await tester.pumpWidget(MaterialApp(
+        home: HomeScreen(
+          api: falsa.api,
+          fila: MemoriaFilaReportes(),
+          storeResidente: MemoriaSessaoResidenteStore(),
+          sessaoResidente: const SessaoResidente(
+            credencial: 'cred-residente',
+            nome: 'Marta Silva',
+            fracao: 'A',
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+          of: find.byType(NavigationBar), matching: find.text('Reuniões')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Subscrever no calendário'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AcessoRemovidoScreen), findsOneWidget);
+      expect(find.text(kMensagemErroLink), findsNothing);
     });
   });
 
@@ -266,7 +314,7 @@ void main() {
     testWidgets('API sem resposta mostra o erro ao fim do timeout', (tester) async {
       final api = ApiService(client: MockClient((_) => Completer<http.Response>().future));
       await tester.pumpWidget(MaterialApp(
-        home: CalendarioScreen(api: api, credencial: 'c', condominioId: 7),
+        home: CalendarioScreen(api: api, credencial: 'c'),
       ));
       await tester.pump(kTimeoutCalendario - const Duration(seconds: 1));
       expect(find.text(kMensagemErroLink), findsNothing);
@@ -278,7 +326,7 @@ void main() {
     testWidgets('sem ligação mostra o erro', (tester) async {
       final api = ApiService(client: MockClient((_) async => throw http.ClientException('offline')));
       await tester.pumpWidget(MaterialApp(
-        home: CalendarioScreen(api: api, credencial: 'c', condominioId: 7),
+        home: CalendarioScreen(api: api, credencial: 'c'),
       ));
       await tester.pumpAndSettle();
       expect(find.text(kMensagemErroLink), findsOneWidget);
