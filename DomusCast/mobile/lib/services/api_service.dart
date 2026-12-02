@@ -356,11 +356,17 @@ class ApiService {
 
   // --- US-10: transcrição privada da ata -----------------------------------
 
+  /// Tempo máximo à espera de `getAta` e `repetirTranscricaoAta` (US-10); o envio
+  /// do áudio não tem, porque 200 MB numa rede lenta podem demorar minutos.
+  static const timeoutAta = Duration(seconds: 15);
+
   Future<Map<String, dynamic>> getAta(int reuniaoId, String credencial) async {
-    final r = await _client.get(
-      Uri.parse('$baseUrl/reunioes/$reuniaoId/ata'),
-      headers: _auth(credencial),
-    );
+    final r = await _client
+        .get(
+          Uri.parse('$baseUrl/reunioes/$reuniaoId/ata'),
+          headers: _auth(credencial),
+        )
+        .timeout(timeoutAta);
     return _corpo(r, 200) as Map<String, dynamic>;
   }
 
@@ -398,10 +404,12 @@ class ApiService {
   /// Recomeça a transcrição com o áudio original guardado no servidor.
   Future<Map<String, dynamic>> repetirTranscricaoAta(
       int reuniaoId, String credencial) async {
-    final r = await _client.post(
-      Uri.parse('$baseUrl/reunioes/$reuniaoId/ata/repetir'),
-      headers: _auth(credencial),
-    );
+    final r = await _client
+        .post(
+          Uri.parse('$baseUrl/reunioes/$reuniaoId/ata/repetir'),
+          headers: _auth(credencial),
+        )
+        .timeout(timeoutAta);
     return _corpo(r, 202) as Map<String, dynamic>;
   }
 }

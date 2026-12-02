@@ -113,6 +113,10 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
   /// Em segundo plano não se pede a lista; ao voltar, pede-se logo.
   bool _pausada = false;
 
+  /// Número do último pedido: ao mudar "Mostrar reuniões passadas" depressa, uma
+  /// resposta mais lenta de um pedido anterior é ignorada.
+  int _pedido = 0;
+
   @override
   void initState() {
     super.initState();
@@ -140,6 +144,9 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
 
   Future<void> _carregar({bool silencioso = false}) async {
     _atualizacao?.cancel();
+    final pedido = ++_pedido;
+    final incluirPassadas = _incluirPassadas;
+    bool atual() => mounted && pedido == _pedido;
     if (!silencioso) {
       setState(() {
         _aCarregar = true;
@@ -149,9 +156,9 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
     try {
       final reunioes = await widget.api.getReunioes(
         widget.credencial,
-        incluirPassadas: _incluirPassadas,
+        incluirPassadas: incluirPassadas,
       );
-      if (!mounted) return;
+      if (!atual()) return;
       setState(() {
         _reunioes = reunioes;
         _guardadas = false;
@@ -159,27 +166,30 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
         _aCarregar = false;
       });
       final condominio = widget.condominioId;
-      if (condominio != null) await _cache.guardar(condominio, reunioes);
+      // A cache é a lista das próximas reuniões que se mostra sem API; com as
+      // passadas, as assembleias antigas apareceriam como se ainda fossem acontecer.
+      if (condominio != null && !incluirPassadas) await _cache.guardar(condominio, reunioes);
     } on http.ClientException {
-      await _semApi();
+      if (atual()) await _semApi();
     } on SocketException {
-      await _semApi();
+      if (atual()) await _semApi();
     } on ApiException catch (e) {
+      if (!atual()) return;
       if (e.statusCode >= 500) {
         await _semApi();
       } else {
         _mostrarErro();
       }
     } on TimeoutException {
-      await _semApi();
+      if (atual()) await _semApi();
     } on TlsException {
       // Ex.: HandshakeException num Wi-Fi com portal; o http não a converte.
-      await _semApi();
+      if (atual()) await _semApi();
     } on FormatException {
       // Resposta que não é JSON (ex.: página HTML de um proxy).
-      await _semApi();
+      if (atual()) await _semApi();
     }
-    if (mounted &&
+    if (atual() &&
         !_pausada &&
         (_guardadas || _reunioes.any(_publicacaoPendente))) {
       _atualizacao =
@@ -222,6 +232,11 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
         .showSnackBar(const SnackBar(content: Text('Reunião agendada.')));
     await _carregar();
   }
+
+  /// A ata só se trata depois da assembleia: a API recusa o áudio de uma reunião
+  /// futura (`409 reuniao_futura`).
+  bool _jaAconteceu(Map<String, dynamic> reuniao) =>
+      DateTime.parse(reuniao['data_hora'] as String).isBefore(DateTime.now());
 
   Future<void> _abrirAta(Map<String, dynamic> reuniao) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -312,7 +327,7 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
               Card(
                 margin: const EdgeInsets.only(bottom: 10),
                 child: InkWell(
-                  onTap: () => _abrirAta(r),
+                  onTap: _jaAconteceu(r) ? () => _abrirAta(r) : null,
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Column(

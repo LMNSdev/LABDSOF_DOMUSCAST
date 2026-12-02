@@ -51,6 +51,10 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
   bool _aEnviar = false;
   Timer? _polling;
 
+  /// Em segundo plano não se consulta a ata; um pedido que termine nessa altura
+  /// não agenda outro (ver [_agendarConsulta]).
+  bool _pausada = false;
+
   int get _reuniaoId => widget.reuniao['id'] as int;
 
   String _motivoFalha(String? codigo) => switch (codigo) {
@@ -60,8 +64,10 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
           'O áudio não pôde ser lido. Escolha outro ficheiro.',
         'audio_em_falta' =>
           'O áudio original não está disponível. Selecione novamente a gravação para a substituir.',
-        'chave_ia_ausente' =>
+        'chave_ia_ausente' || 'chave_ia_invalida' =>
           'A transcrição por IA não está configurada. Contacte o administrador do sistema.',
+        'pedido_ia_recusado' =>
+          'O serviço de IA recusou o pedido. Contacte o administrador do sistema.',
         'credito_ia_esgotado' =>
           'A transcrição por IA está sem créditos. Tente novamente depois de repor o saldo.',
         'ferramenta_audio_indisponivel' =>
@@ -86,15 +92,17 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _pausada = false;
       _consultar();
     } else {
+      _pausada = true;
       _polling?.cancel();
     }
   }
 
   void _agendarConsulta() {
     _polling?.cancel();
-    if (_ata?['estado'] == 'a_transcrever' && mounted) {
+    if (_ata?['estado'] == 'a_transcrever' && mounted && !_pausada) {
       _polling = Timer(const Duration(seconds: 15), _consultar);
     }
   }
@@ -228,7 +236,9 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
                 ? 'O áudio original não está disponível. Selecione novamente a gravação.'
                 : erro.codigo == 'ata_nao_falhou'
                     ? 'A ata já não está em falha. Atualize o estado.'
-                    : 'Esta reunião já tem outro áudio. Consulte a ata existente.',
+                    : erro.codigo == 'reuniao_futura'
+                        ? 'A reunião ainda não aconteceu. Envie a gravação depois da assembleia.'
+                        : 'Esta reunião já tem outro áudio. Consulte a ata existente.',
         413 => 'O áudio excede o limite de 200 MB.',
         415 => 'Formato não aceite. Use MP3, M4A ou WAV.',
         422 => 'O áudio é inválido. Escolha outro ficheiro.',
