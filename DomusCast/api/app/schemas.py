@@ -220,7 +220,7 @@ class ReuniaoOut(BaseModel):
 
 # --- US-10 e US-24: ata da reunião ---
 
-# Limite provisório (DoR da US-24 por fechar)
+# Limite do texto da ata (US-24)
 MAX_TEXTO_ATA = 20_000
 
 TextoAta = Annotated[

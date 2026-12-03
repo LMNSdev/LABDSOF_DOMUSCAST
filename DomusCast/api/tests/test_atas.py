@@ -42,7 +42,7 @@ CAMPOS_ADMIN = {
     "aprovada_por",
 }
 CAMPOS_PUBLICOS = {"reuniao_id", "texto_aprovado", "aprovada_em"}
-# Limite provisório da DoR (por confirmar pela equipa). Escrito à mão de propósito:
+# Limite do texto da ata. Escrito à mão de propósito:
 # mudar o limite em `schemas.py` tem de obrigar a mudar também este teste.
 LIMITE_TEXTO = 20_000
 

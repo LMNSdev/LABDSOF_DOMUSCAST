@@ -8,7 +8,7 @@ import 'package:http/http.dart' as http;
 import '../services/api_service.dart';
 import 'reunioes_screen.dart';
 
-/// Limite do texto da ata, igual ao da API (`MAX_TEXTO_ATA`, provisório na DoR da US-24).
+/// Limite do texto da ata, igual ao da API (`MAX_TEXTO_ATA`).
 const kMaxTextoAta = 20000;
 
 typedef EscolherAudioAta = Future<AudioAta?> Function();
