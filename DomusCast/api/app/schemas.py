@@ -228,3 +228,12 @@ class AtaOut(BaseModel):
     transcricao: str | None = None
     rascunho: str | None = None
     texto_aprovado: str | None = None
+
+
+# --- US-29: feed iCal do condomínio ---
+
+
+class CalendarioLink(BaseModel):
+    """Link de subscrição do feed iCal, com o token; mostrado sempre (refinamento da US-29)."""
+
+    url: str

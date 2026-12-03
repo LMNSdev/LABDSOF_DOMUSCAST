@@ -8,6 +8,7 @@ import '../local/reunioes_cache.dart';
 import '../services/api_service.dart';
 import 'ata_screen.dart';
 import '../theme.dart';
+import 'calendario_screen.dart';
 import 'nova_reuniao_screen.dart';
 
 /// Separador "Reuniões".
@@ -16,15 +17,26 @@ import 'nova_reuniao_screen.dart';
 /// estado da publicação no calendário (US-28), e "Agendar reunião" (US-13). Se a
 /// API não responder, mostra a última lista do seu condomínio ([condominioId])
 /// guardada no telemóvel ([cache]).
-/// Residente: por agora só o aviso; ver as reuniões é a US-27.
+/// Residente: o aviso (ver as reuniões é a US-27) e "Subscrever no calendário"
+/// (US-29), com a [credencialResidente] da sua sessão; se o administrador o
+/// removeu (US-23), [onAcessoRemovido].
 class ReunioesScreen extends StatelessWidget {
   final ApiService? api;
   final String? credencial;
+  final String? credencialResidente;
   final int? condominioId;
   final CacheReunioes? cache;
+  final VoidCallback? onAcessoRemovido;
 
-  const ReunioesScreen(
-      {super.key, this.api, this.credencial, this.condominioId, this.cache});
+  const ReunioesScreen({
+    super.key,
+    this.api,
+    this.credencial,
+    this.credencialResidente,
+    this.condominioId,
+    this.cache,
+    this.onAcessoRemovido,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -38,8 +50,31 @@ class ReunioesScreen extends StatelessWidget {
           cache: cache);
     }
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final credencialResidente = this.credencialResidente;
     return Scaffold(
       appBar: AppBar(title: const Text('Reuniões')),
+      bottomNavigationBar: api == null || credencialResidente == null
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => CalendarioScreen(
+                      api: api,
+                      credencial: credencialResidente,
+                      onAcessoRemovido: onAcessoRemovido,
+                    ),
+                  )),
+                  icon: const Icon(Icons.calendar_month_outlined),
+                  label: const Text('Subscrever no calendário'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+            ),
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(32),

@@ -17,26 +17,13 @@ from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..database import get_db
-from ..security import admin_do_pedido, utilizador_atual
+from ..erros import indisponivel
+from ..security import admin_do_pedido, condominio_de, utilizador_atual
 
 router = APIRouter()
 
 FUSO = ZoneInfo("Europe/Lisbon")
 JOB_PUBLICAR = "publicar_calendario"
-
-
-def _indisponivel() -> HTTPException:
-    return HTTPException(
-        status_code=503,
-        detail="A base de dados está temporariamente indisponível.",
-        headers={"Retry-After": "5"},
-    )
-
-
-def _condominio_de(quem: models.Administrador | models.Identidade) -> int:
-    if isinstance(quem, models.Administrador):
-        return quem.condominio_id
-    return quem.fracao.condominio_id
 
 
 @router.post("", response_model=schemas.ReuniaoOut, status_code=201)
@@ -65,7 +52,7 @@ def criar_reuniao(
         db.commit()
     except OperationalError as exc:
         db.rollback()
-        raise _indisponivel() from exc
+        raise indisponivel() from exc
     db.refresh(reuniao)
     return reuniao
 
@@ -84,7 +71,7 @@ def listar_reunioes(
     as criadas ou alteradas desde essa data (US-28).
     """
     consulta = db.query(models.Reuniao).filter(
-        models.Reuniao.condominio_id == _condominio_de(quem)
+        models.Reuniao.condominio_id == condominio_de(quem)
     )
     if incluir_passadas and not isinstance(quem, models.Administrador):
         raise HTTPException(status_code=403, detail="Só o administrador pode consultar reuniões passadas.")
@@ -96,4 +83,4 @@ def listar_reunioes(
     try:
         return consulta.order_by(models.Reuniao.data_hora, models.Reuniao.id).all()
     except OperationalError as exc:
-        raise _indisponivel() from exc
+        raise indisponivel() from exc

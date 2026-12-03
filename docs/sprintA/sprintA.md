@@ -681,8 +681,8 @@ Lendo a tabela de cima para baixo, segue-se a ordem natural de uso: criar o cond
 | Método e rota | Quem | User Story |
 |---|---|---|
 | `POST /condominios` | sem auth (bootstrap) | US-01: cria condomínio e frações (A, B, C…); devolve a credencial do primeiro administrador; máximo de 200 frações e de 5 criações por hora por IP ([10.6](#106-modelo-de-ameaças-inicial)) |
-| `GET /condominios/{id}/calendario` | admin / residente (do condomínio) | US-29: `{url}`, o link de subscrição do feed iCal, com o token; pode ser mostrado sempre, porque o token é derivado da versão; 404 para outro condomínio |
-| `POST /condominios/{id}/calendario/regenerar` | admin | US-29: incrementa `calendario_token_versao` e devolve o novo `{url}`; o token anterior deixa de funcionar; 404 para outro condomínio |
+| `GET /calendario` | admin / residente | US-29: `{url}`, o link de subscrição do feed iCal do condomínio de quem pede (vem da credencial), com o token; pode ser mostrado sempre, porque o token é derivado da versão |
+| `POST /calendario/regenerar` | admin | US-29: incrementa `calendario_token_versao` do condomínio do administrador e devolve o novo `{url}`; o token anterior deixa de funcionar; 403 residente |
 | `POST /condominios/{id}/convites-admin` | admin | US-19: gera um código de uso único (8 caracteres, só o hash fica guardado), válido 48 h; 409 `limite_administradores` com 5 administradores |
 | `POST /administradores` | sem auth (código de convite) | US-19: `{codigo, nome}` devolve credencial de administrador; 404 `convite_invalido` igual para código errado, expirado ou usado; 20 tentativas falhadas por hora por IP |
 | `GET /condominios/{id}/administradores`, `DELETE /administradores/{id}` | admin | US-19, US-30: lista e remove (também a si próprio); 409 `ultimo_administrador` ao tentar remover o último |
@@ -692,8 +692,8 @@ Lendo a tabela de cima para baixo, segue-se a ordem natural de uso: criar o cond
 | `POST /fracoes/{id}/qr/revogar` | admin | US-20: revoga todos os QR codes ativos da fração |
 | `POST /qr/{id}/revogar` | admin | US-20: revoga um QR code específico |
 | `GET /fracoes/{id}/identidades` | admin | US-23: residentes ativos da fração (id, nome e data de entrada), para escolher quem remover |
-| `DELETE /identidades/{id}` | admin | US-23: remove identidade (204); 404 se já foi removida ou é de outro condomínio |
-| `POST /identidades` | sem auth (token do QR) | US-15: `{token, nome}` devolve `{id, nome, fracao, credencial, condominio_id}`, com a credencial do dispositivo (`condominio_id` desde a US-29, para a app pedir o link do calendário); 30 tentativas por hora por QR code, 20 tentativas com token inválido por hora por IP e máximo de 10 identidades ativas por fração ([10.5](#105-qr-code-revogação-e-abuso)); 409 com `codigo` `nome_duplicado` ou `fracao_cheia` |
+| `DELETE /identidades/{id}` | admin | US-23: remove identidade (204); 404 se já foi removida ou é de outro condomínio. Na mesma transação, incrementa `calendario_token_versao` (US-29): o residente removido deixa de ver o feed |
+| `POST /identidades` | sem auth (token do QR) | US-15: `{token, nome}` devolve `{id, nome, fracao, credencial}`, com a credencial do dispositivo; 30 tentativas por hora por QR code, 20 tentativas com token inválido por hora por IP e máximo de 10 identidades ativas por fração ([10.5](#105-qr-code-revogação-e-abuso)); 409 com `codigo` `nome_duplicado` ou `fracao_cheia` |
 | `GET /identidades/me`, `PATCH /identidades/me` | residente | US-33: a própria identidade `{id, nome, fracao, papel}`, para a app saber o papel; US-21: editar nome, com as regras da US-15 |
 | `PUT /identidades/{id}/papel` | admin | US-33: `{papel: residente\|comissao}` |
 | `POST /reportes` | residente | US-02: multipart com descrição, foto e `foto_alt`, `mostrar_nome`; a API remove os metadados EXIF da foto; exige o cabeçalho `Idempotency-Key`, única por autor, que a fila local reutiliza nos reenvios (um reenvio devolve 200 com o reporte já criado) |

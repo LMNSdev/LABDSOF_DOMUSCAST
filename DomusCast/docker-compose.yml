@@ -22,6 +22,9 @@ services:
     environment:
       DATABASE_URL: postgresql://condoapp:condoapp@postgres:5432/condoapp
       MEDIA_ROOT: /app/media
+      # US-29: segredo do HMAC dos links do calendário (mínimo 32 caracteres).
+      # Valor só para desenvolvimento; na VM vem do .env (ver deploy/deploy.sh).
+      SEGREDO_CALENDARIO: desenvolvimento-local-nao-usar-em-producao
     volumes:
       - reportes_media:/app/media
     depends_on:

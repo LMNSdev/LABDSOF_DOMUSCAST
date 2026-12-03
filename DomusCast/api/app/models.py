@@ -79,6 +79,9 @@ class Condominio(Base):
     id = Column(Integer, primary_key=True)
     nome = Column(String(200), nullable=False)
     n_fracoes = Column(Integer, nullable=False)
+    # US-29: o token do feed iCal é HMAC(SEGREDO_CALENDARIO, "{id}:{versao}");
+    # regenerar incrementa a versão e o token anterior deixa de ser aceite.
+    calendario_token_versao = Column(Integer, nullable=False, default=1, server_default="1")
     criado_em = Column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
