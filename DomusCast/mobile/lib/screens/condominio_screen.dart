@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
 import '../services/sessao_admin.dart';
+import 'calendario_screen.dart';
 import 'fracoes_screen.dart';
 
 /// Separador "Condomínio" do administrador: o que se configura de vez em quando.
@@ -33,10 +34,17 @@ class CondominioScreen extends StatelessWidget {
             subtitulo: 'Em breve: convidar e remover administradores',
           ),
           const SizedBox(height: 8),
-          const _Opcao(
+          _Opcao(
             icon: Icons.calendar_month_outlined,
             titulo: 'Calendário do condomínio',
-            subtitulo: 'Em breve: link para subscrever as reuniões',
+            subtitulo: 'Link para subscrever as reuniões na app de calendário',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => CalendarioScreen(
+                api: api,
+                credencial: sessao.credencial,
+                podeRegenerar: true,
+              ),
+            )),
           ),
         ],
       ),

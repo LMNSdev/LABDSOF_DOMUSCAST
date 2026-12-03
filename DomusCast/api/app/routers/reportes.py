@@ -28,7 +28,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .. import models, schemas
 from ..database import get_db
-from ..erros import ErroApi
+from ..erros import ErroApi, indisponivel
 from ..security import admin_do_pedido, residente_atual, utilizador_atual
 
 router = APIRouter()
@@ -40,14 +40,6 @@ FORM_FIELDS = {"descricao", "foto_alt", "mostrar_nome", "foto"}
 
 def _erro_validacao(mensagem: str) -> HTTPException:
     return HTTPException(status_code=422, detail=mensagem)
-
-
-def _indisponivel() -> HTTPException:
-    return HTTPException(
-        status_code=503,
-        detail="A base de dados está temporariamente indisponível.",
-        headers={"Retry-After": "5"},
-    )
 
 
 def _vista(
@@ -98,7 +90,7 @@ def _procurar(db: Session, residente: models.Identidade, chave: str) -> models.R
     try:
         return _por_chave(db, residente, chave)
     except OperationalError as exc:
-        raise _indisponivel() from exc
+        raise indisponivel() from exc
 
 
 async def _ler_formulario(
@@ -249,7 +241,7 @@ def _criar(
     except OperationalError as exc:
         db.rollback()
         _apagar(caminho_foto)
-        raise _indisponivel() from exc
+        raise indisponivel() from exc
     db.refresh(reporte)
     return reporte, True
 
@@ -339,7 +331,7 @@ def listar_reportes(
             query = query.filter(models.Reporte.estado == estado)
         reportes = query.order_by(models.Reporte.atualizado_em.desc(), models.Reporte.id.desc()).all()
     except OperationalError as exc:
-        raise _indisponivel() from exc
+        raise indisponivel() from exc
     return [_vista(r, quem) for r in reportes]
 
 
@@ -357,7 +349,7 @@ def _reporte_do_condominio(db: Session, reporte_id: int, quem: models.Administra
             .filter(models.Reporte.id == reporte_id, models.Reporte.condominio_id == condominio_id)
             .first())
     except OperationalError as exc:
-        raise _indisponivel() from exc
+        raise indisponivel() from exc
     if reporte is None:
         raise HTTPException(status_code=404, detail="Reporte não encontrado.")
     return reporte
@@ -452,7 +444,7 @@ def mudar_estado(
         db.commit()
     except OperationalError as exc:
         db.rollback()
-        raise _indisponivel() from exc
+        raise indisponivel() from exc
     db.expire(reporte)
     return _detalhe(_reporte_do_condominio(db, reporte_id, admin), admin)
 
@@ -540,7 +532,7 @@ def marcar_duplicado(
         db.commit()
     except OperationalError as exc:
         db.rollback()
-        raise _indisponivel() from exc
+        raise indisponivel() from exc
     db.expire_all()
     return _detalhe(_reporte_do_condominio(db, reporte_id, admin), admin)
 

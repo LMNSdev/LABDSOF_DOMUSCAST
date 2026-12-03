@@ -7,7 +7,7 @@ Desde a US-02, os handlers em `main.py` devolvem o mesmo formato para os
 
 import uuid
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
 
@@ -25,4 +25,13 @@ async def tratar_erro_api(request: Request, erro: ErroApi) -> JSONResponse:  # N
     return JSONResponse(
         status_code=erro.status,
         content={"codigo": erro.codigo, "mensagem": erro.mensagem, "request_id": request_id},
+    )
+
+
+def indisponivel() -> HTTPException:
+    """503 com `Retry-After` quando a base de dados não responde (igual em todas as rotas)."""
+    return HTTPException(
+        status_code=503,
+        detail="A base de dados está temporariamente indisponível.",
+        headers={"Retry-After": "5"},
     )

@@ -76,7 +76,8 @@ class _ResidentesFracaoState extends State<ResidentesFracao> {
         title: Text('Remover $nome?'),
         content: const Text(
           'O nome é apagado e o telemóvel desta pessoa deixa de ter acesso. '
-          'Os reportes ficam como "Residente removido". Não se pode desfazer.',
+          'Os reportes ficam como "Residente removido". O link do calendário do '
+          'condomínio muda: partilhe o novo com os residentes. Não se pode desfazer.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
