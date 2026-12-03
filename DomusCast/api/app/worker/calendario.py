@@ -10,7 +10,8 @@ calendário externo e atualiza `reuniao.estado_sync`.
 Corre num processo próprio, para uma transcrição longa (US-10) não atrasar a publicação:
 `python -m app.worker.calendario` (serviço `worker-calendario` no docker-compose.yml).
 `GET /health` na porta `WORKER_HEALTH_PORT` (8082) verifica a base de dados e
-`GET /metrics`, na mesma porta, dá as métricas Prometheus (8.7, T-07).
+`GET /metrics`, na mesma porta, dá as métricas Prometheus (8.7, T-07); o servidor e
+as métricas são os mesmos do Worker da transcrição (`estado.py`).
 """
 
 import json
@@ -18,10 +19,8 @@ import logging
 import os
 import time
 from datetime import datetime, timedelta, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
 
-from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
+from prometheus_client import generate_latest
 from sqlalchemy import or_, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -30,6 +29,7 @@ from .. import models
 from ..database import SessionLocal
 from ..routers.reunioes import JOB_PUBLICAR
 from .calendario_provider import CalendarProvider, FalhaCalendario, ServicoCalendarioProvider
+from .estado import FALHAS_INTEGRACAO, JOB_DURACAO, JOBS_FALHADOS, JOBS_PENDENTES, servir
 
 MAX_TENTATIVAS = 5
 # Espera depois da 1.ª, 2.ª, 3.ª e 4.ª falha (8.5); a 5.ª falha termina o job.
@@ -37,22 +37,6 @@ ESPERAS = (1, 2, 4, 8)
 INTERVALO_S = 2.0
 
 log = logging.getLogger("domuscast.worker.calendario")
-
-# Métricas de 8.5 e 8.7. `jobs_pendentes` lê-se da base de dados em cada leitura de
-# /metrics; os contadores são do processo e recomeçam a zero quando o Worker reinicia.
-JOBS_PENDENTES = Gauge("jobs_pendentes", "Jobs à espera de serem processados.", ["tipo"])
-JOBS_FALHADOS = Counter(
-    "jobs_falhados", "Jobs que esgotaram as tentativas.", ["tipo"]
-)
-JOB_DURACAO = Histogram(
-    "job_duracao_segundos", "Duração de cada tentativa de um job.", ["tipo"],
-    buckets=(0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0),
-)
-FALHAS_INTEGRACAO = Counter(
-    "integracao_falhas",
-    "Falhas ao chamar um serviço externo, por provider e motivo (8.6).",
-    ["provider", "motivo"],
-)
 
 
 def _registar(nivel: int, evento: str, **campos) -> None:
@@ -209,39 +193,10 @@ def metricas(db: Session) -> bytes:
     return generate_latest()
 
 
-class _Saude(BaseHTTPRequestHandler):  # pragma: no cover (servidor do container)
-    def do_GET(self):  # noqa: N802 (nome do método do http.server)
-        if self.path not in ("/health", "/metrics"):
-            self.send_error(404)
-            return
-        tipo = "application/json"
-        try:
-            with SessionLocal() as db:
-                if self.path == "/metrics":
-                    dados, codigo, tipo = metricas(db), 200, CONTENT_TYPE_LATEST
-                else:
-                    dados, codigo = json.dumps(estado_saude(db)).encode(), 200
-        except SQLAlchemyError:
-            dados = json.dumps({"status": "erro", "db": "indisponivel"}).encode()
-            codigo = 503
-        self.send_response(codigo)
-        self.send_header("Content-Type", tipo)
-        self.send_header("Content-Length", str(len(dados)))
-        self.end_headers()
-        self.wfile.write(dados)
-
-    def log_message(self, formato, *args):
-        # O healthcheck corre de 10 em 10 s e o Prometheus lê /metrics; não enchem o log.
-        return
-
-
 def main() -> None:  # pragma: no cover (ciclo do container)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    porta = int(os.getenv("WORKER_HEALTH_PORT", "8082"))
-    # Só o healthcheck do Docker e o Prometheus (rede interna) lhe chegam: não publica portas.
-    servidor = ThreadingHTTPServer(("0.0.0.0", porta), _Saude)  # noqa: S104
-    Thread(target=servidor.serve_forever, daemon=True).start()
+    servir(int(os.getenv("WORKER_HEALTH_PORT", "8082")), estado_saude)
     provider = ServicoCalendarioProvider(os.environ["CALENDARIO_URL"])
     # Só para demonstrações: 1 faz as esperas de 1, 2, 4 e 8 segundos em vez de minutos.
     unidade = float(os.getenv("WORKER_BACKOFF_UNIDADE_S", "60"))

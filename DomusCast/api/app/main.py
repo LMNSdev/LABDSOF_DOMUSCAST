@@ -11,8 +11,9 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from .database import get_db
 from .erros import ErroApi, tratar_erro_api
+from .limite_corpo import LimiteCorpo
 from .observabilidade import configurar_logs, middleware_observabilidade
-from .routers import condominios, feed_ical, fracoes, identidades, qr, reportes, reunioes
+from .routers import atas, condominios, feed_ical, fracoes, identidades, qr, reportes, reunioes
 
 
 @asynccontextmanager
@@ -24,6 +25,9 @@ configurar_logs()
 
 app = FastAPI(title="DomusCast API", version="0.1.0", lifespan=lifespan)
 
+# Limite do corpo antes de o ler (US-10). Registado antes do T-07 para ficar por dentro:
+# o 413 também tem request_id e entra no log e nas métricas.
+app.add_middleware(LimiteCorpo)
 # T-07: request_id (do cabeçalho X-Request-ID, se válido), log JSON e métricas por pedido.
 app.middleware("http")(middleware_observabilidade)
 
@@ -46,6 +50,9 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
         401: "nao_autenticado",
         403: "sem_permissao",
         404: "nao_encontrado",
+        409: "conflito",
+        413: "pedido_demasiado_grande",
+        415: "formato_nao_suportado",
         422: "dados_invalidos",
         429: "limite_pedidos",
         503: "servico_indisponivel",
@@ -80,6 +87,7 @@ app.include_router(fracoes.router, prefix="/fracoes", tags=["fracoes"])
 app.include_router(identidades.router, prefix="/identidades", tags=["identidades"])
 app.include_router(qr.router, prefix="/qr", tags=["qr"])
 app.include_router(reunioes.router, prefix="/reunioes", tags=["reunioes"])
+app.include_router(atas.router, prefix="/reunioes", tags=["atas"])
 
 
 @app.get("/health", tags=["infra"])

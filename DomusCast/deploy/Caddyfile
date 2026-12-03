@@ -2,5 +2,24 @@
 {$DOMAIN} {
 	# T-07: as métricas só ficam na rede interna do Compose (TM-08).
 	respond /metrics* 404
+	@ata_audio {
+		method POST
+		path_regexp ^/reunioes/[0-9]+/ata/audio$
+	}
+	# O multipart acrescenta cabeçalhos ao limite de 200 MB do ficheiro.
+	request_body @ata_audio {
+		max_size 201MB
+	}
+	# Nas outras rotas, o maior pedido é um reporte com a foto (até 5 MB, US-02).
+	# A API tem os mesmos limites (app/limite_corpo.py).
+	@outros_pedidos {
+		not {
+			method POST
+			path_regexp ^/reunioes/[0-9]+/ata/audio$
+		}
+	}
+	request_body @outros_pedidos {
+		max_size 10MiB
+	}
 	reverse_proxy api:8000
 }
