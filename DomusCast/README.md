@@ -95,7 +95,9 @@ Cada falha conta como uma tentativa. O Worker volta a tentar ao fim de 1, 2, 4 e
 | `DELETE /identidades/{id}` | Remover a identidade de um residente (administrador) |
 | `POST /reunioes/{id}/ata/audio` | Enviar áudio para transcrição assíncrona (administrador; MP3, M4A ou WAV até 200 MB) |
 | `POST /reunioes/{id}/ata/repetir` | Repetir uma transcrição falhada com o áudio já guardado, sem novo upload |
-| `GET /reunioes/{id}/ata` | Consultar estado, transcrição e rascunho privados |
+| `GET /reunioes/{id}/ata` | Consultar a ata: o administrador vê o estado, a transcrição e o rascunho; o residente só recebe a ata aprovada (US-24) |
+| `PUT /reunioes/{id}/ata` | Guardar o rascunho sem o publicar (administrador, US-24); sem ata, ou com a transcrição falhada, cria ou converte a ata em manual (US-25) |
+| `POST /reunioes/{id}/ata/aprovar` | Publicar o rascunho guardado e registar quem aprovou (administrador, US-24 e US-25) |
 | `GET /reunioes/{id}/ata/audio` | Consultar o áudio original antes da aprovação (administrador) |
 | `GET  /docs` | Documentação interativa (Swagger UI) |
 | `GET  /metrics` | Métricas Prometheus da API (o worker do calendário tem as suas em `:8082/metrics`, só dentro do Compose) |

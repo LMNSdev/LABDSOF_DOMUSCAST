@@ -285,6 +285,21 @@ void main() {
       expect(find.text('Ata aprovada'), findsOneWidget);
       expect(find.text('Ata manual aprovada e publicada aos residentes.'), findsOneWidget);
       expect(find.text(_texto), findsOneWidget);
+      // Sem transcrição nem áudio, não se diz que foram eliminados.
+      expect(find.textContaining('eliminad'), findsNothing);
+    });
+
+    testWidgets('ata manual de transcrição falhada: o áudio ainda por apagar', (tester) async {
+      await _abrirAta(tester, _Servidor({
+        ..._ata(rascunho: null),
+        'estado': 'aprovada',
+        'audio_guardado': true,
+        'texto_aprovado': _texto,
+        'aprovada_em': '2026-11-22T10:00:00Z',
+      }));
+
+      expect(find.text('Ata manual aprovada e publicada aos residentes.'), findsOneWidget);
+      expect(find.textContaining('O áudio da gravação é eliminado em breve.'), findsOneWidget);
     });
 
     testWidgets('a ata de IA aprovada não é apresentada como manual', (tester) async {
