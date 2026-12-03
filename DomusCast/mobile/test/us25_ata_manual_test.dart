@@ -2,7 +2,8 @@
 //
 // Segue os 4 ecrãs de docs/sprintB/design/us-25.html: escrever, aprovação,
 // resultado e erro. O servidor falso reproduz o PUT da API: sem ata, ou com a
-// transcrição falhada, guardar cria ou converte a ata em manual.
+// transcrição falhada, guardar cria ou converte a ata em manual. O ecrã é o da
+// US-10 (envio do áudio) com a revisão da US-24 e a ata manual por cima.
 import 'dart:convert';
 
 import 'package:domuscast/screens/ata_screen.dart';
@@ -14,6 +15,8 @@ import 'package:http/testing.dart';
 
 const _texto = 'Decisão: reparar a entrada até 31 de dezembro.';
 const _avisoManual = 'Sem rascunho de IA. A ata será identificada como manual.';
+const _semAtaManual = 'Sem usar a IA, pode escrever a ata manualmente.';
+const _falhadaManual = 'Sem esperar pela IA, pode escrever a ata manualmente.';
 
 http.Response _json(Object body, int status) => http.Response(
       jsonEncode(body),
@@ -23,7 +26,7 @@ http.Response _json(Object body, int status) => http.Response(
 
 final _reuniao = {
   'id': 7,
-  'data_hora': DateTime(2026, 11, 20, 19).toUtc().toIso8601String(),
+  'data_hora': DateTime.now().subtract(const Duration(days: 2)).toUtc().toIso8601String(),
   'local': 'Sala do condomínio',
   'estado_sync': 'sincronizada',
   'criado_em': DateTime.utc(2026, 11, 1).toIso8601String(),
@@ -40,6 +43,8 @@ Map<String, dynamic> _ata({
       'reuniao_id': 7,
       'estado': estado,
       'origem': origem,
+      'audio_guardado': false,
+      'erro_transcricao': null,
       'transcricao': transcricao,
       'rascunho': rascunho,
       'texto_aprovado': null,
@@ -84,7 +89,7 @@ class _Servidor {
     if (falha != null) return falha(req);
     return switch ((req.method, req.url.path)) {
       ('GET', '/reunioes/7/ata') =>
-        ata == null ? _json(_erro('ata_inexistente'), 404) : _json(ata!, 200),
+        ata == null ? _json(_erro('nao_encontrado'), 404) : _json(ata!, 200),
       ('PUT', '/reunioes/7/ata') => _guardar(req),
       ('POST', '/reunioes/7/ata/aprovar') => () {
           ata = {
@@ -104,11 +109,13 @@ class _Servidor {
 }
 
 /// Abre o ecrã da ata por cima de outro, como na app, para o "voltar" funcionar.
-Future<void> _abrirAta(WidgetTester tester, _Servidor servidor) async {
+Future<void> _abrirAta(WidgetTester tester, _Servidor servidor,
+    {Map<String, dynamic>? reuniao}) async {
   final nav = GlobalKey<NavigatorState>();
   await tester.pumpWidget(MaterialApp(navigatorKey: nav, home: const Scaffold()));
   nav.currentState!.push(MaterialPageRoute<void>(
-    builder: (_) => AtaScreen(api: servidor.api, credencial: 'cred-admin', reuniao: _reuniao),
+    builder: (_) =>
+        AtaScreen(api: servidor.api, credencial: 'cred-admin', reuniao: reuniao ?? _reuniao),
   ));
   await tester.pumpAndSettle();
 }
@@ -140,9 +147,9 @@ void main() {
     testWidgets('sem ata, o administrador pode escrever uma ata manual', (tester) async {
       await _abrirAta(tester, _Servidor());
 
-      expect(find.text('Esta reunião ainda não tem ata.'), findsOneWidget);
-      expect(find.text('Pode escrever a ata manualmente, sem depender do serviço de IA.'),
-          findsOneWidget);
+      // O envio do áudio (US-10) continua disponível; a ata manual é a alternativa.
+      expect(find.text('Enviar áudio'), findsOneWidget);
+      expect(find.text(_semAtaManual), findsOneWidget);
 
       await _tocar(tester, 'Escrever ata manual');
 
@@ -186,7 +193,7 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      expect(find.text('Esta reunião ainda não tem ata.'), findsOneWidget);
+      expect(find.text(_semAtaManual), findsOneWidget);
       expect(find.text('Escrever ata manual'), findsOneWidget);
       expect(servidor.rotas, ['GET /reunioes/7/ata']);
     });
@@ -200,9 +207,19 @@ void main() {
 
       await _tocar(tester, 'Descartar');
 
-      expect(find.text('Esta reunião ainda não tem ata.'), findsOneWidget);
+      expect(find.text(_semAtaManual), findsOneWidget);
       expect(servidor.ata, isNull);
     });
+  });
+
+  testWidgets('reunião futura: não oferece a ata manual', (tester) async {
+    await _abrirAta(tester, _Servidor(), reuniao: {
+      ..._reuniao,
+      'data_hora': DateTime.now().add(const Duration(days: 2)).toUtc().toIso8601String(),
+    });
+
+    expect(find.text('Escrever ata manual'), findsNothing);
+    expect(find.text(_semAtaManual), findsNothing);
   });
 
   group('2. Aprovação', () {
@@ -213,7 +230,7 @@ void main() {
       expect(find.text('Ata manual. Ainda não publicada.'), findsOneWidget);
       expect(find.text('Texto da ata'), findsOneWidget);
       expect(find.text(_texto), findsOneWidget);
-      expect(find.textContaining('Gerado por IA'), findsNothing);
+      expect(find.textContaining('gerado por IA'), findsNothing);
       expect(find.text('Editar rascunho'), findsNothing);
 
       await _tocar(tester, 'Editar ata');
@@ -248,7 +265,9 @@ void main() {
       );
 
       expect(find.text('Rever ata'), findsOneWidget);
-      expect(find.text('Gerado por IA. Pendente de revisão.'), findsOneWidget);
+      expect(
+          find.text('Rascunho gerado por IA. Pendente de revisão humana. Ainda não está publicado.'),
+          findsOneWidget);
       expect(find.text('Escrever ata manual'), findsNothing);
 
       await _tocar(tester, 'Editar rascunho');
@@ -292,14 +311,15 @@ void main() {
     testWidgets('oferece a ata manual e abre o editor vazio', (tester) async {
       await _abrirAta(tester, _Servidor(falhada()));
 
-      expect(find.text('A transcrição falhou.'), findsOneWidget);
-      expect(find.text('O áudio continua guardado. Pode escrever a ata manualmente.'),
-          findsOneWidget);
+      expect(find.textContaining('A transcrição falhou'), findsOneWidget);
+      expect(find.text('Tentar transcrição novamente'), findsOneWidget); // US-10
+      expect(find.text(_falhadaManual), findsOneWidget);
 
       await _tocar(tester, 'Escrever ata manual');
 
       expect(find.text('Ata manual'), findsOneWidget);
       expect(find.text(_avisoManual), findsOneWidget);
+      expect(find.text('Transcrição'), findsNothing); // sem conteúdo da IA
       expect(_textoNoEditor(tester), isEmpty);
     });
 
@@ -323,11 +343,23 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      expect(find.text('A transcrição falhou.'), findsOneWidget);
+      expect(find.textContaining('A transcrição falhou'), findsOneWidget);
+      expect(find.text('Escrever ata manual'), findsOneWidget);
     });
   });
 
   group('4. Erro', () {
+    testWidgets('reunião futura (409): mensagem própria e o texto fica', (tester) async {
+      final servidor = await _novaAtaManual(tester);
+      servidor.falhar = (_) async => _json(_erro('reuniao_futura'), 409);
+
+      await _tocar(tester, 'Guardar rascunho');
+
+      expect(find.text('A reunião ainda não aconteceu. Escreva a ata depois da assembleia.'),
+          findsOneWidget);
+      expect(_textoNoEditor(tester), _texto);
+    });
+
     testWidgets('sem ligação: o texto fica no editor e "Guardar" volta a tentar', (tester) async {
       final servidor = await _novaAtaManual(tester);
       servidor.falhar = (_) async => throw http.ClientException('sem rede');
@@ -376,7 +408,7 @@ void main() {
 
     testWidgets('reunião apagada entretanto (404): mensagem própria', (tester) async {
       final servidor = await _novaAtaManual(tester);
-      servidor.falhar = (_) async => _json(_erro('reuniao_nao_encontrada'), 404);
+      servidor.falhar = (_) async => _json(_erro('nao_encontrado'), 404);
 
       await _tocar(tester, 'Guardar rascunho');
 

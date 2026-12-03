@@ -140,8 +140,41 @@ class ReporteHistoricoOut(BaseModel):
     criado_em: datetime
 
 
+class CoReporterOut(BaseModel):
+    """US-22: quem também reportou o problema (só na resposta ao administrador)."""
+
+    nome: Optional[str] = None  # None se a identidade foi removida (US-23)
+    fracao: str
+    removido: bool = False
+
+
 class ReporteDetalheOut(ReporteOut):
     historico: list[ReporteHistoricoOut]
+    # US-22: só o administrador recebe a lista; o residente recebe sempre None.
+    co_reporters: Optional[list[CoReporterOut]] = None
+
+
+# --- US-22: marcar como duplicado ---
+
+
+class MarcarDuplicadoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    original_id: int
+
+
+# --- US-05: mudar estado ---
+
+NotaHistorico = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+]
+
+
+class MudarEstadoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    estado: EstadoReporte
+    nota: NotaHistorico
 
 
 # --- US-13: reuniões ---
@@ -174,19 +207,20 @@ class ReuniaoOut(BaseModel):
     local: str
     estado_sync: EstadoSyncReuniao
     criado_em: datetime
+    atualizado_em: datetime
 
     model_config = {"from_attributes": True}
 
-    @field_validator("data_hora", "criado_em")
+    @field_validator("data_hora", "criado_em", "atualizado_em")
     @classmethod
     def com_fuso(cls, value: datetime) -> datetime:
         # O SQLite devolve datas sem fuso; os valores gravados estão em UTC.
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-# --- US-24: rever e aprovar a ata ---
+# --- US-10 e US-24: ata da reunião ---
 
-# Limite provisório (DoR da US-24 por fechar)
+# Limite do texto da ata (US-24)
 MAX_TEXTO_ATA = 20_000
 
 TextoAta = Annotated[
@@ -201,28 +235,23 @@ def _em_utc(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=timezone.utc)
 
 
-class AtaRascunhoIn(BaseModel):
-    """Corpo de `PUT /reunioes/{id}/ata`: o texto do rascunho editado."""
+class AtaOut(BaseModel):
+    """Vista do administrador (US-10): estado, transcrição e rascunho privados.
 
-    model_config = ConfigDict(extra="forbid")
-
-    rascunho: TextoAta
-
-
-class AtaAdminOut(BaseModel):
-    """Vista do administrador: estado, transcrição e rascunho (privados) e a ata aprovada."""
+    A US-24 acrescenta `aprovada_em` e `aprovada_por` (quem aprovou).
+    """
 
     id: int
     reuniao_id: int
     estado: EstadoAta
     origem: OrigemAta
-    transcricao: Optional[str] = None
-    rascunho: Optional[str] = None
-    texto_aprovado: Optional[str] = None
-    aprovada_em: Optional[datetime] = None
-    aprovada_por: Optional[int] = None
-
-    model_config = {"from_attributes": True}
+    audio_guardado: bool
+    erro_transcricao: str | None = None
+    transcricao: str | None = None
+    rascunho: str | None = None
+    texto_aprovado: str | None = None
+    aprovada_em: datetime | None = None
+    aprovada_por: int | None = None
 
     @field_validator("aprovada_em")
     @classmethod
@@ -230,8 +259,16 @@ class AtaAdminOut(BaseModel):
         return _em_utc(value)
 
 
+class AtaRascunhoIn(BaseModel):
+    """Corpo de `PUT /reunioes/{id}/ata` (US-24): o texto do rascunho editado."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rascunho: TextoAta
+
+
 class AtaPublicaOut(BaseModel):
-    """Vista do residente: só a ata aprovada, sem transcrição, rascunho nem quem aprovou.
+    """Vista do residente (US-24): só a ata aprovada, sem transcrição, rascunho nem quem aprovou.
 
     Inclui a origem, para a app indicar que uma ata é manual e não gerada por IA (US-25).
     """
@@ -247,3 +284,12 @@ class AtaPublicaOut(BaseModel):
     @classmethod
     def com_fuso(cls, value: datetime | None) -> datetime | None:
         return _em_utc(value)
+
+
+# --- US-29: feed iCal do condomínio ---
+
+
+class CalendarioLink(BaseModel):
+    """Link de subscrição do feed iCal, com o token; mostrado sempre (refinamento da US-29)."""
+
+    url: str

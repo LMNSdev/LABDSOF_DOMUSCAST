@@ -68,7 +68,7 @@ Na VM, o script [`DomusCast/deploy/bootstrap-vm.sh`](../../../DomusCast/deploy/b
 - **Menor privilégio.** A identidade do GitHub só consegue ler o estado, ligar e desalocar esta VM. Não cria, apaga nem altera recursos, e não entra na VM (isso é feito com a chave SSH do utilizador `deploy`, que também não tem `sudo`).
 
   ![Atribuição de papéis na VM: a identidade domuscast-github-deploy tem o papel DomusCast VM Operator só sobre este recurso](images/04-permissoes-identidade.png)
-- **Segredos da aplicação** (password do PostgreSQL, chaves de API) ficam num `.env` em `/opt/domuscast` na VM, fora do repositório, como definido em [8.8](../../sprintA/sprintA.md#88-vista-de-deployment).
+- **Segredos da aplicação** (password do PostgreSQL, chaves de API) ficam num `.env` em `/opt/domuscast` na VM, fora do repositório, como definido em [8.8](../../sprintA/sprintA.md#88-vista-de-deployment). Para a US-10, adicionar `OPENAI_API_KEY=<chave>` a esse ficheiro antes de iniciar o Worker; a API não recebe esta variável. O volume `media` é partilhado pela API e pelo Worker para a gravação continuar disponível até à aprovação.
 - **Limite de gasto.** A subscrição de estudante pára os recursos quando o crédito acaba; não há cobrança no cartão porque não há cartão. O orçamento avisa antes disso.
 
   ![Orçamento domuscast-mensal: US$ 25, reposto mensalmente, válido de 01/11/2026 a 31/10/2027](images/05-orcamento.png)
@@ -77,7 +77,7 @@ Na VM, o script [`DomusCast/deploy/bootstrap-vm.sh`](../../../DomusCast/deploy/b
 
 ## Operação no dia a dia
 
-Qualquer membro da equipa, sem conta na Azure, liga e desliga a VM em *Actions → VM → Run workflow* (ver [Como usar](#como-usar)). Com a Azure CLI, quem gere a subscrição pode:
+Qualquer membro da equipa, sem conta na Azure, liga e desliga a VM em *Actions → 6. VM: ligar e desligar → Run workflow* (ver [Como usar](#como-usar)). Com a Azure CLI, quem gere a subscrição pode:
 
 ```bash
 # Ligar (demora ~1 min)
@@ -300,12 +300,12 @@ O *environment* `production` só aceita jobs que corram na `main` (*deployment b
 
 ### Como usar
 
-- **Deploy:** automático, a cada merge na `main` com o CI verde que mude `DomusCast/api/` ou `DomusCast/deploy/`. Acompanhar em *Actions → Release*: o resumo do job `Tag + GitHub Release` diz se houve deploy e porquê, e o do job `Deploy` diz a versão e se a VM foi ligada só para o deploy. Para implantar uma versão sem alterações no servidor, usar *Actions → Deploy → Run workflow*.
-- **Rollback:** *Actions → Deploy → Run workflow*, com a versão anterior (ex.: `v0.3.0`). Só há imagens a partir da primeira versão publicada por esta pipeline (`v0.3.0`); uma versão mal escrita ou sem imagem no GHCR falha logo no primeiro passo, sem ligar a VM.
-- **Ligar/desligar a VM:** *Actions → VM → Run workflow → ligar* (ou *desligar*). Ligar demora cerca de 1 minuto; a API arranca sozinha (`restart: unless-stopped`).
-- **Desalocação noturna:** o mesmo workflow `VM` corre todos os dias às 00:00 **UTC** (00:00 em Lisboa no inverno, 01:00 no verão), porque o cron do GitHub não tem fuso horário.
+- **Deploy:** automático, a cada merge na `main` com o workflow 1 (testes e segurança) verde que mude `DomusCast/api/` ou `DomusCast/deploy/`. Acompanhar em *Actions → 4. Main: versão, imagem, APK e deploy*: o resumo do job `Versão: tag e GitHub Release` diz se houve deploy e porquê, e o do job `Deploy na VM` diz a versão e se a VM foi ligada só para o deploy. Para implantar uma versão sem alterações no servidor, usar *Actions → 5. Deploy na VM (manual ou rollback) → Run workflow*.
+- **Rollback:** *Actions → 5. Deploy na VM (manual ou rollback) → Run workflow*, com a versão anterior (ex.: `v0.3.0`). Só há imagens a partir da primeira versão publicada por esta pipeline (`v0.3.0`); uma versão mal escrita ou sem imagem no GHCR falha logo no primeiro passo, sem ligar a VM.
+- **Ligar/desligar a VM:** *Actions → 6. VM: ligar e desligar → Run workflow → ligar* (ou *desligar*). Ligar demora cerca de 1 minuto; a API arranca sozinha (`restart: unless-stopped`).
+- **Desalocação noturna:** o mesmo workflow `6. VM: ligar e desligar` corre todos os dias às 00:00 **UTC** (00:00 em Lisboa no inverno, 01:00 no verão), porque o cron do GitHub não tem fuso horário.
 - **APK:** em cada GitHub Release, ficheiro `domuscast-vX.Y.Z.apk`, já a apontar para `https://domuscast.belgiumcentral.cloudapp.azure.com`.
-- **Na VM** (como `deploy`): `cd /opt/domuscast && docker compose -f docker-compose.prod.yml ps` (ou `logs api`). A versão em uso está em `VERSION` e a password do PostgreSQL no `.env` (modo 600), criado no primeiro deploy e nunca alterado depois.
+- **Na VM** (como `deploy`): `cd /opt/domuscast && docker compose -f docker-compose.prod.yml ps` (ou `logs api`). A versão em uso está em `VERSION`; a password do PostgreSQL e o `SEGREDO_CALENDARIO` dos links do feed iCal (US-29) estão no `.env` (modo 600), criados pelo `deploy.sh` (o segredo no primeiro deploy em que faltar) e nunca alterados depois: mudar o segredo invalida os links de calendário de todos os condomínios.
 
 ### Manutenção
 

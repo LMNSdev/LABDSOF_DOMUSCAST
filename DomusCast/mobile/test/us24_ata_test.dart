@@ -1,11 +1,10 @@
 // US-24: rever, editar e aprovar a ata (administrador).
 //
-// A ata nasce na US-10, ainda por implementar: o servidor falso abaixo começa com
-// uma ata no estado em que o Worker a deixaria.
+// A ata nasce na US-10 (envio do áudio e Worker, ver `us10_atas_test.dart`): o
+// servidor falso abaixo começa com uma ata no estado em que o Worker a deixaria.
 import 'dart:convert';
 
 import 'package:domuscast/screens/ata_screen.dart';
-import 'package:domuscast/screens/reunioes_screen.dart';
 import 'package:domuscast/services/api_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,12 +36,14 @@ Map<String, dynamic> _ata({
   String? transcricao = _transcricao,
   String? rascunho = _rascunho,
   String? textoAprovado,
+  bool audioGuardado = false,
 }) =>
     {
       'id': 1,
       'reuniao_id': 7,
       'estado': estado,
       'origem': 'ia',
+      'audio_guardado': textoAprovado == null || audioGuardado,
       'transcricao': transcricao,
       'rascunho': rascunho,
       'texto_aprovado': textoAprovado,
@@ -69,7 +70,7 @@ class _Servidor {
     final ata = this.ata;
     return switch ((req.method, req.url.path)) {
       ('GET', '/reunioes/7/ata') => ata == null
-          ? _json({'codigo': 'ata_inexistente', 'mensagem': '', 'request_id': 'r'}, 404)
+          ? _json({'codigo': 'nao_encontrado', 'mensagem': '', 'request_id': 'r'}, 404)
           : _json(ata, 200),
       ('PUT', '/reunioes/7/ata') => () {
           ata!['rascunho'] = (jsonDecode(req.body) as Map)['rascunho'].toString().trim();
@@ -147,70 +148,6 @@ void main() {
             .having((e) => e.codigo, 'codigo', 'ata_ja_aprovada')),
       );
     });
-
-    test('getReunioes só envia desde quando é pedido', () async {
-      final urls = <Uri>[];
-      final api = ApiService(client: MockClient((req) async {
-        urls.add(req.url);
-        return _json([], 200);
-      }));
-
-      await api.getReunioes('c');
-      await api.getReunioes('c', desde: DateTime.utc(2000));
-
-      expect(urls[0].query, isEmpty);
-      expect(urls[1].queryParameters['desde'], '2000-01-01T00:00:00.000Z');
-    });
-  });
-
-  group('Lista de reuniões', () {
-    Future<List<Uri>> abrirLista(WidgetTester tester, List<Map<String, dynamic>> reunioes,
-        {Map<String, dynamic>? ata}) async {
-      final urls = <Uri>[];
-      final api = ApiService(client: MockClient((req) async {
-        urls.add(req.url);
-        if (req.url.path == '/reunioes') return _json(reunioes, 200);
-        return _json(ata ?? _ata(), 200);
-      }));
-      await tester.pumpWidget(MaterialApp(home: ReunioesScreen(api: api, credencial: 'cred-admin')));
-      await tester.pumpAndSettle();
-      return urls;
-    }
-
-    testWidgets('mostra as reuniões anteriores, da mais recente para a mais antiga', (tester) async {
-      final urls = await abrirLista(tester, [
-        _reuniao(1, DateTime(2026, 10, 1, 19)),
-        _reuniao(2, DateTime(2026, 11, 20, 19)),
-        _reuniao(3, DateTime(2030, 1, 10, 19)),
-      ]);
-
-      // Um só pedido, com `desde`, para trazer também as reuniões que já passaram.
-      expect(urls.single.queryParameters['desde'], isNotNull);
-      expect(find.text('Reuniões anteriores'), findsOneWidget);
-      final y = [
-        for (final data in ['10/01/2030', '20/11/2026', '01/10/2026'])
-          tester.getTopLeft(find.textContaining(data)).dy,
-      ];
-      expect(y[0] < y[1] && y[1] < y[2], isTrue, reason: 'próxima, depois anteriores por data');
-      expect(find.textContaining('Ver ata'), findsNWidgets(2));
-    });
-
-    testWidgets('sem reuniões futuras, mostra o aviso e as anteriores', (tester) async {
-      await abrirLista(tester, [_reuniao(2, DateTime(2026, 11, 20, 19))]);
-
-      expect(find.text('Ainda não há reuniões agendadas.'), findsOneWidget);
-      expect(find.text('Reuniões anteriores'), findsOneWidget);
-    });
-
-    testWidgets('tocar numa reunião abre a ata dessa reunião', (tester) async {
-      final urls = await abrirLista(tester, [_reuniao(7, DateTime(2026, 11, 20, 19))]);
-
-      await tester.tap(find.text('Assembleia de condóminos'));
-      await tester.pumpAndSettle();
-
-      expect(find.byType(AtaScreen), findsOneWidget);
-      expect(urls.last.path, '/reunioes/7/ata');
-    });
   });
 
   group('Rever (critério 1)', () {
@@ -218,18 +155,17 @@ void main() {
       await _abrirAta(tester, _Servidor(_ata()));
 
       expect(find.text('Rever ata'), findsOneWidget);
-      expect(find.text('Gerado por IA. Pendente de revisão.'), findsOneWidget);
+      expect(find.textContaining('Rascunho gerado por IA. Pendente de revisão humana.'),
+          findsOneWidget);
       expect(find.text(_rascunho), findsOneWidget);
-      expect(find.text('20/11/2026 às 19:00'), findsOneWidget);
+      expect(find.textContaining('20/11/2026 às 19:00'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Editar rascunho'), findsOneWidget);
     });
 
-    testWidgets('a transcrição fica fechada e abre-se para consultar', (tester) async {
+    testWidgets('a transcrição aparece com o rascunho, para o conferir', (tester) async {
       await _abrirAta(tester, _Servidor(_ata()));
-      expect(find.text(_transcricao), findsNothing);
 
-      await _tocar(tester, 'Transcrição');
-
+      expect(find.text('Transcrição'), findsOneWidget);
       expect(find.text(_transcricao), findsOneWidget);
     });
 
@@ -447,8 +383,9 @@ void main() {
       (422, 'dados_invalidos', 'O texto da ata tem de ter entre 1 e 20000 caracteres.'),
       (409, 'ata_em_processamento', 'A transcrição ainda está em curso. Tente mais tarde.'),
       (409, 'ata_sem_rascunho', 'Esta ata já não pode ser editada.'),
+      (401, 'nao_autenticado', 'A sessão expirou. Entre novamente na app.'),
       (403, 'sem_permissao', 'Só o administrador pode rever e aprovar a ata.'),
-      (404, 'ata_inexistente', 'Esta ata já não existe.'),
+      (404, 'nao_encontrado', 'Esta ata já não existe.'),
     ]) {
       testWidgets('$status $codigo mostra a mensagem própria e mantém o texto', (tester) async {
         final servidor = _Servidor(_ata());
@@ -478,34 +415,32 @@ void main() {
   });
 
   group('Outros estados da ata', () {
-    testWidgets('sem ata: informa e não permite editar', (tester) async {
+    testWidgets('sem ata: mostra o envio do áudio (US-10) e não permite editar', (tester) async {
       await _abrirAta(tester, _Servidor());
 
-      expect(find.text('Esta reunião ainda não tem ata.'), findsOneWidget);
+      expect(find.text('Enviar áudio'), findsOneWidget);
       expect(find.text('Editar rascunho'), findsNothing);
     });
 
-    testWidgets('a transcrever: informa e "Atualizar estado" volta a pedir', (tester) async {
+    testWidgets('a transcrever: informa e não permite editar', (tester) async {
       final servidor = _Servidor(_ata(estado: 'a_transcrever', transcricao: null, rascunho: null));
-      await _abrirAta(tester, servidor);
-      expect(find.text('A transcrever.'), findsOneWidget);
+      await tester.pumpWidget(MaterialApp(
+          home: AtaScreen(api: servidor.api, credencial: 'cred-admin', reuniao: _reuniaoPassada)));
+      // Sem pumpAndSettle: o indicador de "A transcrever" nunca para.
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.textContaining('A transcrever.'), findsOneWidget);
       expect(find.text('Editar rascunho'), findsNothing);
-
-      servidor.ata = _ata();
-      await _tocar(tester, 'Atualizar estado');
-
-      expect(servidor.rotas, ['GET /reunioes/7/ata', 'GET /reunioes/7/ata']);
-      expect(find.text('Gerado por IA. Pendente de revisão.'), findsOneWidget);
+      // Fecha o ecrã para cancelar a consulta agendada (US-10).
+      await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('transcrição falhada: informa e não permite editar o rascunho', (tester) async {
+    testWidgets('transcrição falhada: informa e não permite editar', (tester) async {
       await _abrirAta(
           tester, _Servidor(_ata(estado: 'falhou_transcricao', transcricao: null, rascunho: null)));
 
-      expect(find.text('A transcrição falhou.'), findsOneWidget);
-      // A partir daqui, a ata manual é da US-25 (test/us25_ata_manual_test.dart).
-      expect(find.text('O áudio continua guardado. Pode escrever a ata manualmente.'),
-          findsOneWidget);
+      expect(find.textContaining('O áudio continua guardado.'), findsOneWidget);
       expect(find.text('Editar rascunho'), findsNothing);
     });
 
@@ -520,18 +455,32 @@ void main() {
       expect(find.textContaining('O áudio, a transcrição e o rascunho foram eliminados.'),
           findsOneWidget);
       expect(find.text('Editar rascunho'), findsNothing);
+      expect(find.text('Enviar áudio'), findsNothing);
     });
 
-    testWidgets('erro ao carregar: "Tentar novamente" volta a pedir', (tester) async {
+    testWidgets('já aprovada, com o áudio ainda por apagar pelo Worker: diz que sai em breve',
+        (tester) async {
+      await _abrirAta(tester, _Servidor(_ata(
+          estado: 'aprovada',
+          transcricao: null,
+          rascunho: null,
+          textoAprovado: _editado,
+          audioGuardado: true)));
+
+      expect(find.textContaining('o áudio é eliminado em breve'), findsOneWidget);
+    });
+
+    testWidgets('erro ao carregar: "Atualizar estado" volta a pedir', (tester) async {
       final servidor = _Servidor(_ata());
       servidor.falhar = (_) async => _json({'codigo': 'servico_indisponivel'}, 503);
       await _abrirAta(tester, servidor);
-      expect(find.text('Não foi possível carregar a ata.'), findsOneWidget);
+      expect(find.text('Serviço temporariamente indisponível. Tente novamente.'), findsOneWidget);
 
       servidor.falhar = null;
-      await _tocar(tester, 'Tentar novamente');
+      await _tocar(tester, 'Atualizar estado');
 
-      expect(find.text('Gerado por IA. Pendente de revisão.'), findsOneWidget);
+      expect(find.textContaining('Pendente de revisão humana'), findsOneWidget);
+      expect(find.text('Editar rascunho'), findsOneWidget);
     });
 
     testWidgets('sem ligação ao carregar: mensagem própria', (tester) async {
@@ -539,15 +488,7 @@ void main() {
       servidor.falhar = (_) async => throw http.ClientException('sem rede');
       await _abrirAta(tester, servidor);
 
-      expect(find.text('Não foi possível carregar a ata. Verifique a ligação.'), findsOneWidget);
-    });
-
-    testWidgets('reunião que já não existe: mensagem própria', (tester) async {
-      final servidor = _Servidor(_ata());
-      servidor.falhar = (_) async => _json({'codigo': 'reuniao_nao_encontrada'}, 404);
-      await _abrirAta(tester, servidor);
-
-      expect(find.text('Esta reunião já não existe.'), findsOneWidget);
+      expect(find.text('Sem ligação. Verifique a rede e tente novamente.'), findsOneWidget);
     });
   });
 
@@ -579,7 +520,7 @@ void main() {
       await _abrirAta(tester, servidor);
 
       expect(
-        tester.getSemantics(find.text('Gerado por IA. Pendente de revisão.')),
+        tester.getSemantics(find.textContaining('Pendente de revisão humana')),
         isSemantics(isLiveRegion: true),
       );
 

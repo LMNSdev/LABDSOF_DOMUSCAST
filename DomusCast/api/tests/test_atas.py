@@ -1,7 +1,8 @@
 """US-24: rever, editar e aprovar a ata.
 
-A ata nasce na US-10 (ainda por implementar), por isso estes testes criam-na
-diretamente na base de dados, no estado em que o Worker a deixaria.
+A ata nasce na US-10. Estes testes criam-na diretamente na base de dados, no
+estado em que o Worker a deixaria; a resposta tardia e a limpeza do áudio passam
+pelo Worker da US-10 (`app/worker/processor.py`).
 
 Critérios de aceitação:
 1. Editar o texto do rascunho e consultar a transcrição.
@@ -10,18 +11,18 @@ Critérios de aceitação:
 4. Após a aprovação apagam-se áudio, transcrição e rascunho.
 """
 
-import logging
+import json
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from sqlalchemy.exc import OperationalError
 
-from app import atas as atas_dominio
 from app import models
 from app.routers import atas as atas_router
 from app.security import hash_token
+from app.worker.processor import limpar_audios_aprovados, processar_job
+from tests.conftest import TestingSession
 
 TRANSCRICAO = "Ana: proponho reparar a entrada. Rui: concordo. Votação: aprovado por todos."
 RASCUNHO = "Decisão: reparar a entrada. Prazo: por confirmar."
@@ -32,6 +33,8 @@ CAMPOS_ADMIN = {
     "reuniao_id",
     "estado",
     "origem",
+    "audio_guardado",
+    "erro_transcricao",
     "transcricao",
     "rascunho",
     "texto_aprovado",
@@ -39,7 +42,7 @@ CAMPOS_ADMIN = {
     "aprovada_por",
 }
 CAMPOS_PUBLICOS = {"reuniao_id", "origem", "texto_aprovado", "aprovada_em"}
-# Limite provisório da DoR (por confirmar pela equipa). Escrito à mão de propósito:
+# Limite do texto da ata. Escrito à mão de propósito:
 # mudar o limite em `schemas.py` tem de obrigar a mudar também este teste.
 LIMITE_TEXTO = 20_000
 
@@ -128,12 +131,11 @@ def cenario(db):
 
 
 @pytest.fixture
-def media(tmp_path, monkeypatch):
+def media(tmp_path):
     """MEDIA_ROOT temporário, com o ficheiro de áudio que a US-10 teria guardado."""
     raiz = tmp_path / "media"
     (raiz / "atas").mkdir(parents=True)
     (raiz / "atas" / "assembleia.m4a").write_bytes(b"audio")
-    monkeypatch.setattr(atas_dominio, "MEDIA_ROOT", raiz)
     return raiz
 
 
@@ -172,7 +174,7 @@ def _falhar_commit(db, monkeypatch):
     monkeypatch.setattr(db, "commit", falhar)
 
 
-# --- GET /reunioes/{id}/ata (só o que a US-24 precisa; o resto é da US-10) ----
+# --- GET /reunioes/{id}/ata (o que a US-24 acrescenta; o resto é da US-10) ----
 
 
 def test_admin_consulta_transcricao_e_rascunho(client, db, cenario):
@@ -199,7 +201,7 @@ def test_residente_nao_ve_o_rascunho_por_aprovar(client, db, cenario):
     resposta = _get(client, cenario.reuniao.id, cenario.token_residente)
 
     assert resposta.status_code == 404
-    assert resposta.json()["codigo"] == "ata_inexistente"
+    assert resposta.json()["codigo"] == "nao_encontrado"
     # Nem o rascunho nem a transcrição aparecem em lado nenhum da resposta.
     assert RASCUNHO not in resposta.text
     assert TRANSCRICAO not in resposta.text
@@ -339,7 +341,7 @@ def test_editar_ata_de_outro_condominio_devolve_404(client, db, cenario):
     resposta = _put(client, reuniao_alheia.id, cenario.token_admin)
 
     assert resposta.status_code == 404
-    assert resposta.json()["codigo"] == "reuniao_nao_encontrada"
+    assert resposta.json()["codigo"] == "nao_encontrado"
     assert _lida(db, ata_alheia).rascunho == RASCUNHO
 
 
@@ -423,7 +425,7 @@ def _ata_falhada(db, reuniao):
         db,
         reuniao,
         estado=models.EstadoAta.falhou_transcricao,
-        transcricao="Transcrição parcial",
+        transcricao=None,
         rascunho=None,
     )
 
@@ -439,6 +441,7 @@ def test_sem_ata_o_admin_cria_uma_ata_manual_por_publicar(client, db, cenario):
     assert dados["rascunho"] == EDITADO
     assert dados["transcricao"] is None
     assert dados["texto_aprovado"] is None
+    assert dados["audio_guardado"] is False
     gravada = _ata_da(db, cenario.reuniao)
     assert gravada.origem == models.OrigemAta.manual
     assert gravada.audio_path is None
@@ -464,6 +467,18 @@ def test_ata_manual_segue_o_fluxo_de_aprovacao_sem_rascunho_de_ia(client, db, ce
     assert db.query(models.Ata).filter_by(reuniao_id=cenario.reuniao.id).count() == 1
 
 
+def test_ata_manual_em_reuniao_futura_devolve_409(client, db, cenario):
+    """Como o upload do áudio (US-10): a ata só existe depois da assembleia."""
+    cenario.reuniao.data_hora = datetime.now(timezone.utc) + timedelta(days=1)
+    db.commit()
+
+    resposta = _put(client, cenario.reuniao.id, cenario.token_admin)
+
+    assert resposta.status_code == 409
+    assert resposta.json()["codigo"] == "reuniao_futura"
+    assert db.query(models.Ata).filter_by(reuniao_id=cenario.reuniao.id).count() == 0
+
+
 def test_transcricao_falhada_passa_a_ata_manual_e_guarda_o_audio(client, db, cenario, media):
     ata = _ata_falhada(db, cenario.reuniao)
 
@@ -473,18 +488,36 @@ def test_transcricao_falhada_passa_a_ata_manual_e_guarda_o_audio(client, db, cen
     assert resposta.json()["origem"] == "manual"
     assert resposta.json()["estado"] == "pendente_revisao"
     assert resposta.json()["transcricao"] is None
+    assert resposta.json()["audio_guardado"] is True
     gravada = _lida(db, ata)
     assert gravada.rascunho == EDITADO
     assert gravada.audio_path == "atas/assembleia.m4a"
     assert (media / "atas" / "assembleia.m4a").exists()
 
 
-def test_aprovar_ata_manual_de_transcricao_falhada_apaga_o_audio(client, db, cenario, media):
+def test_ata_manual_de_transcricao_falhada_ja_nao_volta_a_transcrever(client, db, cenario, media):
+    """Depois de passar a manual, "Tentar transcrição novamente" (US-10) é recusado."""
+    _ata_falhada(db, cenario.reuniao)
+    _put(client, cenario.reuniao.id, cenario.token_admin)
+
+    resposta = client.post(
+        f"/reunioes/{cenario.reuniao.id}/ata/repetir", headers=_auth(cenario.token_admin)
+    )
+
+    assert resposta.status_code == 409
+    assert resposta.json()["codigo"] == "ata_nao_falhou"
+    assert _ata_da(db, cenario.reuniao).origem == models.OrigemAta.manual
+
+
+def test_aprovar_ata_manual_de_transcricao_falhada_e_o_worker_apaga_o_audio(
+    client, db, cenario, media
+):
     """US-10: o áudio é apagado depois da aprovação, também quando a ata é manual."""
     ata = _ata_falhada(db, cenario.reuniao)
     _put(client, cenario.reuniao.id, cenario.token_admin)
 
     resposta = _aprovar(client, cenario.reuniao.id, cenario.token_admin)
+    limpar_audios_aprovados(TestingSession, media)
 
     assert resposta.status_code == 200
     assert resposta.json()["origem"] == "manual"
@@ -519,7 +552,7 @@ def test_criar_ata_manual_noutro_condominio_devolve_404(client, db, cenario):
     resposta = _put(client, reuniao_alheia.id, cenario.token_admin)
 
     assert resposta.status_code == 404
-    assert resposta.json()["codigo"] == "reuniao_nao_encontrada"
+    assert resposta.json()["codigo"] == "nao_encontrado"
     assert db.query(models.Ata).filter_by(reuniao_id=reuniao_alheia.id).count() == 0
 
 
@@ -634,7 +667,40 @@ def test_aprovar_publica_o_rascunho_e_regista_quem_aprovou(client, db, cenario, 
     assert gravada.aprovada_em is not None
 
 
-def test_aprovar_apaga_audio_transcricao_e_rascunho(client, db, cenario, media):
+def test_aprovar_avanca_o_atualizado_em_da_reuniao(client, db, cenario, media):
+    """8.4: a app só vê a aprovação com `GET /reunioes?desde=` se a reunião mudar."""
+    _ata(db, cenario.reuniao)
+    desde = datetime.now(timezone.utc)
+
+    assert _aprovar(client, cenario.reuniao.id, cenario.token_admin).status_code == 200
+
+    alteradas = client.get(
+        "/reunioes", params={"desde": desde.isoformat()}, headers=_auth(cenario.token_admin)
+    )
+    assert alteradas.status_code == 200
+    assert [r["id"] for r in alteradas.json()] == [cenario.reuniao.id]
+
+
+def test_aprovar_sem_sucesso_nao_altera_a_reuniao(client, db, cenario, media):
+    _ata(db, cenario.reuniao, estado=models.EstadoAta.aprovada)
+    desde = datetime.now(timezone.utc)
+
+    assert _aprovar(client, cenario.reuniao.id, cenario.token_admin).status_code == 409
+
+    alteradas = client.get(
+        "/reunioes", params={"desde": desde.isoformat()}, headers=_auth(cenario.token_admin)
+    )
+    assert alteradas.json() == []
+
+
+def test_aprovar_apaga_transcricao_e_rascunho_e_o_worker_apaga_o_audio(
+    client, db, cenario, media
+):
+    """A transcrição e o rascunho saem logo; o áudio sai na volta seguinte do Worker.
+
+    O Worker apaga o ficheiro e só depois limpa `audio_path`, para retomar a limpeza
+    depois de um crash (US-10).
+    """
     ata = _ata(db, cenario.reuniao)
     ficheiro = media / "atas" / "assembleia.m4a"
     assert ficheiro.exists()
@@ -644,11 +710,20 @@ def test_aprovar_apaga_audio_transcricao_e_rascunho(client, db, cenario, media):
     assert resposta.status_code == 200
     assert resposta.json()["transcricao"] is None
     assert resposta.json()["rascunho"] is None
+    assert resposta.json()["audio_guardado"] is True
     gravada = _lida(db, ata)
     assert gravada.transcricao is None
     assert gravada.rascunho is None
+    assert gravada.audio_path == "atas/assembleia.m4a"
+
+    limpar_audios_aprovados(TestingSession, media)
+
+    gravada = _lida(db, ata)
     assert gravada.audio_path is None
+    assert gravada.audio_sha256 is None
+    assert gravada.texto_aprovado == RASCUNHO
     assert not ficheiro.exists()
+    assert _get(client, cenario.reuniao.id, cenario.token_admin).json()["audio_guardado"] is False
 
 
 def test_editar_e_aprovar_publica_o_texto_editado_ao_residente(client, db, cenario, media):
@@ -808,7 +883,7 @@ def test_aprovar_ata_de_outro_condominio_devolve_404(client, db, cenario, media)
     resposta = _aprovar(client, reuniao_alheia.id, cenario.token_admin)
 
     assert resposta.status_code == 404
-    assert resposta.json()["codigo"] == "reuniao_nao_encontrada"
+    assert resposta.json()["codigo"] == "nao_encontrado"
     assert _lida(db, ata_alheia).estado == models.EstadoAta.pendente_revisao
     assert (media / "atas" / "assembleia.m4a").exists()
 
@@ -817,7 +892,7 @@ def test_aprovar_reuniao_sem_ata_devolve_404(client, cenario):
     resposta = _aprovar(client, cenario.reuniao.id, cenario.token_admin)
 
     assert resposta.status_code == 404
-    assert resposta.json()["codigo"] == "ata_inexistente"
+    assert resposta.json()["codigo"] == "nao_encontrado"
 
 
 def test_aprovar_ignora_corpo_do_pedido(client, db, cenario, media):
@@ -853,58 +928,38 @@ def test_aprovar_falha_na_base_de_dados_devolve_503_e_preserva_tudo(
     assert (media / "atas" / "assembleia.m4a").exists()
 
 
-# --- Ficheiro de áudio (segurança e privacidade da eliminação) --------------
-
-
-def test_falha_a_apagar_o_audio_nao_desfaz_a_aprovacao_nem_expoe_o_caminho(
-    client, db, cenario, media, monkeypatch, caplog
-):
-    ata = _ata(db, cenario.reuniao)
-
-    def falhar(caminho, *_args, **_kwargs):
-        # Como um OSError real: a mensagem inclui o caminho do ficheiro.
-        raise PermissionError(13, "Permission denied", str(caminho))
-
-    monkeypatch.setattr(Path, "unlink", falhar)
-
-    with caplog.at_level(logging.DEBUG, logger="app.atas"):
-        resposta = _aprovar(client, cenario.reuniao.id, cenario.token_admin)
-
-    assert resposta.status_code == 200
-    assert _lida(db, ata).estado == models.EstadoAta.aprovada
-    assert "apagar o áudio" in caplog.text
-    assert "assembleia.m4a" not in caplog.text  # sem o caminho no log (RNF-08)
-
-
-@pytest.mark.parametrize("caminho", ["../fora.m4a", "atas/../../fora.m4a", "ABSOLUTO"])
-def test_audio_fora_de_media_root_nunca_e_apagado(client, db, cenario, media, caminho):
-    fora = media.parent / "fora.m4a"
-    fora.write_bytes(b"nao apagar")
-    _ata(db, cenario.reuniao, audio_path=str(fora) if caminho == "ABSOLUTO" else caminho)
-
-    resposta = _aprovar(client, cenario.reuniao.id, cenario.token_admin)
-
-    assert resposta.status_code == 200
-    assert _lida(db, _ata_da(db, cenario.reuniao)).estado == models.EstadoAta.aprovada
-    assert fora.exists()
-
-
 # ---------------------------------------------------------------------------
-# Resposta tardia do Worker (critério 2): gravar_resultado_ia
+# Resposta tardia do Worker (critério 2)
 # ---------------------------------------------------------------------------
 
 
-def test_resultado_da_ia_preenche_ata_a_transcrever(db, cenario):
-    ata = _ata(db, cenario.reuniao, estado=models.EstadoAta.a_transcrever, transcricao=None, rascunho=None)
+class _IaTardia:
+    """Provider da IA que responde depois de o administrador já ter tratado a ata."""
 
-    gravou = atas_dominio.gravar_resultado_ia(db, ata.id, TRANSCRICAO, RASCUNHO)
+    def transcrever(self, _caminho):
+        return "Transcrição tardia"
+
+    def gerar_rascunho(self, _transcricao):
+        return "Rascunho tardio"
+
+    def close(self):
+        pass
+
+
+def _resposta_tardia(db, ata, media):
+    """O job de transcrição da ata acaba agora, com a ata já noutro estado."""
+    job = models.Job(
+        tipo=atas_router.JOB_TRANSCRICAO,
+        chave_idempotencia=atas_router.chave_job(ata.id),
+        payload=json.dumps({"ata_id": ata.id}),
+        estado=models.EstadoJob.em_curso,
+        tentativas=1,
+    )
+    db.add(job)
     db.commit()
-
-    assert gravou is True
-    gravada = _lida(db, ata)
-    assert gravada.estado == models.EstadoAta.pendente_revisao
-    assert gravada.transcricao == TRANSCRICAO
-    assert gravada.rascunho == RASCUNHO
+    processar_job(job.id, _IaTardia(), TestingSession, media)
+    db.expire_all()
+    return db.get(models.Job, job.id)
 
 
 def test_resposta_tardia_da_ia_nao_substitui_ata_aprovada(client, db, cenario, media):
@@ -912,10 +967,9 @@ def test_resposta_tardia_da_ia_nao_substitui_ata_aprovada(client, db, cenario, m
     _put(client, cenario.reuniao.id, cenario.token_admin)
     _aprovar(client, cenario.reuniao.id, cenario.token_admin)
 
-    gravou = atas_dominio.gravar_resultado_ia(db, ata.id, "Transcrição tardia", "Rascunho tardio")
-    db.commit()
+    job = _resposta_tardia(db, ata, media)
 
-    assert gravou is False
+    assert job.estado == models.EstadoJob.concluido
     gravada = _lida(db, ata)
     assert gravada.estado == models.EstadoAta.aprovada
     assert gravada.texto_aprovado == EDITADO
@@ -925,35 +979,20 @@ def test_resposta_tardia_da_ia_nao_substitui_ata_aprovada(client, db, cenario, m
     assert resposta.json()["texto_aprovado"] == EDITADO
 
 
-def test_resposta_tardia_da_ia_nao_apaga_a_edicao_do_administrador(client, db, cenario):
+def test_resposta_tardia_da_ia_nao_apaga_a_edicao_do_administrador(client, db, cenario, media):
     ata = _ata(db, cenario.reuniao)
     _put(client, cenario.reuniao.id, cenario.token_admin)
 
-    gravou = atas_dominio.gravar_resultado_ia(db, ata.id, "Transcrição tardia", "Rascunho tardio")
-    db.commit()
+    _resposta_tardia(db, ata, media)
 
-    assert gravou is False
     gravada = _lida(db, ata)
+    assert gravada.estado == models.EstadoAta.pendente_revisao
     assert gravada.rascunho == EDITADO
     assert gravada.transcricao == TRANSCRICAO
 
 
-def test_resultado_da_ia_ignorado_numa_ata_falhada(db, cenario):
-    ata = _ata(
-        db, cenario.reuniao, estado=models.EstadoAta.falhou_transcricao, transcricao=None, rascunho=None
-    )
-
-    assert atas_dominio.gravar_resultado_ia(db, ata.id, TRANSCRICAO, RASCUNHO) is False
-    db.commit()
-    assert _lida(db, ata).estado == models.EstadoAta.falhou_transcricao
-
-
-def test_resultado_da_ia_para_ata_inexistente_e_ignorado(db):
-    assert atas_dominio.gravar_resultado_ia(db, 999_999, TRANSCRICAO, RASCUNHO) is False
-
-
 # ---------------------------------------------------------------------------
-# Modelo de dados (migrações 0008 e 0009)
+# Modelo de dados (migração 0009 da US-10)
 # ---------------------------------------------------------------------------
 
 
@@ -961,33 +1000,6 @@ def test_uma_reuniao_so_pode_ter_uma_ata(db, cenario):
     from sqlalchemy.exc import IntegrityError
 
     _ata(db, cenario.reuniao)
-    db.add(
-        models.Ata(
-            reuniao_id=cenario.reuniao.id,
-            estado=models.EstadoAta.a_transcrever,
-            origem=models.OrigemAta.ia,
-        )
-    )
-
-    with pytest.raises(IntegrityError):
-        db.commit()
-    db.rollback()
-
-
-def test_ata_sem_estado_e_recusada(db, cenario):
-    from sqlalchemy.exc import IntegrityError
-
-    db.add(models.Ata(reuniao_id=cenario.reuniao.id, origem=models.OrigemAta.ia))
-
-    with pytest.raises(IntegrityError):
-        db.commit()
-    db.rollback()
-
-
-def test_ata_sem_origem_e_recusada(db, cenario):
-    """Migração 0009: quem cria a ata (US-10 ou US-25) indica sempre a origem."""
-    from sqlalchemy.exc import IntegrityError
-
     db.add(models.Ata(reuniao_id=cenario.reuniao.id, estado=models.EstadoAta.a_transcrever))
 
     with pytest.raises(IntegrityError):

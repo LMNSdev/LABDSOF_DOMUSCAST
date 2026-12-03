@@ -22,6 +22,7 @@
 | v0.6 | 2026-11-01 | Epics ligados às histórias e justificação da prioridade MoSCoW (secção 1.2); pontos do Sprint B backlog alinhados com este backlog. |
 | v0.7 | 2026-11-09 | Revisão após o feedback dos docentes: story points reais; histórias grandes divididas (US-20 a US-34, as originais mantêm o número); tabela ordenada por prioridade; US-16 reescrita para se distinguir de US-03 e US-12; US-18 passa a fila offline e o modo degradado é a US-31; US-04 fundida na US-03 (a mesma lista de reportes, com filtros e campos por papel) e US-07 fundida na US-06 (publicar e consultar avisos), sem reutilizar os IDs; US-11 deixa de depender de US-17 (é a US-17 que estende as notificações aos reportes seguidos). |
 | v0.8 | 2026-11-16 | US-01 implementada: o QR code é gerado a pedido no ecrã da fração (o servidor só guarda o hash, por isso não pode ser mostrado outra vez) e os QR codes anteriores continuam válidos; US-20 passa a revogar todos os QR codes ativos da fração ou um específico, escolhido por data e hora de criação e nº de residentes que entraram com ele. |
+| v0.9 | 2026-11-26 | [Sprint C Backlog](./sprintC/backlog.md): as histórias do Sprint C refinadas até à DoR (limites, contratos e wireframes no [refinamento](./sprintC/refinamento.md)), sem mudar os critérios de aceitação; o plano de release do Sprint C passa a incluir os itens técnicos T-01 a T-05 (avaliação da IA, resiliência, carga e dashboard). |
 
 ## 1. Product Backlog
 
@@ -94,7 +95,7 @@ As descrições seguintes complementam cada user story com o comportamento esper
 | US-26 | Apresentar aos residentes as atas aprovadas. | `GET /reunioes/{id}/ata` (só atas aprovadas) |
 | US-27 | Apresentar as reuniões aos residentes e agendar um lembrete local antes de cada uma. | `GET /reunioes?desde=`; o lembrete é gerado localmente, sem endpoint próprio |
 | US-28 | Publicar a reunião no serviço de calendário externo (simulador) através do Worker, tratando as quatro condições de falha. | `POST /reunioes` (enfileira o job `publicar_calendario`); sem endpoint próprio |
-| US-29 | Disponibilizar o calendário do condomínio em formato iCal, protegido por token regenerável. | `GET /condominios/{id}/calendario.ics?token=`; `POST /condominios/{id}/calendario/regenerar` |
+| US-29 | Disponibilizar o calendário do condomínio em formato iCal, protegido por token regenerável. | `GET /condominios/{id}/calendario.ics?token=`; `GET /calendario`; `POST /calendario/regenerar` |
 | US-30 | Consultar os administradores do condomínio e remover um administrador que saiu, impedindo a remoção do último. | `GET /condominios/{id}/administradores`; `DELETE /administradores/{id}` |
 | US-31 | Informar o utilizador de que a transcrição ou o calendário estão indisponíveis e recorrer às alternativas manuais ou aos dados locais. | Não existe endpoint exclusivo; aplica-se aos endpoints de US-10, US-25, US-28 e US-29. |
 | US-32 | Ocultar e repor um reporte com dados de terceiros. | `PUT /reportes/{id}/oculto` |
@@ -152,7 +153,7 @@ A prioridade MoSCoW segue três critérios: contributo para a hipótese central 
 |---|---|---|
 | Sprint A | Esqueleto de ponta a ponta (sem UI/lógica completas) | US-02, US-03 (versões mínimas) |
 | Sprint B | Fatia vertical operacional: reportar avaria -> análise -> resolução, com identificação pelo nome (QR code partilhado) e privacidade por desenho; 1ª versão da transcrição de atas por IA (fallback: ata manual); 1ª integração externa (calendário); workflow assíncrono (transcrição com retries e deduplicação); demonstração de 1 condição de falha; transversais: autenticação (mock aceitável), persistência, API documentada, testes automatizados, CI/CD, logs estruturados, health checks e métricas iniciais | US-01, US-15, US-02, US-03, US-05, US-22, US-09, US-20, US-23 (Must); US-13, US-10, US-24, US-25, US-28, US-29, US-27, US-18, US-31 (Should) |
-| Sprint C | Produto robustecido e avaliado: ata para os residentes, avisos, acessibilidade, notificações, relatório da comissão, avaliação formal da IA e do cenário de degradação, vários administradores | US-26, US-06, US-14, US-32, US-08, US-19, US-30 (Should); US-11, US-17, US-34, US-16, US-12, US-33, US-21 (Could) |
+| Sprint C | Produto robustecido e avaliado: ata para os residentes, avisos, acessibilidade, notificações, relatório da comissão, avaliação formal da IA e do cenário de degradação, vários administradores | US-26, US-06, US-14, US-32, US-08, US-19, US-30 (Should); US-11, US-17, US-34, US-16, US-12, US-33, US-21 (Could); itens técnicos T-01 a T-05 ([Sprint C Backlog](./sprintC/backlog.md)) |
 
 ## 3. MVP
 O MVP é o conjunto de histórias "Must have", que materializam a [proposta de valor](./sprintA/sprintA.md#2-análise-de-mercado-e-concorrência) do Sprint A: reportes com estado, dono e histórico, com privacidade por desenho. As histórias de IA (US-10, US-24, US-25) e de calendário (US-13, US-28), embora "Should have", entram já no Sprint B porque o enunciado exige nesse sprint uma primeira versão da IA e uma primeira integração externa.

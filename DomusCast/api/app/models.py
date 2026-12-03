@@ -45,6 +45,7 @@ class EstadoSyncReuniao(str, enum.Enum):
 
 
 class EstadoAta(str, enum.Enum):
+    rascunho = "rascunho"
     a_transcrever = "a_transcrever"
     pendente_revisao = "pendente_revisao"
     falhou_transcricao = "falhou_transcricao"
@@ -78,6 +79,9 @@ class Condominio(Base):
     id = Column(Integer, primary_key=True)
     nome = Column(String(200), nullable=False)
     n_fracoes = Column(Integer, nullable=False)
+    # US-29: o token do feed iCal é HMAC(SEGREDO_CALENDARIO, "{id}:{versao}");
+    # regenerar incrementa a versão e o token anterior deixa de ser aceite.
+    calendario_token_versao = Column(Integer, nullable=False, default=1, server_default="1")
     criado_em = Column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -292,29 +296,40 @@ class Reuniao(Base):
     criado_em = Column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    # Muda quando o Worker publica a reunião (US-28); GET /reunioes?desde= usa-a.
+    atualizado_em = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
 
     condominio = relationship("Condominio", back_populates="reunioes")
-    ata = relationship("Ata", back_populates="reuniao", uselist=False)
+    atas = relationship("Ata", back_populates="reuniao")
 
 
 class Ata(Base):
     __tablename__ = "ata"
 
     id = Column(Integer, primary_key=True)
-    reuniao_id = Column(Integer, ForeignKey("reuniao.id"), nullable=False, unique=True)
+    reuniao_id = Column(Integer, ForeignKey("reuniao.id"), nullable=False)
     audio_path = Column(String(500), nullable=True)
+    audio_sha256 = Column(String(64), nullable=True)
     transcricao = Column(Text, nullable=True)
     rascunho = Column(Text, nullable=True)
     texto_aprovado = Column(Text, nullable=True)
+    origem = Column(Enum(OrigemAta, name="origem_ata"), nullable=False, server_default="ia")
     estado = Column(
         Enum(EstadoAta, name="estado_ata"),
         nullable=False,
+        server_default="rascunho",
     )
-    origem = Column(Enum(OrigemAta, name="origem_ata"), nullable=False)
     aprovada_em = Column(DateTime(timezone=True), nullable=True)
     aprovada_por = Column(Integer, ForeignKey("administrador.id"), nullable=True)
 
-    reuniao = relationship("Reuniao", back_populates="ata")
+    __table_args__ = (UniqueConstraint("reuniao_id", name="uq_ata_reuniao"),)
+
+    reuniao = relationship("Reuniao", back_populates="atas")
 
 
 class Job(Base):
@@ -324,6 +339,7 @@ class Job(Base):
     tipo = Column(String(100), nullable=False)
     chave_idempotencia = Column(String(128), nullable=False, unique=True)
     payload = Column(Text, nullable=True)
+    request_id = Column(String(36), nullable=True)
     estado = Column(
         Enum(EstadoJob, name="estado_job"),
         nullable=False,

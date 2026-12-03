@@ -1,17 +1,19 @@
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from uuid import uuid4
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from .database import get_db
 from .erros import ErroApi, tratar_erro_api
-from .routers import atas, condominios, fracoes, identidades, qr, reportes, reunioes
+from .limite_corpo import LimiteCorpo
+from .observabilidade import configurar_logs, middleware_observabilidade
+from .routers import atas, condominios, feed_ical, fracoes, identidades, qr, reportes, reunioes
 
 
 @asynccontextmanager
@@ -19,15 +21,15 @@ async def lifespan(app: FastAPI):
     yield
 
 
+configurar_logs()
+
 app = FastAPI(title="DomusCast API", version="0.1.0", lifespan=lifespan)
 
-
-@app.middleware("http")
-async def request_id_middleware(request: Request, call_next):
-    request.state.request_id = str(uuid4())
-    response = await call_next(request)
-    response.headers["X-Request-ID"] = request.state.request_id
-    return response
+# Limite do corpo antes de o ler (US-10). Registado antes do T-07 para ficar por dentro:
+# o 413 também tem request_id e entra no log e nas métricas.
+app.add_middleware(LimiteCorpo)
+# T-07: request_id (do cabeçalho X-Request-ID, se válido), log JSON e métricas por pedido.
+app.middleware("http")(middleware_observabilidade)
 
 
 def _erro(request: Request, codigo: str, mensagem: str, status_code: int, headers=None):
@@ -48,6 +50,9 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
         401: "nao_autenticado",
         403: "sem_permissao",
         404: "nao_encontrado",
+        409: "conflito",
+        413: "pedido_demasiado_grande",
+        415: "formato_nao_suportado",
         422: "dados_invalidos",
         429: "limite_pedidos",
         503: "servico_indisponivel",
@@ -77,6 +82,7 @@ app.add_exception_handler(ErroApi, tratar_erro_api)
 
 app.include_router(reportes.router, prefix="/reportes", tags=["reportes"])
 app.include_router(condominios.router, prefix="/condominios", tags=["condominios"])
+app.include_router(feed_ical.router, tags=["calendario"])
 app.include_router(fracoes.router, prefix="/fracoes", tags=["fracoes"])
 app.include_router(identidades.router, prefix="/identidades", tags=["identidades"])
 app.include_router(qr.router, prefix="/qr", tags=["qr"])
@@ -95,3 +101,9 @@ def health(db: Annotated[Session, Depends(get_db)]):
             detail="A base de dados está temporariamente indisponível.",
             headers={"Retry-After": "5"},
         ) from exc
+
+
+@app.get("/metrics", tags=["infra"], include_in_schema=False)
+def metrics():
+    """Métricas Prometheus (8.7). Só na rede interna: o Caddy responde 404 a /metrics."""
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
