@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import '../local/lembretes.dart';
 import '../local/reunioes_cache.dart';
 import '../services/api_service.dart';
+import 'ata_screen.dart';
 import '../theme.dart';
 import 'calendario_screen.dart';
 import 'nova_reuniao_screen.dart';
@@ -19,9 +20,10 @@ import 'nova_reuniao_screen.dart';
 /// estado da publicação no calendário (US-28), e "Agendar reunião" (US-13). Se a
 /// API não responder, mostra a última lista do seu condomínio ([condominioId])
 /// guardada no telemóvel ([cache]).
-/// Residente (com [credencialResidente]): a lista das reuniões, com o lembrete
-/// local 24 horas antes de cada uma ([lembretes], US-27), e "Subscrever no
-/// calendário" (US-29). Um 401 chama [onAcessoRemovido] (US-23).
+/// Residente (com [credencialResidente]): a lista das reuniões, guardada no
+/// telemóvel em [kListaResidente], com o lembrete local 24 horas antes de cada
+/// uma ([lembretes], US-27), e "Subscrever no calendário" (US-29). Um 401 chama
+/// [onAcessoRemovido] (US-23).
 class ReunioesScreen extends StatelessWidget {
   final ApiService? api;
   final String? credencial;
@@ -52,14 +54,16 @@ class ReunioesScreen extends StatelessWidget {
     final credencial = this.credencial;
     if (api != null && credencial != null) {
       return _ReunioesAdmin(
-          api: api, credencial: credencial, condominioId: condominioId, cache: cache);
+          api: api,
+          credencial: credencial,
+          condominioId: condominioId,
+          cache: cache);
     }
     final credencialResidente = this.credencialResidente;
     if (api != null && credencialResidente != null) {
       return _ReunioesResidente(
         api: api,
         credencial: credencialResidente,
-        condominioId: condominioId,
         cache: cache,
         lembretes: lembretes ?? PluginLembretes.instancia,
         onAcessoRemovido: onAcessoRemovido,
@@ -78,7 +82,8 @@ class ReunioesScreen extends StatelessWidget {
               Icon(Icons.event_outlined, size: 56, color: muted),
               const SizedBox(height: 12),
               Text('As reuniões vão aparecer aqui.',
-                  textAlign: TextAlign.center, style: TextStyle(color: muted, fontSize: 16)),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: muted, fontSize: 16)),
             ],
           ),
         ),
@@ -117,17 +122,22 @@ class _ReunioesAdmin extends StatefulWidget {
   final CacheReunioes? cache;
 
   const _ReunioesAdmin(
-      {required this.api, required this.credencial, this.condominioId, this.cache});
+      {required this.api,
+      required this.credencial,
+      this.condominioId,
+      this.cache});
 
   @override
   State<_ReunioesAdmin> createState() => _ReunioesAdminState();
 }
 
-class _ReunioesAdminState extends State<_ReunioesAdmin> with WidgetsBindingObserver {
+class _ReunioesAdminState extends State<_ReunioesAdmin>
+    with WidgetsBindingObserver {
   late final CacheReunioes _cache = widget.cache ?? SqliteCacheReunioes();
   List<Map<String, dynamic>> _reunioes = [];
   bool _aCarregar = true;
   String? _erro;
+  bool _incluirPassadas = false;
 
   /// A API não respondeu e a lista vem do telemóvel (ecrã 4 do wireframe).
   bool _guardadas = false;
@@ -135,6 +145,10 @@ class _ReunioesAdminState extends State<_ReunioesAdmin> with WidgetsBindingObser
 
   /// Em segundo plano não se pede a lista; ao voltar, pede-se logo.
   bool _pausada = false;
+
+  /// Número do último pedido: ao mudar "Mostrar reuniões passadas" depressa, uma
+  /// resposta mais lenta de um pedido anterior é ignorada.
+  int _pedido = 0;
 
   @override
   void initState() {
@@ -163,6 +177,9 @@ class _ReunioesAdminState extends State<_ReunioesAdmin> with WidgetsBindingObser
 
   Future<void> _carregar({bool silencioso = false}) async {
     _atualizacao?.cancel();
+    final pedido = ++_pedido;
+    final incluirPassadas = _incluirPassadas;
+    bool atual() => mounted && pedido == _pedido;
     if (!silencioso) {
       setState(() {
         _aCarregar = true;
@@ -170,8 +187,11 @@ class _ReunioesAdminState extends State<_ReunioesAdmin> with WidgetsBindingObser
       });
     }
     try {
-      final reunioes = await widget.api.getReunioes(widget.credencial);
-      if (!mounted) return;
+      final reunioes = await widget.api.getReunioes(
+        widget.credencial,
+        incluirPassadas: incluirPassadas,
+      );
+      if (!atual()) return;
       setState(() {
         _reunioes = reunioes;
         _guardadas = false;
@@ -179,28 +199,34 @@ class _ReunioesAdminState extends State<_ReunioesAdmin> with WidgetsBindingObser
         _aCarregar = false;
       });
       final condominio = widget.condominioId;
-      if (condominio != null) await _cache.guardar(condominio, reunioes);
+      // A cache é a lista das próximas reuniões que se mostra sem API; com as
+      // passadas, as assembleias antigas apareceriam como se ainda fossem acontecer.
+      if (condominio != null && !incluirPassadas) await _cache.guardar(condominio, reunioes);
     } on http.ClientException {
-      await _semApi();
+      if (atual()) await _semApi();
     } on SocketException {
-      await _semApi();
+      if (atual()) await _semApi();
     } on ApiException catch (e) {
+      if (!atual()) return;
       if (e.statusCode >= 500) {
         await _semApi();
       } else {
         _mostrarErro();
       }
     } on TimeoutException {
-      await _semApi();
+      if (atual()) await _semApi();
     } on TlsException {
       // Ex.: HandshakeException num Wi-Fi com portal; o http não a converte.
-      await _semApi();
+      if (atual()) await _semApi();
     } on FormatException {
       // Resposta que não é JSON (ex.: página HTML de um proxy).
-      await _semApi();
+      if (atual()) await _semApi();
     }
-    if (mounted && !_pausada && (_guardadas || _reunioes.any(_publicacaoPendente))) {
-      _atualizacao = Timer(intervaloAtualizacao, () => _carregar(silencioso: true));
+    if (atual() &&
+        !_pausada &&
+        (_guardadas || _reunioes.any(_publicacaoPendente))) {
+      _atualizacao =
+          Timer(intervaloAtualizacao, () => _carregar(silencioso: true));
     }
   }
 
@@ -231,18 +257,37 @@ class _ReunioesAdminState extends State<_ReunioesAdmin> with WidgetsBindingObser
 
   Future<void> _agendar() async {
     final criada = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => NovaReuniaoScreen(api: widget.api, credencial: widget.credencial),
+      builder: (_) =>
+          NovaReuniaoScreen(api: widget.api, credencial: widget.credencial),
     ));
     if (criada != true || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reunião agendada.')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Reunião agendada.')));
     await _carregar();
   }
 
-  Widget _caixa(IconData icone, String texto, Color fundo, Color cor) => Container(
+  /// A ata só se trata depois da assembleia: a API recusa o áudio de uma reunião
+  /// futura (`409 reuniao_futura`).
+  bool _jaAconteceu(Map<String, dynamic> reuniao) =>
+      DateTime.parse(reuniao['data_hora'] as String).isBefore(DateTime.now());
+
+  Future<void> _abrirAta(Map<String, dynamic> reuniao) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => AtaScreen(
+        api: widget.api,
+        credencial: widget.credencial,
+        reuniao: reuniao,
+      ),
+    ));
+  }
+
+  Widget _caixa(IconData icone, String texto, Color fundo, Color cor) =>
+      Container(
         width: double.infinity,
         margin: const EdgeInsets.only(top: 8),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(color: fundo, borderRadius: BorderRadius.circular(8)),
+        decoration:
+            BoxDecoration(color: fundo, borderRadius: BorderRadius.circular(8)),
         child: Row(children: [
           Icon(icone, size: 18, color: cor),
           const SizedBox(width: 8),
@@ -251,11 +296,12 @@ class _ReunioesAdminState extends State<_ReunioesAdmin> with WidgetsBindingObser
       );
 
   Widget _estado(String? estado) => switch (estado) {
-        'sincronizada' =>
-          _caixa(Icons.event_available, estadoPublicacao(estado), sucessoFundo, sucessoTexto),
-        'alternativo' =>
-          _caixa(Icons.warning_amber_rounded, estadoPublicacao(estado), avisoFundo, avisoTexto),
-        _ => _caixa(Icons.schedule, estadoPublicacao(estado), avisoFundo, avisoTexto),
+        'sincronizada' => _caixa(Icons.event_available,
+            estadoPublicacao(estado), sucessoFundo, sucessoTexto),
+        'alternativo' => _caixa(Icons.warning_amber_rounded,
+            estadoPublicacao(estado), avisoFundo, avisoTexto),
+        _ => _caixa(
+            Icons.schedule, estadoPublicacao(estado), avisoFundo, avisoTexto),
       };
 
   Widget _nota(ColorScheme scheme, String texto) => Padding(
@@ -266,31 +312,36 @@ class _ReunioesAdminState extends State<_ReunioesAdmin> with WidgetsBindingObser
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final Widget corpo;
+    final Widget lista;
     if (_aCarregar) {
-      corpo = const Center(child: CircularProgressIndicator());
+      lista = const Center(child: CircularProgressIndicator());
     } else if (_erro != null) {
-      corpo = Center(
+      lista = Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(_erro!, textAlign: TextAlign.center),
-          TextButton(onPressed: _carregar, child: const Text('Tentar novamente')),
+          TextButton(
+              onPressed: _carregar, child: const Text('Tentar novamente')),
         ]),
       );
     } else if (_reunioes.isEmpty) {
-      corpo = Center(
+      lista = Center(
         child: Padding(
           padding: const EdgeInsets.all(32),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.event_outlined, size: 56, color: scheme.onSurfaceVariant),
+            Icon(Icons.event_outlined,
+                size: 56, color: scheme.onSurfaceVariant),
             const SizedBox(height: 12),
-            Text('Ainda não há reuniões agendadas.',
+            Text(
+                _incluirPassadas
+                    ? 'Ainda não há reuniões.'
+                    : 'Ainda não há reuniões agendadas.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 16)),
           ]),
         ),
       );
     } else {
-      corpo = RefreshIndicator(
+      lista = RefreshIndicator(
         onRefresh: _carregar,
         child: ListView(
           padding: const EdgeInsets.all(16),
@@ -308,23 +359,32 @@ class _ReunioesAdminState extends State<_ReunioesAdmin> with WidgetsBindingObser
             for (final r in _reunioes)
               Card(
                 margin: const EdgeInsets.only(bottom: 10),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('Assembleia de condóminos',
-                        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
-                    const SizedBox(height: 4),
-                    Text('${formatarReuniao(r['data_hora'] as String)}\n${r['local']}',
-                        style: TextStyle(color: scheme.onSurfaceVariant)),
-                    // Com a lista guardada, o estado pode já não ser o atual.
-                    if (!_guardadas) _estado(r['estado_sync'] as String?),
-                  ]),
+                child: InkWell(
+                  onTap: _jaAconteceu(r) ? () => _abrirAta(r) : null,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Assembleia de condóminos',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w600, fontSize: 16)),
+                          const SizedBox(height: 4),
+                          Text(
+                              '${formatarReuniao(r['data_hora'] as String)}\n${r['local']}',
+                              style: TextStyle(color: scheme.onSurfaceVariant)),
+                          // Com a lista guardada, o estado pode já não ser o atual.
+                          if (!_guardadas) _estado(r['estado_sync'] as String?),
+                        ]),
+                  ),
                 ),
               ),
             if (_guardadas)
-              _nota(scheme, 'A sincronização será tentada quando houver ligação.')
+              _nota(
+                  scheme, 'A sincronização será tentada quando houver ligação.')
             else ...[
-              if (_reunioes.any(_publicacaoPendente)) _nota(scheme, 'A sincronização é automática.'),
+              if (_reunioes.any(_publicacaoPendente))
+                _nota(scheme, 'A sincronização é automática.'),
               if (_reunioes.any((r) => r['estado_sync'] == 'alternativo'))
                 _nota(scheme, 'A API mantém os dados da reunião.'),
             ],
@@ -335,7 +395,21 @@ class _ReunioesAdminState extends State<_ReunioesAdmin> with WidgetsBindingObser
 
     return Scaffold(
       appBar: AppBar(title: const Text('Reuniões')),
-      body: corpo,
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Mostrar reuniões passadas'),
+            value: _incluirPassadas,
+            onChanged: (valor) {
+              setState(() => _incluirPassadas = valor);
+              _carregar();
+            },
+          ),
+        ),
+        Expanded(child: lista),
+      ]),
       bottomNavigationBar: _aCarregar
           ? null
           : SafeArea(
@@ -345,7 +419,8 @@ class _ReunioesAdminState extends State<_ReunioesAdmin> with WidgetsBindingObser
                   onPressed: _agendar,
                   icon: const Icon(Icons.add),
                   label: const Text('Agendar reunião'),
-                  style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
+                  style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14)),
                 ),
               ),
             ),
@@ -383,9 +458,6 @@ String _textoLembrete(LembreteReuniao l) {
 class _ReunioesResidente extends StatefulWidget {
   final ApiService api;
   final String credencial;
-
-  /// Nulo nas sessões criadas antes da US-29: a lista não fica guardada.
-  final int? condominioId;
   final CacheReunioes? cache;
   final Lembretes lembretes;
   final VoidCallback? onAcessoRemovido;
@@ -395,7 +467,6 @@ class _ReunioesResidente extends StatefulWidget {
     required this.api,
     required this.credencial,
     required this.lembretes,
-    this.condominioId,
     this.cache,
     this.onAcessoRemovido,
     this.ativo,
@@ -483,8 +554,7 @@ class _ReunioesResidenteState extends State<_ReunioesResidente> with WidgetsBind
         _erro = null;
         _aCarregar = false;
       });
-      final condominio = widget.condominioId;
-      if (condominio != null) await _cache.guardar(condominio, reunioes);
+      await _cache.guardar(kListaResidente, reunioes);
       await _tratarLembretes(reunioes, agendar: true);
     } on ApiException catch (e) {
       final aoRemover = widget.onAcessoRemovido;
@@ -509,8 +579,7 @@ class _ReunioesResidenteState extends State<_ReunioesResidente> with WidgetsBind
   }
 
   Future<void> _semApi() async {
-    final condominio = widget.condominioId;
-    final guardadas = condominio == null ? null : await _cache.ler(condominio);
+    final guardadas = await _cache.ler(kListaResidente);
     // A lista guardada pode ter dias: só as reuniões de hoje em diante.
     final agora = DateTime.now();
     final hoje = DateTime(agora.year, agora.month, agora.day);
@@ -714,7 +783,7 @@ class _ReunioesResidenteState extends State<_ReunioesResidente> with WidgetsBind
               builder: (_) => CalendarioScreen(
                 api: widget.api,
                 credencial: widget.credencial,
-                condominioId: widget.condominioId,
+                onAcessoRemovido: widget.onAcessoRemovido,
               ),
             )),
             icon: const Icon(Icons.calendar_month_outlined),

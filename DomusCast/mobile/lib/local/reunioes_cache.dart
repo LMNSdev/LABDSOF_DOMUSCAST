@@ -3,6 +3,11 @@ import 'dart:convert';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
+/// Chave da lista do residente (US-27). A sessão do residente não guarda o
+/// condomínio (a API deduz-o da credencial, US-29), e o telemóvel só tem uma
+/// sessão de residente; os ids dos condomínios começam em 1.
+const int kListaResidente = 0;
+
 /// Última lista de reuniões recebida da API, por condomínio, para a mostrar
 /// quando a API não responde (US-28, ecrã 4). Guardar por condomínio impede que
 /// um administrador veja reuniões de outro condomínio no mesmo telemóvel. Os

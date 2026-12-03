@@ -10,20 +10,24 @@ import '../services/api_service.dart';
 /// residente abre-o no separador Reuniões, sem "Regenerar link". A app não abre
 /// o `webcal://`, porque a app do Google Calendar para Android não subscreve
 /// por URL: mostra o link, com Copiar e Partilhar, e como subscrever em cada app.
+///
+/// O condomínio vem da credencial (`GET /calendario`), por isso as sessões de
+/// residente criadas antes da US-29 também obtêm o link.
 class CalendarioScreen extends StatefulWidget {
   final ApiService api;
   final String credencial;
-
-  /// Nulo nas sessões de residente criadas antes da US-29 (ver [SessaoResidente]).
-  final int? condominioId;
   final bool podeRegenerar;
+
+  /// Residente removido pelo administrador (US-23): a API responde 401 e a app
+  /// mostra o aviso de acesso removido, como nos Reportes.
+  final VoidCallback? onAcessoRemovido;
 
   const CalendarioScreen({
     super.key,
     required this.api,
     required this.credencial,
-    required this.condominioId,
     this.podeRegenerar = false,
+    this.onAcessoRemovido,
   });
 
   @override
@@ -33,8 +37,7 @@ class CalendarioScreen extends StatefulWidget {
 const kMensagemErroLink = 'Não foi possível obter o link do calendário. Verifique a ligação.';
 const kMensagemErroRegenerar = 'Não foi possível regenerar o link. O link atual continua válido.';
 const kMensagemRegenerado = 'Link regenerado. Partilhe o novo link com os residentes.';
-const kMensagemSemCondominio =
-    'Para subscrever o calendário, peça o link ao administrador do condomínio.';
+const kMensagemSessaoInvalida = 'A sua sessão já não é válida. Volte a entrar na app.';
 
 /// O texto partilhado é só o link: as apps que subscrevem calendários (ex.: ICSx⁵
 /// no Android) rejeitam o que não for um endereço. A explicação vai no título da
@@ -59,20 +62,27 @@ class _CalendarioScreenState extends State<CalendarioScreen> {
   }
 
   Future<void> _carregar() async {
-    final condominioId = widget.condominioId;
-    if (condominioId == null) {
-      setState(() => _aCarregar = false);
-      return;
-    }
     setState(() {
       _aCarregar = true;
       _erro = null;
     });
     try {
-      final link = await widget.api.getLinkCalendario(condominioId, widget.credencial);
+      final link = await widget.api.getLinkCalendario(widget.credencial);
       if (!mounted) return;
       setState(() {
         _link = link;
+        _aCarregar = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      final aoRemover = widget.onAcessoRemovido;
+      if (e.statusCode == 401 && aoRemover != null) {
+        aoRemover();
+        return;
+      }
+      setState(() {
+        // Sem credencial válida, "Tentar novamente" não resolve.
+        _erro = e.statusCode == 401 ? kMensagemSessaoInvalida : kMensagemErroLink;
         _aCarregar = false;
       });
     } catch (_) {
@@ -115,7 +125,7 @@ class _CalendarioScreenState extends State<CalendarioScreen> {
     if (ok != true || !mounted) return;
     setState(() => _aRegenerar = true);
     try {
-      final link = await widget.api.regenerarLinkCalendario(widget.condominioId!, widget.credencial);
+      final link = await widget.api.regenerarLinkCalendario(widget.credencial);
       if (!mounted) return;
       setState(() {
         _link = link;
@@ -147,13 +157,6 @@ class _CalendarioScreenState extends State<CalendarioScreen> {
 
     if (_aCarregar) return const Center(child: CircularProgressIndicator());
 
-    if (widget.condominioId == null) {
-      return Padding(
-        padding: const EdgeInsets.all(24),
-        child: Text(kMensagemSemCondominio, style: TextStyle(color: muted, fontSize: 16)),
-      );
-    }
-
     if (_erro != null) {
       return ListView(
         padding: const EdgeInsets.all(20),
@@ -169,8 +172,10 @@ class _CalendarioScreenState extends State<CalendarioScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 16),
-          FilledButton(onPressed: _carregar, child: const Text('Tentar novamente')),
+          if (_erro != kMensagemSessaoInvalida) ...[
+            const SizedBox(height: 16),
+            FilledButton(onPressed: _carregar, child: const Text('Tentar novamente')),
+          ],
         ],
       );
     }

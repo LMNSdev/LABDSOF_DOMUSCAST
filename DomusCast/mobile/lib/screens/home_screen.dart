@@ -116,7 +116,7 @@ class _HomeScreenState extends State<HomeScreen> {
             api: widget.api,
             credencial: widget.sessao?.credencial,
             credencialResidente: widget.sessaoResidente?.credencial,
-            condominioId: widget.sessao?.condominioId ?? widget.sessaoResidente?.condominioId,
+            condominioId: widget.sessao?.condominioId,
             cache: _cacheReunioes,
             lembretes: _lembretes,
             onAcessoRemovido: widget.sessao == null ? _acessoRemovido : null,
@@ -164,8 +164,7 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (_) {
       // Sem notificações neste telemóvel: não há lembretes a cancelar.
     }
-    final condominio = widget.sessaoResidente?.condominioId;
-    if (condominio != null) await _cacheReunioes.apagar(condominio);
+    await _cacheReunioes.apagar(kListaResidente);
     if (!mounted) return;
     Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => AcessoRemovidoScreen(api: widget.api, store: store)),

@@ -32,7 +32,6 @@ Map<String, dynamic> _reuniao(int id, DateTime quando, {String local = 'Sala do 
 final _dia5 = DateTime(2030, 12, 5, 19);
 final _dia18 = DateTime(2030, 12, 18, 18, 30);
 
-const _condominio = 7;
 const _avisoGuardadas = 'Não foi possível atualizar. A mostrar dados guardados no dispositivo.';
 const _avisoDesligados = 'Lembretes desligados. Para receber um aviso 24 horas antes de cada '
     'assembleia, ative as notificações do DomusCast nas definições do telemóvel.';
@@ -50,14 +49,12 @@ Widget _residente(
   ApiService api, {
   Lembretes? lembretes,
   CacheReunioes? cache,
-  int? condominioId = _condominio,
   VoidCallback? onAcessoRemovido,
 }) =>
     MaterialApp(
       home: ReunioesScreen(
         api: api,
         credencialResidente: 'cred-residente',
-        condominioId: condominioId,
         cache: cache ?? MemoriaCacheReunioes(),
         lembretes: lembretes ?? MemoriaLembretes(autorizado: true),
         onAcessoRemovido: onAcessoRemovido,
@@ -130,20 +127,20 @@ void main() {
       expect(find.text('Ainda não há reuniões agendadas.'), findsOneWidget);
     });
 
-    testWidgets('a lista recebida fica guardada no condomínio do residente', (tester) async {
+    testWidgets('a lista recebida fica guardada no telemóvel', (tester) async {
       final cache = MemoriaCacheReunioes();
       await tester.pumpWidget(_residente(_apiCom([_reuniao(3, _dia5)]), cache: cache));
       await tester.pumpAndSettle();
 
       expect(cache.listas, {
-        _condominio: [_reuniao(3, _dia5)],
+        kListaResidente: [_reuniao(3, _dia5)],
       });
     });
 
     testWidgets('5. sem ligação mostra a lista guardada sem as reuniões de dias anteriores',
         (tester) async {
       final cache = MemoriaCacheReunioes({
-        _condominio: [_reuniao(1, DateTime(2020, 1, 10, 19), local: 'Garagem'), _reuniao(3, _dia5)],
+        kListaResidente: [_reuniao(1, DateTime(2020, 1, 10, 19), local: 'Garagem'), _reuniao(3, _dia5)],
       });
       await tester.pumpWidget(
           _residente(_api((_) async => throw http.ClientException('sem rede')), cache: cache));
@@ -157,7 +154,7 @@ void main() {
     for (final status in [500, 503]) {
       testWidgets('erro $status também mostra a lista guardada', (tester) async {
         final cache = MemoriaCacheReunioes({
-          _condominio: [_reuniao(3, _dia5)],
+          kListaResidente: [_reuniao(3, _dia5)],
         });
         await tester.pumpWidget(_residente(
             _api((_) async => _json({'detail': 'erro'}, status)),
@@ -192,6 +189,30 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(removido, isTrue);
+    });
+
+    testWidgets('acesso removido (401) no calendário também avisa o ecrã principal',
+        (tester) async {
+      var removido = 0;
+      final pedidos = <String>[];
+      await tester.pumpWidget(_residente(
+        _api((r) async {
+          pedidos.add(r.url.path);
+          return r.url.path == '/calendario'
+              ? _json({'detail': 'Credencial inválida.'}, 401)
+              : _json([_reuniao(3, _dia5)], 200);
+        }),
+        onAcessoRemovido: () => removido++,
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Subscrever no calendário'));
+      // Sem pumpAndSettle: quem trata o aviso (HomeScreen) troca de ecrã.
+      await tester.pump();
+      await tester.pump();
+
+      expect(pedidos, contains('/calendario'));
+      expect(removido, 1);
     });
   });
 
@@ -320,7 +341,6 @@ void main() {
       credencial: 'cred-residente',
       nome: 'Marta Silva',
       fracao: 'A',
-      condominioId: _condominio,
     );
 
     Widget home(ApiService api, Lembretes lembretes, CacheReunioes cache) => MaterialApp(
@@ -362,7 +382,7 @@ void main() {
       final lembretes = MemoriaLembretes(autorizado: true);
       await lembretes.sincronizar(lembretesDasReunioes([_reuniao(3, _dia5)], agora: DateTime(2030)));
       final cache = MemoriaCacheReunioes({
-        _condominio: [_reuniao(3, _dia5)],
+        kListaResidente: [_reuniao(3, _dia5)],
       });
       final api = _api((_) async => _json({'detail': 'Credencial inválida.'}, 401));
       await tester.pumpWidget(home(api, lembretes, cache));

@@ -11,6 +11,7 @@ from icalendar import Calendar
 from sqlalchemy.exc import OperationalError
 
 from app import feed_ical, models, rate_limit
+from app.routers.feed_ical import JANELA_S
 from app.observabilidade import log as log_api
 from app.security import hash_token
 
@@ -76,8 +77,8 @@ def _auth(credencial):
     return {"Authorization": f"Bearer {credencial}"}
 
 
-def _link(client, condominio, credencial):
-    r = client.get(f"/condominios/{condominio.id}/calendario", headers=_auth(credencial))
+def _link(client, credencial):
+    r = client.get("/calendario", headers=_auth(credencial))
     assert r.status_code == 200, r.text
     return r.json()["url"]
 
@@ -109,8 +110,8 @@ def test_admin_e_residente_veem_o_mesmo_link(client, db):
     admin = _admin(db, condominio)
     residente = _residente(db, condominio)
 
-    url_admin = _link(client, condominio, admin)
-    url_residente = _link(client, condominio, residente)
+    url_admin = _link(client, admin)
+    url_residente = _link(client, residente)
 
     assert url_admin == url_residente
     partes = urlparse(url_admin)
@@ -122,38 +123,43 @@ def test_link_e_o_mesmo_em_pedidos_seguidos(client, db):
     """O token é derivado da versão: o link pode ser mostrado sempre."""
     condominio = _condominio(db)
     admin = _admin(db, condominio)
-    assert _link(client, condominio, admin) == _link(client, condominio, admin)
+    assert _link(client, admin) == _link(client, admin)
 
 
 def test_resposta_do_link_so_tem_o_url(client, db):
     condominio = _condominio(db)
     admin = _admin(db, condominio)
-    r = client.get(f"/condominios/{condominio.id}/calendario", headers=_auth(admin))
+    r = client.get("/calendario", headers=_auth(admin))
     assert set(r.json()) == {"url"}
 
 
 def test_link_sem_credencial_devolve_401(client, db):
-    condominio = _condominio(db)
-    r = client.get(f"/condominios/{condominio.id}/calendario")
+    r = client.get("/calendario")
     assert r.status_code == 401
     assert r.json()["codigo"] == "nao_autenticado"
 
 
 @pytest.mark.parametrize("papel", ["admin", "residente"])
-def test_link_de_outro_condominio_devolve_404(client, db, papel):
-    """404 e não 403, para não revelar que o condomínio existe."""
+def test_o_condominio_vem_da_credencial(client, db, papel):
+    """Cada um só recebe o link do seu condomínio; o pedido não diz qual é.
+
+    Assim as sessões de residente criadas antes da US-29, que não guardam o
+    condomínio, também obtêm o link.
+    """
     meu = _condominio(db)
     outro = _condominio(db)
+    _admin(db, outro)
     credencial = _admin(db, meu) if papel == "admin" else _residente(db, meu)
-    r = client.get(f"/condominios/{outro.id}/calendario", headers=_auth(credencial))
-    assert r.status_code == 404
-    assert r.json()["codigo"] == "nao_encontrado"
+
+    url = _link(client, credencial)
+
+    assert urlparse(url).path == f"/condominios/{meu.id}/calendario.ics"
 
 
 def test_token_nao_fica_guardado_na_base_de_dados(client, db):
     condominio = _condominio(db)
     admin = _admin(db, condominio)
-    token = _token(_link(client, condominio, admin))
+    token = _token(_link(client, admin))
     db.refresh(condominio)
     valores = [str(getattr(condominio, c.name)) for c in models.Condominio.__table__.columns]
     assert all(token not in v for v in valores)
@@ -166,14 +172,14 @@ def test_token_nao_fica_guardado_na_base_de_dados(client, db):
 def test_regenerar_devolve_novo_link_e_o_anterior_deixa_de_funcionar(client, db):
     condominio = _condominio(db)
     admin = _admin(db, condominio)
-    antigo = _link(client, condominio, admin)
+    antigo = _link(client, admin)
 
-    r = client.post(f"/condominios/{condominio.id}/calendario/regenerar", headers=_auth(admin))
+    r = client.post("/calendario/regenerar", headers=_auth(admin))
 
     assert r.status_code == 200
     novo = r.json()["url"]
     assert novo != antigo
-    assert _link(client, condominio, admin) == novo
+    assert _link(client, admin) == novo
     assert client.get(_caminho(novo)).status_code == 200
     antigo_resposta = client.get(_caminho(antigo))
     assert antigo_resposta.status_code == 404
@@ -184,7 +190,7 @@ def test_regenerar_incrementa_a_versao(client, db):
     condominio = _condominio(db)
     admin = _admin(db, condominio)
     for _ in range(2):
-        client.post(f"/condominios/{condominio.id}/calendario/regenerar", headers=_auth(admin))
+        client.post("/calendario/regenerar", headers=_auth(admin))
     db.refresh(condominio)
     assert condominio.calendario_token_versao == 3
 
@@ -193,28 +199,62 @@ def test_residente_nao_regenera(client, db):
     condominio = _condominio(db)
     _admin(db, condominio)
     residente = _residente(db, condominio)
-    antes = _link(client, condominio, residente)
+    antes = _link(client, residente)
 
-    r = client.post(f"/condominios/{condominio.id}/calendario/regenerar", headers=_auth(residente))
+    r = client.post("/calendario/regenerar", headers=_auth(residente))
 
     assert r.status_code == 403
-    assert _link(client, condominio, residente) == antes
+    assert _link(client, residente) == antes
 
 
-def test_admin_nao_regenera_outro_condominio(client, db):
+def test_regenerar_so_muda_o_condominio_do_admin(client, db):
     meu = _condominio(db)
     outro = _condominio(db)
     admin = _admin(db, meu)
-    r = client.post(f"/condominios/{outro.id}/calendario/regenerar", headers=_auth(admin))
-    assert r.status_code == 404
-    assert r.json()["codigo"] == "nao_encontrado"
+    admin_outro = _admin(db, outro)
+    link_outro = _link(client, admin_outro)
+
+    assert client.post("/calendario/regenerar", headers=_auth(admin)).status_code == 200
+
     db.refresh(outro)
     assert outro.calendario_token_versao == 1
+    assert client.get(_caminho(link_outro)).status_code == 200
 
 
 def test_regenerar_sem_credencial_devolve_401(client, db):
+    assert client.post("/calendario/regenerar").status_code == 401
+
+
+# --- Residente removido (US-23) ---------------------------------------------------
+
+
+def test_remover_um_residente_regenera_o_link(client, db):
+    """O residente removido podia ter guardado o link: deixa de ver as reuniões."""
     condominio = _condominio(db)
-    assert client.post(f"/condominios/{condominio.id}/calendario/regenerar").status_code == 401
+    admin = _admin(db, condominio)
+    residente = _residente(db, condominio)
+    antigo = _link(client, residente)
+    identidade = (
+        db.query(models.Identidade).filter(models.Identidade.credencial_hash == hash_token(residente)).one()
+    )
+
+    r = client.delete(f"/identidades/{identidade.id}", headers=_auth(admin))
+
+    assert r.status_code == 204
+    assert client.get(_caminho(antigo)).status_code == 404
+    novo = _link(client, admin)
+    assert novo != antigo
+    assert client.get(_caminho(novo)).status_code == 200
+
+
+def test_remocao_recusada_nao_regenera_o_link(client, db):
+    condominio = _condominio(db)
+    admin = _admin(db, condominio)
+    antes = _link(client, admin)
+
+    assert client.delete("/identidades/999999", headers=_auth(admin)).status_code == 404
+
+    assert _link(client, admin) == antes
 
 
 # --- Feed .ics ----------------------------------------------------------------
@@ -226,7 +266,7 @@ def test_feed_e_um_icalendar_valido_com_as_reunioes(client, db):
     inicio = datetime(2030, 11, 25, 19, 0, tzinfo=timezone.utc)
     reuniao = _reuniao(db, condominio, inicio, "Garagem, piso -1")
 
-    r = client.get(_caminho(_link(client, condominio, admin)))
+    r = client.get(_caminho(_link(client, admin)))
 
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/calendar")
@@ -246,8 +286,12 @@ def test_feed_e_um_icalendar_valido_com_as_reunioes(client, db):
     assert "LAST-MODIFIED" in evento and "DTSTAMP" in evento
 
 
-def test_last_modified_e_a_ultima_alteracao_da_reuniao(client, db):
-    """LAST-MODIFIED é `atualizado_em` (US-28); DTSTAMP continua a ser a criação."""
+def test_dtstamp_e_last_modified_sao_a_ultima_alteracao_da_reuniao(client, db):
+    """Sem METHOD, o DTSTAMP é a última revisão (RFC 5545, 3.8.7.2): `atualizado_em` (US-28).
+
+    Com o DTSTAMP fixo na criação, o Apple Calendar e o Outlook podiam ignorar
+    uma alteração do mesmo UID.
+    """
     condominio = _condominio(db)
     admin = _admin(db, condominio)
     reuniao = _reuniao(db, condominio, _futuro())
@@ -257,10 +301,11 @@ def test_last_modified_e_a_ultima_alteracao_da_reuniao(client, db):
     reuniao.atualizado_em = alterado
     db.commit()
 
-    evento = _eventos(client.get(_caminho(_link(client, condominio, admin))))[0]
+    evento = _eventos(client.get(_caminho(_link(client, admin))))[0]
 
     assert evento.decoded("LAST-MODIFIED") == alterado
-    assert evento.decoded("DTSTAMP") == criado
+    assert evento.decoded("DTSTAMP") == alterado
+    assert evento.decoded("DTSTAMP") != criado
 
 
 def test_horas_vao_em_utc_com_sufixo_z(client, db):
@@ -276,7 +321,7 @@ def test_horas_vao_em_utc_com_sufixo_z(client, db):
     )
     assert r.status_code == 201
 
-    texto = client.get(_caminho(_link(client, condominio, admin))).text
+    texto = client.get(_caminho(_link(client, admin))).text
 
     assert "DTSTART:20300701T180000Z" in texto
     assert "DTEND:20300701T200000Z" in texto
@@ -292,7 +337,7 @@ def test_evento_so_tem_data_hora_local_e_titulo(client, db):
     _residente(db, condominio, nome="Marta Silva")
     _reuniao(db, condominio, _futuro())
 
-    r = client.get(_caminho(_link(client, condominio, admin)))
+    r = client.get(_caminho(_link(client, admin)))
 
     evento = _eventos(r)[0]
     campos = set(evento.keys())
@@ -309,7 +354,7 @@ def test_reunioes_pendentes_sincronizadas_e_alternativas_aparecem(client, db):
     for i, estado in enumerate(["pendente", "sincronizada", "alternativo"]):
         _reuniao(db, condominio, _futuro(i + 1), estado=estado)
 
-    eventos = _eventos(client.get(_caminho(_link(client, condominio, admin))))
+    eventos = _eventos(client.get(_caminho(_link(client, admin))))
 
     assert len(eventos) == 3
 
@@ -319,7 +364,7 @@ def test_uid_e_estavel_entre_pedidos(client, db):
     admin = _admin(db, condominio)
     _reuniao(db, condominio, _futuro(3))
     _reuniao(db, condominio, _futuro(10))
-    caminho = _caminho(_link(client, condominio, admin))
+    caminho = _caminho(_link(client, admin))
 
     primeiro = [str(e["UID"]) for e in _eventos(client.get(caminho))]
     segundo = [str(e["UID"]) for e in _eventos(client.get(caminho))]
@@ -336,7 +381,7 @@ def test_inclui_ultimos_12_meses_e_exclui_mais_antigas(client, db):
     _reuniao(db, condominio, agora - timedelta(days=400))
     futura = _reuniao(db, condominio, agora + timedelta(days=30))
 
-    eventos = _eventos(client.get(_caminho(_link(client, condominio, admin))))
+    eventos = _eventos(client.get(_caminho(_link(client, admin))))
 
     assert [str(e["UID"]) for e in eventos] == [
         f"reuniao-{recente.id}@domuscast",
@@ -347,7 +392,7 @@ def test_inclui_ultimos_12_meses_e_exclui_mais_antigas(client, db):
 def test_feed_vazio_e_valido(client, db):
     condominio = _condominio(db)
     admin = _admin(db, condominio)
-    r = client.get(_caminho(_link(client, condominio, admin)))
+    r = client.get(_caminho(_link(client, admin)))
     assert r.status_code == 200
     assert _eventos(r) == []
 
@@ -357,13 +402,13 @@ def test_feed_nao_mostra_reunioes_de_outro_condominio(client, db):
     outro = _condominio(db)
     admin = _admin(db, meu)
     _reuniao(db, outro, _futuro())
-    assert _eventos(client.get(_caminho(_link(client, meu, admin)))) == []
+    assert _eventos(client.get(_caminho(_link(client, admin)))) == []
 
 
 def test_feed_nao_precisa_de_credencial(client, db):
     condominio = _condominio(db)
     admin = _admin(db, condominio)
-    caminho = _caminho(_link(client, condominio, admin))
+    caminho = _caminho(_link(client, admin))
     assert client.get(caminho, headers={}).status_code == 200
 
 
@@ -383,14 +428,22 @@ def test_token_de_outro_condominio_devolve_404(client, db):
     meu = _condominio(db)
     outro = _condominio(db)
     admin = _admin(db, meu)
-    token = _token(_link(client, meu, admin))
+    token = _token(_link(client, admin))
     r = client.get(f"/condominios/{outro.id}/calendario.ics?token={token}")
     assert r.status_code == 404
 
 
-@pytest.mark.parametrize("condominio_id", ["999999", "abc"])
+@pytest.mark.parametrize(
+    "condominio_id",
+    ["999999", "abc", "%C2%B2", "%D9%A3", "1" * 20],
+    ids=["inexistente", "texto", "expoente", "digito-arabe", "demasiado-grande"],
+)
 def test_condominio_inexistente_tem_o_mesmo_404(client, db, condominio_id):
-    """Não revela se o condomínio existe (TM-01): mesma resposta que um token inválido."""
+    """Não revela se o condomínio existe (TM-01): mesma resposta que um token inválido.
+
+    "²" e "٣" passam no `str.isdigit()`, mas o `int()` recusa o primeiro (era um 500)
+    e converte o segundo; um número com 20 dígitos não cabe num INTEGER.
+    """
     r = client.get(f"/condominios/{condominio_id}/calendario.ics?token=qualquer")
     assert r.status_code == 404
     assert r.json()["mensagem"] == "Calendário não encontrado."
@@ -410,7 +463,7 @@ def test_token_valido_nunca_recebe_429(client, db):
     """Google e Outlook pedem os feeds de poucos IPs: links antigos não bloqueiam os válidos."""
     condominio = _condominio(db)
     admin = _admin(db, condominio)
-    caminho = _caminho(_link(client, condominio, admin))
+    caminho = _caminho(_link(client, admin))
     for _ in range(25):
         client.get(f"/condominios/{condominio.id}/calendario.ics?token=antigo")
 
@@ -422,7 +475,7 @@ def test_token_valido_nunca_recebe_429(client, db):
 def test_pedidos_validos_nao_contam_para_o_limite(client, db):
     condominio = _condominio(db)
     admin = _admin(db, condominio)
-    caminho = _caminho(_link(client, condominio, admin))
+    caminho = _caminho(_link(client, admin))
     for _ in range(30):
         client.get(caminho)
     assert client.get(f"/condominios/{condominio.id}/calendario.ics?token=x").status_code == 404
@@ -440,11 +493,8 @@ def test_sem_segredo_as_rotas_devolvem_503(client, db, monkeypatch, valor):
     else:
         monkeypatch.setenv(feed_ical.VARIAVEL_SEGREDO, valor)
 
-    assert client.get(f"/condominios/{condominio.id}/calendario", headers=_auth(admin)).status_code == 503
-    assert (
-        client.post(f"/condominios/{condominio.id}/calendario/regenerar", headers=_auth(admin)).status_code
-        == 503
-    )
+    assert client.get("/calendario", headers=_auth(admin)).status_code == 503
+    assert client.post("/calendario/regenerar", headers=_auth(admin)).status_code == 503
     r = client.get(f"/condominios/{condominio.id}/calendario.ics?token=x")
     assert r.status_code == 503
     assert r.json()["codigo"] == "servico_indisponivel"
@@ -453,7 +503,7 @@ def test_sem_segredo_as_rotas_devolvem_503(client, db, monkeypatch, valor):
 def test_mudar_o_segredo_invalida_os_links(client, db, monkeypatch):
     condominio = _condominio(db)
     admin = _admin(db, condominio)
-    caminho = _caminho(_link(client, condominio, admin))
+    caminho = _caminho(_link(client, admin))
     monkeypatch.setenv(feed_ical.VARIAVEL_SEGREDO, "outro-segredo-tambem-com-mais-de-32-carac")
     assert client.get(caminho).status_code == 404
 
@@ -461,7 +511,7 @@ def test_mudar_o_segredo_invalida_os_links(client, db, monkeypatch):
 def test_base_de_dados_indisponivel_no_feed_devolve_503(client, db, monkeypatch):
     condominio = _condominio(db)
     admin = _admin(db, condominio)
-    caminho = _caminho(_link(client, condominio, admin))
+    caminho = _caminho(_link(client, admin))
 
     def falhar(*_args, **_kwargs):
         raise OperationalError("SELECT", {}, Exception("ligação perdida"))
@@ -480,7 +530,7 @@ def test_base_de_dados_indisponivel_ao_regenerar_devolve_503(client, db, monkeyp
         raise OperationalError("UPDATE", {}, Exception("ligação perdida"))
 
     monkeypatch.setattr(db, "commit", falhar)
-    r = client.post(f"/condominios/{condominio.id}/calendario/regenerar", headers=_auth(admin))
+    r = client.post("/calendario/regenerar", headers=_auth(admin))
     assert r.status_code == 503
 
 
@@ -511,7 +561,7 @@ def test_token_nao_aparece_no_log_do_pedido_ao_feed(client, db, linhas_de_log, v
     """O access log do uvicorn está desligado e a linha do T-07 só tem o modelo da rota."""
     condominio = _condominio(db)
     admin = _admin(db, condominio)
-    url = _link(client, condominio, admin)
+    url = _link(client, admin)
     token = _token(url) if valido else "token-errado-que-nao-pode-aparecer"
 
     r = client.get(f"/condominios/{condominio.id}/calendario.ics?token={token}")
@@ -523,17 +573,37 @@ def test_token_nao_aparece_no_log_do_pedido_ao_feed(client, db, linhas_de_log, v
     assert token not in json.dumps(linha)
 
 
-# --- US-15: o residente recebe o id do condomínio ----------------------------------
+# --- Limite por IP: memória limitada ----------------------------------------------
 
 
-def test_criar_identidade_devolve_o_condominio(client, db):
-    criado = client.post(
-        "/condominios", json={"nome": "Prédio", "nome_admin": "Ana", "n_fracoes": 1}
-    ).json()
-    headers = _auth(criado["credencial_admin"])
-    qr = client.post(f"/fracoes/{criado['fracoes'][0]['id']}/qr", headers=headers).json()
+class _PedidoFalso:
+    def __init__(self, ip):
+        self.client = type("Cliente", (), {"host": ip})()
 
-    r = client.post("/identidades", json={"token": qr["token"], "nome": "Rui"})
 
-    assert r.status_code == 201
-    assert r.json()["condominio_id"] == criado["id"]
+def test_chaves_do_limite_sao_apagadas_depois_da_janela(client, db, monkeypatch):
+    """Cada IP com um token inválido cria uma chave; não podem ficar para sempre."""
+    agora = [1000.0]
+    monkeypatch.setattr(rate_limit.time, "monotonic", lambda: agora[0])
+    condominio = _condominio(db)
+
+    client.get(f"/condominios/{condominio.id}/calendario.ics?token=errado")
+    assert any(c.startswith("calendario_token_invalido:") for c in rate_limit._pedidos)
+
+    agora[0] += JANELA_S + rate_limit.INTERVALO_LIMPEZA_S + 1
+    rate_limit.verificar(_PedidoFalso("10.0.0.2"), "outra", 5, 60)
+
+    assert not any(c.startswith("calendario_token_invalido:") for c in rate_limit._pedidos)
+
+
+def test_limpeza_mantem_as_chaves_dentro_da_janela(client, db, monkeypatch):
+    agora = [1000.0]
+    monkeypatch.setattr(rate_limit.time, "monotonic", lambda: agora[0])
+    condominio = _condominio(db)
+    for _ in range(20):
+        client.get(f"/condominios/{condominio.id}/calendario.ics?token=errado")
+
+    agora[0] += rate_limit.INTERVALO_LIMPEZA_S + 1
+    rate_limit.verificar(_PedidoFalso("10.0.0.2"), "outra", 5, 60)
+
+    assert client.get(f"/condominios/{condominio.id}/calendario.ics?token=errado").status_code == 429

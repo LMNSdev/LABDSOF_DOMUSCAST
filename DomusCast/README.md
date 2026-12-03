@@ -43,12 +43,14 @@ flutter pub get
 
 ## Correr o projeto
 
-### Backend (API + base de dados)
+### Backend (API + Worker + base de dados)
 
 ```powershell
 cd DomusCast
 docker compose up --build
 ```
+
+Para processar atas com a OpenAI, cria `DomusCast/.env` com `OPENAI_API_KEY=<chave>` antes de arrancar. A chave só entra no Worker. Sem a chave, a API continua disponível e cada job de transcrição falha logo à primeira tentativa (`chave_ia_ausente`, uma falha definitiva): a ata fica em `falhou_transcricao` com o áudio guardado, e a app mostra o motivo.
 
 Aguarda a mensagem `Uvicorn running on http://0.0.0.0:8000`.  
 A base de dados é criada e as migrações correm automaticamente.
@@ -91,6 +93,10 @@ Cada falha conta como uma tentativa. O Worker volta a tentar ao fim de 1, 2, 4 e
 | `POST /identidades` | Residente entra com o token do QR code e o nome (devolve a credencial do dispositivo) |
 | `GET  /fracoes/{id}/identidades` | Listar os residentes ativos de uma fração (administrador) |
 | `DELETE /identidades/{id}` | Remover a identidade de um residente (administrador) |
+| `POST /reunioes/{id}/ata/audio` | Enviar áudio para transcrição assíncrona (administrador; MP3, M4A ou WAV até 200 MB) |
+| `POST /reunioes/{id}/ata/repetir` | Repetir uma transcrição falhada com o áudio já guardado, sem novo upload |
+| `GET /reunioes/{id}/ata` | Consultar estado, transcrição e rascunho privados |
+| `GET /reunioes/{id}/ata/audio` | Consultar o áudio original antes da aprovação (administrador) |
 | `GET  /docs` | Documentação interativa (Swagger UI) |
 | `GET  /metrics` | Métricas Prometheus da API (o worker do calendário tem as suas em `:8082/metrics`, só dentro do Compose) |
 
@@ -333,7 +339,7 @@ docs/                              ← Documentação do projeto (Sprint A, back
 | `POST /condominios/{id}/calendario/regenerar` | US-29: incrementa `condominio.calendario_token_versao` (migração `0010`) e devolve o novo `{url}`; o link anterior passa a 404; 403 residente, 404 outro condomínio |
 | `GET /condominios/{id}/calendario.ics?token=` | US-29: feed iCal (RFC 5545) com as reuniões dos últimos 12 meses e as futuras, sem Bearer; 404 igual para token em falta, inválido ou antigo; 429 só para tokens inválidos (20 por hora por IP). O token é `HMAC-SHA256(SEGREDO_CALENDARIO, "{id}:{versao}")` e nunca aparece nos logs (a linha de cada pedido só tem o modelo da rota, T-07). Sem `SEGREDO_CALENDARIO` (mínimo 32 caracteres) as três rotas dão 503; o `docker-compose.yml` traz um valor só para desenvolvimento |
 | `GET /health` | Verifica ligação à BD; devolve `{"status":"ok","db":"ok"}` ou 503 em modo degradado |
-| `GET /metrics` | T-07: métricas Prometheus (`pedidos_total{metodo, rota, codigo}`, `pedido_duracao_segundos{metodo, rota}`, `erros_total`). O worker do calendário tem o seu em `:8082/metrics` (`jobs_pendentes`, `jobs_falhados_total`, `job_duracao_segundos`, `integracao_falhas_total{provider, motivo}`). Só na rede interna: o Caddy responde 404 a `/metrics` |
+| `GET /metrics` | T-07: métricas Prometheus (`pedidos_total{metodo, rota, codigo}`, `pedido_duracao_segundos{metodo, rota}`, `erros_total`). Os workers têm o seu na porta do `/health`, com as mesmas métricas e o tipo de job em `tipo`: o do calendário em `:8082/metrics` (`jobs_pendentes`, `jobs_falhados_total`, `job_duracao_segundos`, `integracao_falhas_total{provider, motivo}`) e o da transcrição em `:8081/metrics` (`jobs_pendentes`, `jobs_falhados_total`, `job_duracao_segundos`, `job_pendente_mais_antigo_segundos`). Só na rede interna: o Caddy responde 404 a `/metrics` |
 | Logs | T-07: uma linha JSON por pedido em stdout (`timestamp`, `nivel`, `componente`, `request_id`, `metodo`, `rota` com o modelo e não o caminho, `status`, `duracao_ms`, `identidade_id` ou `administrador_id`), sem nomes, tokens nem query string; exceções não tratadas com stack trace. O `X-Request-ID` da app é reutilizado se for válido. Ver com `docker compose logs -f api` |
 | Worker do calendário (`python -m app.worker.calendario`) | US-28: consome o job `publicar_calendario` criado por `POST /reunioes` e publica a reunião no simulador com o id `domuscast<reuniao_id>` (repetir não duplica o evento: `409` conta como já publicado); timeout de 10 s, 5 tentativas com esperas de 1, 2, 4 e 8 min, `Retry-After` respeitado; `estado_sync` passa a `sincronizada` ou, à 5.ª falha, a `alternativo` |
 | `GET /reunioes?desde=` | US-28: devolve as reuniões criadas ou alteradas desde essa data (`reuniao.atualizado_em`, migração `0008`), para a app ver a mudança de `estado_sync` |
@@ -342,7 +348,7 @@ docs/                              ← Documentação do projeto (Sprint A, back
 
 ---
 
-## Onde a IA entra (Sprint B, ainda não implementado)
+## Transcrição de atas por IA (US-10)
 
 A IA faz uma só coisa: transformar a gravação de uma assembleia num **rascunho de ata** que o administrador revê e aprova. São dois passos de IA diferentes, porque resolvem problemas diferentes, ambos feitos pelo Worker com a **API da OpenAI** (uma só chave):
 
@@ -354,6 +360,8 @@ A IA faz uma só coisa: transformar a gravação de uma assembleia num **rascunh
 - Custo estimado: cerca de US$ 0,27 por ata de 1 hora de áudio (preços consultados a 2026-10-23; detalhe em [docs/sprintA/sprintA.md, secção 7.4](../docs/sprintA/sprintA.md#74-abordagem-de-avaliação)).
 - O áudio da assembleia é enviado à OpenAI; por isso usamos gravações sintéticas nos testes e avisamos os presentes antes de gravar.
 - A IA não publica nem decide nada: o rascunho fica "gerado por IA, pendente de revisão" até o administrador o aprovar. Sem IA, o administrador escreve a ata à mão.
+- Na app, o administrador abre **Reuniões**, ativa **Mostrar reuniões passadas**, escolhe a assembleia e envia o áudio. O ecrã mostra o estado e atualiza-o periodicamente; uma falha permite repetir a partir do áudio guardado, sem selecionar o ficheiro outra vez nem criar outra ata ou job.
+- A aprovação e publicação pertencem à US-24; quando essa história marcar a ata como aprovada, o Worker elimina o original e os dados intermédios, mesmo após reinício. O fallback manual pertence à US-25. As escolhas de 200 MB e MP3/M4A/WAV ainda aguardam confirmação da equipa. Ver [implementação e validação da US-10](../docs/sprintB/us-10.md).
 - Detalhe e justificação: [docs/sprintA/sprintA.md, secção 7](../docs/sprintA/sprintA.md#7-responsible-ai-opportunity-assessment).
 
 ---
@@ -362,7 +370,7 @@ A IA faz uma só coisa: transformar a gravação de uma assembleia num **rascunh
 
 - Autenticação real por QR code por fração (US-01, US-15)
 - Gestão de estado dos reportes pelo administrador (US-03, US-05, US-22)
-- Transcrição de atas por IA com fallback manual (US-10, US-24, US-25), ver [Onde a IA entra](#onde-a-ia-entra-sprint-b-ainda-não-implementado)
+- Rever e aprovar rascunhos e permitir atas manuais (US-24, US-25)
 - Integração com calendário de assembleias (US-13, US-28, US-29)
 - Workflow assíncrono com Worker + PostgreSQL queue (SKIP LOCKED)
 - Testes de integração com PostgreSQL real na CI
