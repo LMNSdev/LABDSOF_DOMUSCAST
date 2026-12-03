@@ -84,6 +84,13 @@ def admin_do_pedido(
     return utilizador
 
 
+def condominio_de(quem: models.Administrador | models.Identidade) -> int:
+    """Condomínio de quem fez o pedido, a partir da credencial (nunca do pedido)."""
+    if isinstance(quem, models.Administrador):
+        return quem.condominio_id
+    return quem.fracao.condominio_id
+
+
 def exigir_admin_do_condominio(admin: models.Administrador, condominio_id: int) -> None:
     if admin.condominio_id != condominio_id:
         raise HTTPException(status_code=403, detail="Sem acesso a este condomínio.")

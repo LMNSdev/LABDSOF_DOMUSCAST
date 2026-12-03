@@ -8,7 +8,7 @@ from pydantic import (
     StringConstraints,
     field_validator,
 )
-from .models import EstadoAta, EstadoReporte, EstadoSyncReuniao
+from .models import EstadoAta, EstadoReporte, EstadoSyncReuniao, OrigemAta
 
 MAX_FRACOES = 200
 
@@ -218,7 +218,7 @@ class ReuniaoOut(BaseModel):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-# --- US-24: rever e aprovar a ata ---
+# --- US-10 e US-24: ata da reunião ---
 
 # Limite provisório (DoR da US-24 por fechar)
 MAX_TEXTO_ATA = 20_000
@@ -235,27 +235,23 @@ def _em_utc(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=timezone.utc)
 
 
-class AtaRascunhoIn(BaseModel):
-    """Corpo de `PUT /reunioes/{id}/ata`: o texto do rascunho editado."""
+class AtaOut(BaseModel):
+    """Vista do administrador (US-10): estado, transcrição e rascunho privados.
 
-    model_config = ConfigDict(extra="forbid")
-
-    rascunho: TextoAta
-
-
-class AtaAdminOut(BaseModel):
-    """Vista do administrador: estado, transcrição e rascunho (privados) e a ata aprovada."""
+    A US-24 acrescenta `aprovada_em` e `aprovada_por` (quem aprovou).
+    """
 
     id: int
     reuniao_id: int
     estado: EstadoAta
-    transcricao: Optional[str] = None
-    rascunho: Optional[str] = None
-    texto_aprovado: Optional[str] = None
-    aprovada_em: Optional[datetime] = None
-    aprovada_por: Optional[int] = None
-
-    model_config = {"from_attributes": True}
+    origem: OrigemAta
+    audio_guardado: bool
+    erro_transcricao: str | None = None
+    transcricao: str | None = None
+    rascunho: str | None = None
+    texto_aprovado: str | None = None
+    aprovada_em: datetime | None = None
+    aprovada_por: int | None = None
 
     @field_validator("aprovada_em")
     @classmethod
@@ -263,8 +259,16 @@ class AtaAdminOut(BaseModel):
         return _em_utc(value)
 
 
+class AtaRascunhoIn(BaseModel):
+    """Corpo de `PUT /reunioes/{id}/ata` (US-24): o texto do rascunho editado."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rascunho: TextoAta
+
+
 class AtaPublicaOut(BaseModel):
-    """Vista do residente: só a ata aprovada, sem transcrição, rascunho nem quem aprovou."""
+    """Vista do residente (US-24): só a ata aprovada, sem transcrição, rascunho nem quem aprovou."""
 
     reuniao_id: int
     texto_aprovado: str
@@ -276,3 +280,12 @@ class AtaPublicaOut(BaseModel):
     @classmethod
     def com_fuso(cls, value: datetime | None) -> datetime | None:
         return _em_utc(value)
+
+
+# --- US-29: feed iCal do condomínio ---
+
+
+class CalendarioLink(BaseModel):
+    """Link de subscrição do feed iCal, com o token; mostrado sempre (refinamento da US-29)."""
+
+    url: str

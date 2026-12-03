@@ -16,6 +16,16 @@ class ApiException implements Exception {
   String toString() => mensagem ?? 'ApiException($statusCode, $codigo)';
 }
 
+/// Fonte do áudio selecionado. O stream evita carregar ficheiros grandes na memória.
+class AudioAta {
+  final String nome;
+  final int tamanho;
+  final Stream<List<int>> Function() abrirStream;
+
+  const AudioAta(
+      {required this.nome, required this.tamanho, required this.abrirStream});
+}
+
 /// Endereço da API. Definido no build com `--dart-define=API_BASE_URL=...`
 /// (o APK da pipeline aponta para a VM em HTTPS); sem ele, usa o host da
 /// máquina vista a partir do emulador Android.
@@ -23,6 +33,9 @@ const String kApiBaseUrl = String.fromEnvironment(
   'API_BASE_URL',
   defaultValue: 'http://10.0.2.2:8000',
 );
+
+/// Tempo máximo à espera do link do calendário (US-29).
+const kTimeoutCalendario = Duration(seconds: 15);
 
 class ApiService {
   static const _maxFotoBytes = 5 * 1024 * 1024;
@@ -240,7 +253,8 @@ class ApiService {
   // --- US-20: revogar QR codes ----------------------------------------------
 
   /// Lista `{id, criado_em, n_residentes}` dos QR codes ativos da fração, sem o token.
-  Future<List<Map<String, dynamic>>> getQrAtivos(int fracaoId, String credencial) async {
+  Future<List<Map<String, dynamic>>> getQrAtivos(
+      int fracaoId, String credencial) async {
     final r = await _client.get(
       Uri.parse('$baseUrl/fracoes/$fracaoId/qr'),
       headers: _auth(credencial),
@@ -268,7 +282,8 @@ class ApiService {
 
   // --- US-15: identidade do residente ---------------------------------------
 
-  /// Cria a identidade com o token do QR code; devolve `{id, nome, fracao, credencial}`.
+  /// Cria a identidade com o token do QR code; devolve
+  /// `{id, nome, fracao, credencial, condominio_id}` (`condominio_id` desde a US-29).
   /// Erros: 404 QR code inválido ou revogado, 409 `nome_duplicado` ou `fracao_cheia`,
   /// 422 nome vazio, 429 demasiadas tentativas.
   Future<Map<String, dynamic>> criarIdentidade({
@@ -286,7 +301,8 @@ class ApiService {
   // --- US-23: remover identidade ---------------------------------------------
 
   /// Lista `{id, nome, criado_em}` dos residentes ativos da fração (administrador).
-  Future<List<Map<String, dynamic>>> getIdentidadesFracao(int fracaoId, String credencial) async {
+  Future<List<Map<String, dynamic>>> getIdentidadesFracao(
+      int fracaoId, String credencial) async {
     final r = await _client.get(
       Uri.parse('$baseUrl/fracoes/$fracaoId/identidades'),
       headers: _auth(credencial),
@@ -305,16 +321,15 @@ class ApiService {
 
   // --- US-13: reuniões -------------------------------------------------------
 
-  /// Reuniões do condomínio, por data:
-  /// `{id, data_hora, local, estado_sync, criado_em, atualizado_em}`.
-  /// Sem [desde], só as de hoje em diante; com [desde], as criadas ou alteradas
-  /// desde essa data (`atualizado_em`), incluindo as que já passaram (a ata de uma
-  /// assembleia é feita depois dela, US-24).
-  Future<List<Map<String, dynamic>>> getReunioes(String credencial, {DateTime? desde}) async {
+  /// Reuniões por data, com `criado_em` e `atualizado_em`.
+  /// O administrador pode pedir também as reuniões passadas para tratar a ata.
+  Future<List<Map<String, dynamic>>> getReunioes(String credencial,
+      {bool incluirPassadas = false}) async {
     final r = await _client
         .get(
           Uri.parse('$baseUrl/reunioes').replace(
-            queryParameters: desde == null ? null : {'desde': desde.toUtc().toIso8601String()},
+            queryParameters:
+                incluirPassadas ? {'incluir_passadas': 'true'} : null,
           ),
           headers: _auth(credencial),
         )
@@ -327,45 +342,6 @@ class ApiService {
   /// Tempo máximo à espera de `getReunioes` (US-28).
   static const timeoutReunioes = Duration(seconds: 15);
 
-  // --- US-24: rever e aprovar a ata ------------------------------------------
-
-  /// Ata da reunião. Para o administrador: `{id, reuniao_id, estado, transcricao,
-  /// rascunho, texto_aprovado, aprovada_em, aprovada_por}`.
-  /// Erros: 404 `reuniao_nao_encontrada` ou `ata_inexistente`, 503 base de dados.
-  Future<Map<String, dynamic>> getAta(int reuniaoId, String credencial) async {
-    final r = await _client.get(
-      Uri.parse('$baseUrl/reunioes/$reuniaoId/ata'),
-      headers: _auth(credencial),
-    );
-    return _corpo(r, 200) as Map<String, dynamic>;
-  }
-
-  /// Guarda o rascunho editado, sem o publicar. Devolve a ata atualizada.
-  /// Erros: 409 `ata_ja_aprovada`, `ata_em_processamento` ou `ata_sem_rascunho`,
-  /// 422 texto vazio ou acima do limite, 503 base de dados.
-  Future<Map<String, dynamic>> guardarRascunhoAta(
-    int reuniaoId,
-    String credencial,
-    String rascunho,
-  ) async {
-    final r = await _client.put(
-      Uri.parse('$baseUrl/reunioes/$reuniaoId/ata'),
-      headers: {..._auth(credencial), 'Content-Type': 'application/json'},
-      body: jsonEncode({'rascunho': rascunho}),
-    );
-    return _corpo(r, 200) as Map<String, dynamic>;
-  }
-
-  /// Aprova e publica o rascunho guardado. Devolve a ata aprovada.
-  /// Erros: 409 `ata_ja_aprovada`, `ata_em_processamento` ou `ata_sem_rascunho`, 503.
-  Future<Map<String, dynamic>> aprovarAta(int reuniaoId, String credencial) async {
-    final r = await _client.post(
-      Uri.parse('$baseUrl/reunioes/$reuniaoId/ata/aprovar'),
-      headers: _auth(credencial),
-    );
-    return _corpo(r, 200) as Map<String, dynamic>;
-  }
-
   /// Agenda uma reunião (administrador). [dataHora] é enviada em UTC, com fuso.
   /// Erros: 403 residente, 422 data no passado ou local inválido, 503 base de dados.
   Future<Map<String, dynamic>> agendarReuniao({
@@ -376,8 +352,121 @@ class ApiService {
     final r = await _client.post(
       Uri.parse('$baseUrl/reunioes'),
       headers: {..._auth(credencial), 'Content-Type': 'application/json'},
-      body: jsonEncode({'data_hora': dataHora.toUtc().toIso8601String(), 'local': local}),
+      body: jsonEncode(
+          {'data_hora': dataHora.toUtc().toIso8601String(), 'local': local}),
     );
     return _corpo(r, 201) as Map<String, dynamic>;
+  }
+
+  // --- US-10: transcrição privada da ata -----------------------------------
+
+  /// Tempo máximo à espera de `getAta` e `repetirTranscricaoAta` (US-10); o envio
+  /// do áudio não tem, porque 200 MB numa rede lenta podem demorar minutos.
+  static const timeoutAta = Duration(seconds: 15);
+
+  Future<Map<String, dynamic>> getAta(int reuniaoId, String credencial) async {
+    final r = await _client
+        .get(
+          Uri.parse('$baseUrl/reunioes/$reuniaoId/ata'),
+          headers: _auth(credencial),
+        )
+        .timeout(timeoutAta);
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> carregarAudioAta({
+    required int reuniaoId,
+    required String credencial,
+    required AudioAta audio,
+  }) async {
+    final extensao = audio.nome.split('.').last.toLowerCase();
+    final subtipo = switch (extensao) {
+      'mp3' => 'mpeg',
+      'm4a' => 'mp4',
+      'wav' => 'wav',
+      _ => throw ArgumentError('Use um ficheiro MP3, M4A ou WAV.'),
+    };
+    if (audio.tamanho == 0 || audio.tamanho > 200000000) {
+      throw ArgumentError('O áudio deve ter entre 1 byte e 200 MB.');
+    }
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse('$baseUrl/reunioes/$reuniaoId/ata/audio'),
+    )..headers.addAll(_auth(credencial));
+    request.files.add(http.MultipartFile(
+      'audio',
+      audio.abrirStream(),
+      audio.tamanho,
+      filename: audio.nome,
+      contentType: MediaType('audio', subtipo),
+    ));
+    final streamed = await _client.send(request);
+    final response = await http.Response.fromStream(streamed);
+    return _corpo(response, 202) as Map<String, dynamic>;
+  }
+
+  /// Recomeça a transcrição com o áudio original guardado no servidor.
+  Future<Map<String, dynamic>> repetirTranscricaoAta(
+      int reuniaoId, String credencial) async {
+    final r = await _client
+        .post(
+          Uri.parse('$baseUrl/reunioes/$reuniaoId/ata/repetir'),
+          headers: _auth(credencial),
+        )
+        .timeout(timeoutAta);
+    return _corpo(r, 202) as Map<String, dynamic>;
+  }
+
+  // --- US-24: rever e aprovar a ata ------------------------------------------
+
+  /// Guarda o rascunho editado, sem o publicar. Devolve a ata atualizada.
+  /// Erros: 404 sem ata, 409 `ata_ja_aprovada`, `ata_em_processamento` ou
+  /// `ata_sem_rascunho`, 422 texto vazio ou acima do limite, 503 base de dados.
+  Future<Map<String, dynamic>> guardarRascunhoAta(
+      int reuniaoId, String credencial, String rascunho) async {
+    final r = await _client
+        .put(
+          Uri.parse('$baseUrl/reunioes/$reuniaoId/ata'),
+          headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+          body: jsonEncode({'rascunho': rascunho}),
+        )
+        .timeout(timeoutAta);
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
+  /// Aprova e publica o rascunho guardado. Devolve a ata aprovada.
+  /// Erros: 404 sem ata, 409 `ata_ja_aprovada`, `ata_em_processamento` ou
+  /// `ata_sem_rascunho`, 503 base de dados.
+  Future<Map<String, dynamic>> aprovarAta(int reuniaoId, String credencial) async {
+    final r = await _client
+        .post(
+          Uri.parse('$baseUrl/reunioes/$reuniaoId/ata/aprovar'),
+          headers: _auth(credencial),
+        )
+        .timeout(timeoutAta);
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
+  // --- US-29: feed iCal do condomínio ----------------------------------------
+  // Com a API a aceitar a ligação mas sem responder, o pedido ficava pendurado e o
+  // ecrã nunca mostrava o erro; com o timeout, passa a "Tentar novamente".
+
+  /// Link de subscrição do calendário do condomínio de quem pede (administrador
+  /// ou residente); a API sabe o condomínio pela credencial.
+  /// Erros: 401 sem credencial válida (ex.: residente removido, US-23), 503 indisponível.
+  Future<String> getLinkCalendario(String credencial) async {
+    final r = await _client
+        .get(Uri.parse('$baseUrl/calendario'), headers: _auth(credencial))
+        .timeout(kTimeoutCalendario);
+    return (_corpo(r, 200) as Map<String, dynamic>)['url'] as String;
+  }
+
+  /// Gera um novo link para o condomínio do administrador; o anterior deixa de funcionar.
+  /// Erros: 401 sem credencial válida, 403 residente, 503 indisponível.
+  Future<String> regenerarLinkCalendario(String credencial) async {
+    final r = await _client
+        .post(Uri.parse('$baseUrl/calendario/regenerar'), headers: _auth(credencial))
+        .timeout(kTimeoutCalendario);
+    return (_corpo(r, 200) as Map<String, dynamic>)['url'] as String;
   }
 }

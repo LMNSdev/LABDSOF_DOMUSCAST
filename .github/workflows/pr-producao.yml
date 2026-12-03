@@ -224,6 +224,7 @@ jobs:
     env:
       IMAGE_TAG: v0.0.0
       POSTGRES_PASSWORD: ci-validacao
+      SEGREDO_CALENDARIO: ci-validacao
     steps:
       - name: Obter o código
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

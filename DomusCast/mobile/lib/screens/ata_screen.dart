@@ -1,124 +1,276 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../services/api_service.dart';
-import 'reunioes_screen.dart' show formatarReuniao;
+import 'reunioes_screen.dart';
 
 /// Limite do texto da ata, igual ao da API (`MAX_TEXTO_ATA`, provisório na DoR da US-24).
 const kMaxTextoAta = 20000;
 
-/// US-24: o administrador revê, edita e aprova a ata de uma reunião.
+typedef EscolherAudioAta = Future<AudioAta?> Function();
+
+Future<AudioAta?> escolherAudioAta() async {
+  final ficheiros = await FilePicker.pickFiles(
+    type: FileType.custom,
+    allowedExtensions: ['mp3', 'm4a', 'wav'],
+  );
+  if (ficheiros.isEmpty) return null;
+  final ficheiro = ficheiros.first;
+  final tamanho = await ficheiro.length();
+  if (tamanho == null) throw StateError('Não foi possível ler o ficheiro.');
+  return AudioAta(
+    nome: ficheiro.name,
+    tamanho: tamanho,
+    abrirStream: ficheiro.readAsByteStream,
+  );
+}
+
+/// Área privada do administrador: o resultado fica pendente até revisão humana.
 ///
-/// Segue o wireframe `docs/sprintB/design/us-24.html`:
-/// 1. Rever: rascunho "Gerado por IA. Pendente de revisão." e a transcrição.
-/// 2. Editar: "Guardar rascunho" e "Aprovar ata" são ações distintas.
-/// 3. Confirmação antes de publicar.
-/// 4. Publicada: fica só o texto aprovado.
-///
-/// O envio do áudio e o acompanhamento da transcrição são da US-10; aqui só se
-/// mostra o estado. Os residentes não chegam a este ecrã (a ata publicada chega-lhes
-/// pela US-26) e a API nunca lhes devolve rascunhos.
+/// US-10: envio do áudio e acompanhamento da transcrição.
+/// US-24 (wireframe `docs/sprintB/design/us-24.html`): rever o rascunho com a
+/// transcrição, editá-lo ("Guardar rascunho" e "Aprovar ata" são ações distintas),
+/// confirmar antes de publicar e, depois, ver só o texto aprovado.
 class AtaScreen extends StatefulWidget {
   final ApiService api;
   final String credencial;
-
-  /// A reunião, tal como vem de `GET /reunioes`: `{id, data_hora, local, ...}`.
   final Map<String, dynamic> reuniao;
+  final EscolherAudioAta escolherAudio;
 
   const AtaScreen({
     super.key,
     required this.api,
     required this.credencial,
     required this.reuniao,
+    this.escolherAudio = escolherAudioAta,
   });
 
   @override
   State<AtaScreen> createState() => _AtaScreenState();
 }
 
-enum _Modo { aCarregar, erroAoCarregar, semAta, ver, editar }
-
-class _AtaScreenState extends State<AtaScreen> {
-  final _texto = TextEditingController();
-
-  _Modo _modo = _Modo.aCarregar;
+class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
   Map<String, dynamic>? _ata;
-  String _erroAoCarregar = '';
+  AudioAta? _audio;
+  String? _erro;
+  bool _aCarregar = true;
+  bool _aEnviar = false;
+  Timer? _polling;
+
+  /// Em segundo plano não se consulta a ata; um pedido que termine nessa altura
+  /// não agenda outro (ver [_agendarConsulta]).
+  bool _pausada = false;
+
+  // US-24: edição do rascunho.
+  final _texto = TextEditingController();
+  bool _editando = false;
 
   /// O rascunho tal como está guardado no servidor, para saber se há alterações.
   String _guardado = '';
-  bool _aEnviar = false;
-  String? _erro;
+  bool _aGravar = false;
+  String? _erroEdicao;
 
   int get _reuniaoId => widget.reuniao['id'] as int;
   bool get _temAlteracoes => _texto.text.trim() != _guardado;
 
+  String _motivoFalha(String? codigo) => switch (codigo) {
+        'duracao_audio_invalida' =>
+          'O áudio excede o limite de 3 horas. Escolha uma gravação mais curta.',
+        'audio_invalido' =>
+          'O áudio não pôde ser lido. Escolha outro ficheiro.',
+        'audio_em_falta' =>
+          'O áudio original não está disponível. Selecione novamente a gravação para a substituir.',
+        'chave_ia_ausente' ||
+        'chave_ia_invalida' =>
+          'A transcrição por IA não está configurada. Contacte o administrador do sistema.',
+        'pedido_ia_recusado' =>
+          'O serviço de IA recusou o pedido. Contacte o administrador do sistema.',
+        'credito_ia_esgotado' =>
+          'A transcrição por IA está sem créditos. Tente novamente depois de repor o saldo.',
+        'ferramenta_audio_indisponivel' =>
+          'O processamento de áudio está indisponível. Contacte o administrador do sistema.',
+        _ => 'A transcrição falhou após várias tentativas.',
+      };
+
   @override
   void initState() {
     super.initState();
-    _carregar();
+    WidgetsBinding.instance.addObserver(this);
+    _consultar();
   }
 
   @override
   void dispose() {
+    _polling?.cancel();
     _texto.dispose();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  Future<void> _carregar() async {
-    setState(() {
-      _modo = _Modo.aCarregar;
-      _erro = null;
-    });
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _pausada = false;
+      _consultar();
+    } else {
+      _pausada = true;
+      _polling?.cancel();
+    }
+  }
+
+  void _agendarConsulta() {
+    _polling?.cancel();
+    if (_ata?['estado'] == 'a_transcrever' && mounted && !_pausada) {
+      _polling = Timer(const Duration(seconds: 15), _consultar);
+    }
+  }
+
+  Future<void> _consultar() async {
+    if (!mounted) return;
     try {
       final ata = await widget.api.getAta(_reuniaoId, widget.credencial);
       if (!mounted) return;
       setState(() {
         _ata = ata;
-        _modo = _Modo.ver;
+        _erro = null;
+        _aCarregar = false;
+        // Aprovada entretanto (ex.: por outro administrador): sai do editor.
+        if (ata['estado'] != 'pendente_revisao') _editando = false;
       });
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
-        if (e.statusCode == 404 && e.codigo == 'ata_inexistente') {
-          _modo = _Modo.semAta;
+        if (e.statusCode == 404) {
+          _ata = null;
+          _erro = null;
         } else {
-          _modo = _Modo.erroAoCarregar;
-          _erroAoCarregar = e.statusCode == 404
-              ? 'Esta reunião já não existe.'
-              : 'Não foi possível carregar a ata.';
+          _erro = _mensagemErro(e);
         }
+        _aCarregar = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _modo = _Modo.erroAoCarregar;
-        _erroAoCarregar = 'Não foi possível carregar a ata. Verifique a ligação.';
+        _erro = 'Sem ligação. Verifique a rede e tente novamente.';
+        _aCarregar = false;
+      });
+    }
+    _agendarConsulta();
+  }
+
+  Future<void> _selecionar() async {
+    try {
+      final audio = await widget.escolherAudio();
+      if (!mounted || audio == null) return;
+      setState(() {
+        _audio = audio;
+        _erro = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() =>
+          _erro = 'Não foi possível ler o ficheiro. Escolha outro áudio.');
+    }
+  }
+
+  Future<void> _enviar() async {
+    final audio = _audio;
+    if (audio == null || _aEnviar) return;
+    setState(() {
+      _aEnviar = true;
+      _erro = null;
+    });
+    try {
+      final ata = await widget.api.carregarAudioAta(
+        reuniaoId: _reuniaoId,
+        credencial: widget.credencial,
+        audio: audio,
+      );
+      if (!mounted) return;
+      setState(() {
+        _ata = ata;
+        _audio = null;
+        _aEnviar = false;
+      });
+      _agendarConsulta();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _erro = _mensagemErro(e);
+        _aEnviar = false;
+      });
+    } on ArgumentError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _erro = e.message.toString();
+        _aEnviar = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _erro =
+            'Não foi possível enviar o áudio. Verifique a rede e tente novamente.';
+        _aEnviar = false;
       });
     }
   }
+
+  Future<void> _repetir() async {
+    if (_aEnviar) return;
+    setState(() {
+      _aEnviar = true;
+      _erro = null;
+    });
+    try {
+      final ata =
+          await widget.api.repetirTranscricaoAta(_reuniaoId, widget.credencial);
+      if (!mounted) return;
+      setState(() {
+        _ata = ata;
+        _aEnviar = false;
+      });
+      _agendarConsulta();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _erro = _mensagemErro(e);
+        _aEnviar = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _erro =
+            'Não foi possível repetir a transcrição. Verifique a rede e tente novamente.';
+        _aEnviar = false;
+      });
+    }
+  }
+
+  // --- US-24: rever, editar e aprovar ----------------------------------------
 
   void _editar() {
     _guardado = (_ata?['rascunho'] as String?) ?? '';
     _texto.text = _guardado;
     setState(() {
-      _modo = _Modo.editar;
-      _erro = null;
+      _editando = true;
+      _erroEdicao = null;
     });
   }
 
   /// "Voltar" no editor: regressa à revisão; com alterações por guardar, pergunta antes.
   Future<void> _sairDoEditor() async {
-    if (_aEnviar) return;
+    if (_aGravar) return;
     if (_temAlteracoes) {
       final descartar = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('Descartar alterações?'),
-          content: const Text('As alterações ao rascunho ainda não foram guardadas.'),
+          content: const Text(
+              'As alterações ao rascunho ainda não foram guardadas.'),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
@@ -134,35 +286,18 @@ class _AtaScreenState extends State<AtaScreen> {
       if (descartar != true || !mounted) return;
     }
     setState(() {
-      _modo = _Modo.ver;
-      _erro = null;
+      _editando = false;
+      _erroEdicao = null;
     });
   }
 
   /// Validação local, antes de chamar a API. A API valida o mesmo (422).
   bool _textoValido() {
     if (_texto.text.trim().isEmpty) {
-      setState(() => _erro = 'Escreva o texto da ata antes de guardar.');
+      setState(() => _erroEdicao = 'Escreva o texto da ata antes de guardar.');
       return false;
     }
     return true;
-  }
-
-  Future<void> _guardar() async {
-    if (_aEnviar || !_textoValido()) return;
-    setState(() {
-      _aEnviar = true;
-      _erro = null;
-    });
-    try {
-      final ata = await widget.api.guardarRascunhoAta(_reuniaoId, widget.credencial, _texto.text);
-      if (!mounted) return;
-      _aposGuardar(ata);
-      setState(() => _aEnviar = false);
-      _avisar('Rascunho guardado. Ainda não foi publicado.');
-    } catch (e) {
-      await _tratarErro(e);
-    }
   }
 
   void _aposGuardar(Map<String, dynamic> ata) {
@@ -170,8 +305,26 @@ class _AtaScreenState extends State<AtaScreen> {
     _guardado = (ata['rascunho'] as String?) ?? '';
   }
 
+  Future<void> _guardar() async {
+    if (_aGravar || !_textoValido()) return;
+    setState(() {
+      _aGravar = true;
+      _erroEdicao = null;
+    });
+    try {
+      final ata = await widget.api
+          .guardarRascunhoAta(_reuniaoId, widget.credencial, _texto.text);
+      if (!mounted) return;
+      _aposGuardar(ata);
+      setState(() => _aGravar = false);
+      _avisar('Rascunho guardado. Ainda não foi publicado.');
+    } catch (e) {
+      await _tratarErroEdicao(e);
+    }
+  }
+
   Future<void> _aprovar() async {
-    if (_aEnviar || !_textoValido()) return;
+    if (_aGravar || !_textoValido()) return;
     final confirmado = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -193,37 +346,42 @@ class _AtaScreenState extends State<AtaScreen> {
     );
     if (confirmado != true || !mounted) return;
     setState(() {
-      _aEnviar = true;
-      _erro = null;
+      _aGravar = true;
+      _erroEdicao = null;
     });
     try {
       // A API publica o rascunho guardado: as alterações por guardar vão primeiro.
       if (_temAlteracoes) {
-        _aposGuardar(
-          await widget.api.guardarRascunhoAta(_reuniaoId, widget.credencial, _texto.text),
-        );
+        _aposGuardar(await widget.api
+            .guardarRascunhoAta(_reuniaoId, widget.credencial, _texto.text));
       }
       final ata = await widget.api.aprovarAta(_reuniaoId, widget.credencial);
       if (!mounted) return;
       setState(() {
         _ata = ata;
-        _aEnviar = false;
-        _modo = _Modo.ver;
+        _aGravar = false;
+        _editando = false;
       });
       _avisar('Ata aprovada e publicada aos residentes.');
     } catch (e) {
-      await _tratarErro(e);
+      await _tratarErroEdicao(e);
     }
   }
 
   /// Erros ao guardar ou aprovar. O texto fica sempre no editor, exceto se a ata
   /// já tiver sido aprovada (por outro administrador): aí mostra-se a publicada.
-  Future<void> _tratarErro(Object e) async {
+  Future<void> _tratarErroEdicao(Object e) async {
     if (!mounted) return;
-    if (e is ApiException && e.statusCode == 409 && e.codigo == 'ata_ja_aprovada') {
-      setState(() => _aEnviar = false);
-      await _carregar();
-      _avisar('Esta ata já tinha sido aprovada. As alterações não foram publicadas.');
+    if (e is ApiException &&
+        e.statusCode == 409 &&
+        e.codigo == 'ata_ja_aprovada') {
+      setState(() {
+        _aGravar = false;
+        _editando = false;
+      });
+      await _consultar();
+      _avisar(
+          'Esta ata já tinha sido aprovada. As alterações não foram publicadas.');
       return;
     }
     final mensagem = switch (e) {
@@ -232,124 +390,197 @@ class _AtaScreenState extends State<AtaScreen> {
       ApiException(statusCode: 409) => 'Esta ata já não pode ser editada.',
       ApiException(statusCode: 422) =>
         'O texto da ata tem de ter entre 1 e $kMaxTextoAta caracteres.',
-      ApiException(statusCode: 401 || 403) => 'Só o administrador pode rever e aprovar a ata.',
+      ApiException(statusCode: 401) =>
+        'A sessão expirou. Entre novamente na app.',
+      ApiException(statusCode: 403) =>
+        'Só o administrador pode rever e aprovar a ata.',
       ApiException(statusCode: 404) => 'Esta ata já não existe.',
-      http.ClientException() || SocketException() || TimeoutException() =>
+      http.ClientException() ||
+      SocketException() ||
+      TimeoutException() =>
         'Não foi possível guardar. O texto continua no editor. '
             'Verifique a ligação e tente novamente.',
       _ => 'O serviço está indisponível. O texto continua no editor. '
           'Tente novamente daqui a pouco.',
     };
     setState(() {
-      _aEnviar = false;
-      _erro = mensagem;
+      _aGravar = false;
+      _erroEdicao = mensagem;
     });
   }
 
   void _avisar(String mensagem) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(mensagem)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(mensagem)));
   }
 
-  String get _titulo => switch (_modo) {
-        _Modo.editar => 'Editar ata',
-        _Modo.ver when _ata?['estado'] == 'pendente_revisao' => 'Rever ata',
-        _Modo.ver when _ata?['estado'] == 'aprovada' => 'Ata aprovada',
-        _ => 'Ata da assembleia',
+  String _mensagemErro(ApiException erro) => switch (erro.statusCode) {
+        401 => 'A sessão expirou. Entre novamente na app.',
+        403 => 'Só um administrador pode consultar esta ata.',
+        404 => 'A reunião não foi encontrada.',
+        409 => erro.codigo == 'ata_ja_aprovada'
+            ? 'A ata já foi aprovada.'
+            : erro.codigo == 'audio_em_falta'
+                ? 'O áudio original não está disponível. Selecione novamente a gravação.'
+                : erro.codigo == 'ata_nao_falhou'
+                    ? 'A ata já não está em falha. Atualize o estado.'
+                    : erro.codigo == 'reuniao_futura'
+                        ? 'A reunião ainda não aconteceu. Envie a gravação depois da assembleia.'
+                        : 'Esta reunião já tem outro áudio. Consulte a ata existente.',
+        413 => 'O áudio excede o limite de 200 MB.',
+        415 => 'Formato não aceite. Use MP3, M4A ou WAV.',
+        422 => 'O áudio é inválido. Escolha outro ficheiro.',
+        503 => 'Serviço temporariamente indisponível. Tente novamente.',
+        _ => 'Não foi possível concluir o pedido. Tente novamente.',
       };
 
   @override
   Widget build(BuildContext context) {
+    final estado = _ata?['estado'] as String?;
+    final motivo = _ata?['erro_transcricao'] as String?;
+    final podeSubstituir = estado == 'falhou_transcricao' &&
+        {'duracao_audio_invalida', 'audio_invalido', 'audio_em_falta'}
+            .contains(motivo);
+    final podeEnviar = estado == null || podeSubstituir;
+    final titulo = _editando
+        ? 'Editar ata'
+        : switch (estado) {
+            'pendente_revisao' => 'Rever ata',
+            'aprovada' => 'Ata aprovada',
+            _ => 'Ata da reunião',
+          };
     return PopScope(
-      canPop: _modo != _Modo.editar,
+      canPop: !_editando,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _sairDoEditor();
       },
       child: Scaffold(
-        appBar: AppBar(title: Text(_titulo)),
-        body: SafeArea(child: _corpo()),
-        bottomNavigationBar: _botoes(),
+        appBar: AppBar(title: Text(titulo)),
+        bottomNavigationBar: _botoes(estado),
+        body: _editando
+            ? _editor()
+            : RefreshIndicator(
+                onRefresh: _consultar,
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Text('Assembleia de condóminos',
+                        style: Theme.of(context).textTheme.titleLarge),
+                    const SizedBox(height: 4),
+                    Text(
+                        '${formatarReuniao(widget.reuniao['data_hora'] as String)} · ${widget.reuniao['local']}'),
+                    const SizedBox(height: 20),
+                    if (_aCarregar)
+                      const Center(child: CircularProgressIndicator()),
+                    if (_erro != null) ...[
+                      Semantics(
+                          liveRegion: true,
+                          child: Text(_erro!,
+                              style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error))),
+                      TextButton(
+                          onPressed: _consultar,
+                          child: const Text('Atualizar estado')),
+                    ],
+                    if (estado == 'a_transcrever') ...[
+                      Semantics(
+                          liveRegion: true,
+                          child: const Text(
+                              'A transcrever. Pode sair deste ecrã; o processamento continua em segundo plano.')),
+                      const SizedBox(height: 8),
+                      const LinearProgressIndicator(),
+                    ],
+                    if (estado == 'falhou_transcricao')
+                      Semantics(
+                          liveRegion: true,
+                          child: Text(motivo == 'audio_em_falta'
+                              ? _motivoFalha(motivo)
+                              : '${_motivoFalha(motivo)} O áudio continua guardado. ${podeSubstituir ? 'Selecione um ficheiro para o substituir.' : 'Pode tentar novamente sem selecionar o ficheiro.'}')),
+                    if (estado == 'falhou_transcricao' && !podeSubstituir) ...[
+                      const SizedBox(height: 16),
+                      const Text(
+                          'Uma nova tentativa enviará o áudio e a transcrição à OpenAI.'),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: _aEnviar ? null : _repetir,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Tentar transcrição novamente'),
+                      ),
+                      if (_aEnviar)
+                        const Center(child: CircularProgressIndicator()),
+                    ],
+                    if (estado == 'pendente_revisao') ...[
+                      Semantics(
+                          liveRegion: true,
+                          child: const Text(
+                              'Rascunho gerado por IA. Pendente de revisão humana. Ainda não está publicado.')),
+                      const SizedBox(height: 16),
+                      // Cartões de texto simples, como no wireframe da US-24: um
+                      // SelectableText tem uma ação de toque longo com alvo
+                      // abaixo dos 48 px que o TalkBack exige.
+                      _Texto(
+                          titulo: 'Rascunho',
+                          texto: (_ata?['rascunho'] as String?) ?? ''),
+                      const SizedBox(height: 12),
+                      _Texto(
+                          titulo: 'Transcrição',
+                          texto: (_ata?['transcricao'] as String?) ?? ''),
+                    ],
+                    if (estado == 'aprovada') ..._aprovada(),
+                    if (podeEnviar && !_aCarregar) ...[
+                      const SizedBox(height: 20),
+                      const Text(
+                          'Antes de enviar: o áudio e a transcrição serão enviados à OpenAI para gerar um rascunho. Avise os presentes antes de gravar. Apenas administradores podem aceder ao áudio e ao rascunho. A ata só é publicada após revisão e aprovação.'),
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        onPressed: _aEnviar ? null : _selecionar,
+                        icon: const Icon(Icons.audio_file_outlined),
+                        label: const Text('Escolher áudio MP3, M4A ou WAV'),
+                      ),
+                      if (_audio != null)
+                        Text(
+                            '${_audio!.nome} · ${(_audio!.tamanho / 1000000).toStringAsFixed(1)} MB'),
+                      const SizedBox(height: 8),
+                      FilledButton.icon(
+                        onPressed: _audio == null || _aEnviar ? null : _enviar,
+                        icon: const Icon(Icons.upload_file),
+                        label: Text(podeSubstituir
+                            ? 'Substituir áudio'
+                            : 'Enviar áudio'),
+                      ),
+                      if (_aEnviar)
+                        const Center(child: CircularProgressIndicator()),
+                    ],
+                  ],
+                ),
+              ),
       ),
     );
   }
 
-  Widget _corpo() {
-    switch (_modo) {
-      case _Modo.aCarregar:
-        return const Center(
-          child: CircularProgressIndicator(semanticsLabel: 'A carregar a ata'),
-        );
-      case _Modo.erroAoCarregar:
-        return Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(_erroAoCarregar, textAlign: TextAlign.center),
-            TextButton(onPressed: _carregar, child: const Text('Tentar novamente')),
-          ]),
-        );
-      case _Modo.semAta:
-        return _lista([
-          const _Estado(
-            texto: 'Esta reunião ainda não tem ata.',
-            detalhe: 'A ata fica disponível aqui depois de ser preparada.',
-          ),
-        ]);
-      case _Modo.editar:
-        return _editor();
-      case _Modo.ver:
-        return _ver(_ata!);
-    }
-  }
-
-  Widget _lista(List<Widget> filhos) => ListView(
-        padding: const EdgeInsets.all(16),
-        children: [_Cabecalho(reuniao: widget.reuniao), const SizedBox(height: 12), ...filhos],
-      );
-
-  Widget _ver(Map<String, dynamic> ata) {
-    final transcricao = ata['transcricao'] as String?;
-    switch (ata['estado']) {
-      case 'pendente_revisao':
-        return _lista([
-          const _Estado(
-            texto: 'Gerado por IA. Pendente de revisão.',
-            detalhe: 'Confirme o rascunho com a transcrição antes de aprovar. '
-                'Só os administradores o veem.',
-          ),
-          const SizedBox(height: 12),
-          if (transcricao != null) ...[_Transcricao(texto: transcricao), const SizedBox(height: 12)],
-          _Texto(titulo: 'Rascunho', texto: (ata['rascunho'] as String?) ?? ''),
-        ]);
-      case 'aprovada':
-        final aprovadaEm = ata['aprovada_em'] as String?;
-        return _lista([
-          _Estado(
-            texto: 'Ata aprovada e publicada aos residentes.',
-            detalhe: [
-              if (aprovadaEm != null) 'Aprovada pelo administrador em ${formatarReuniao(aprovadaEm)}.',
-              'O áudio, a transcrição e o rascunho foram eliminados.',
-            ].join(' '),
-            aprovada: true,
-          ),
-          const SizedBox(height: 12),
-          _Texto(titulo: 'Texto aprovado', texto: (ata['texto_aprovado'] as String?) ?? ''),
-        ]);
-      case 'a_transcrever':
-        return _lista([
-          const _Estado(
-            texto: 'A transcrever.',
-            detalhe: 'O processamento pode demorar. Pode sair desta página.',
-          ),
-        ]);
-      case 'falhou_transcricao':
-        return _lista([
-          const _Estado(
-            texto: 'A transcrição falhou.',
-            detalhe: 'O áudio continua guardado.',
-          ),
-        ]);
-      default:
-        return _lista([const _Estado(texto: 'Não foi possível mostrar esta ata.')]);
-    }
+  /// US-24: depois da aprovação fica só o texto aprovado.
+  List<Widget> _aprovada() {
+    final aprovadaEm = _ata?['aprovada_em'] as String?;
+    // O Worker apaga o áudio na volta seguinte à aprovação (US-10).
+    final audioPorApagar = _ata?['audio_guardado'] == true;
+    return [
+      _Estado(
+        texto: 'Ata aprovada e publicada aos residentes.',
+        detalhe: [
+          if (aprovadaEm != null)
+            'Aprovada pelo administrador em ${formatarReuniao(aprovadaEm)}.',
+          audioPorApagar
+              ? 'A transcrição e o rascunho foram eliminados; o áudio é eliminado em breve.'
+              : 'O áudio, a transcrição e o rascunho foram eliminados.',
+        ].join(' '),
+        aprovada: true,
+      ),
+      const SizedBox(height: 12),
+      _Texto(
+          titulo: 'Texto aprovado',
+          texto: (_ata?['texto_aprovado'] as String?) ?? ''),
+    ];
   }
 
   Widget _editor() {
@@ -358,7 +589,7 @@ class _AtaScreenState extends State<AtaScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        if (_erro != null) ...[
+        if (_erroEdicao != null) ...[
           Card(
             margin: EdgeInsets.zero,
             color: scheme.errorContainer,
@@ -368,16 +599,20 @@ class _AtaScreenState extends State<AtaScreen> {
               // TalkBack só anuncia a live region se for o nó que tem o texto.
               child: Semantics(
                 liveRegion: true,
-                child: Text(_erro!, style: TextStyle(color: scheme.onErrorContainer)),
+                child: Text(_erroEdicao!,
+                    style: TextStyle(color: scheme.onErrorContainer)),
               ),
             ),
           ),
           const SizedBox(height: 12),
         ],
-        if (transcricao != null) ...[_Transcricao(texto: transcricao), const SizedBox(height: 12)],
+        if (transcricao != null) ...[
+          _Transcricao(texto: transcricao),
+          const SizedBox(height: 12),
+        ],
         TextField(
           controller: _texto,
-          enabled: !_aEnviar,
+          enabled: !_aGravar,
           minLines: 8,
           maxLines: null,
           maxLength: kMaxTextoAta,
@@ -390,7 +625,7 @@ class _AtaScreenState extends State<AtaScreen> {
             fillColor: Colors.white,
           ),
           onChanged: (_) {
-            if (_erro != null) setState(() => _erro = null);
+            if (_erroEdicao != null) setState(() => _erroEdicao = null);
           },
         ),
         const SizedBox(height: 4),
@@ -402,76 +637,55 @@ class _AtaScreenState extends State<AtaScreen> {
     );
   }
 
-  Widget? _botoes() {
+  Widget? _botoes(String? estado) {
     final Widget conteudo;
-    if (_modo == _Modo.editar) {
+    if (_editando) {
       conteudo = Row(children: [
         Expanded(
           child: OutlinedButton(
-            onPressed: _aEnviar ? null : _guardar,
-            style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
+            onPressed: _aGravar ? null : _guardar,
+            style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14)),
             child: const Text('Guardar rascunho'),
           ),
         ),
         const SizedBox(width: 12),
         Expanded(
           child: FilledButton(
-            onPressed: _aEnviar ? null : _aprovar,
-            style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
-            child: _aEnviar
+            onPressed: _aGravar ? null : _aprovar,
+            style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14)),
+            child: _aGravar
                 ? const SizedBox(
                     width: 20,
                     height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, semanticsLabel: 'A enviar'),
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, semanticsLabel: 'A enviar'),
                   )
                 : const Text('Aprovar ata'),
           ),
         ),
       ]);
-    } else if (_modo == _Modo.ver && _ata?['estado'] == 'pendente_revisao') {
+    } else if (estado == 'pendente_revisao' && !_aCarregar) {
       conteudo = FilledButton.icon(
         onPressed: _editar,
         icon: const Icon(Icons.edit_outlined),
         label: const Text('Editar rascunho'),
-        style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
-      );
-    } else if (_modo == _Modo.ver && _ata?['estado'] == 'a_transcrever') {
-      conteudo = OutlinedButton(
-        onPressed: _carregar,
-        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
-        child: const Text('Atualizar estado'),
+        style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 14)),
       );
     } else {
       return null;
     }
     return SafeArea(
-      child: Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12), child: conteudo),
+      child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12), child: conteudo),
     );
   }
 }
 
-/// "Assembleia de condóminos" com a data, como na lista de reuniões.
-class _Cabecalho extends StatelessWidget {
-  final Map<String, dynamic> reuniao;
-
-  const _Cabecalho({required this.reuniao});
-
-  @override
-  Widget build(BuildContext context) {
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Semantics(
-      header: true,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Assembleia de condóminos',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-        Text(formatarReuniao(reuniao['data_hora'] as String), style: TextStyle(color: muted)),
-      ]),
-    );
-  }
-}
-
-/// Faixa de estado da ata. `liveRegion` faz o TalkBack anunciar a mudança de estado
-/// (por exemplo, de "Pendente de revisão" para "Ata aprovada").
+/// Faixa de estado da ata aprovada (verde, como no wireframe). `liveRegion` faz o
+/// TalkBack anunciar a mudança de "Pendente de revisão" para "Ata aprovada".
 class _Estado extends StatelessWidget {
   final String texto;
   final String? detalhe;
@@ -481,7 +695,6 @@ class _Estado extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // As cores do wireframe: amarelo para "pendente", verde para "aprovada".
     final fundo = aprovada ? const Color(0xFFDDF3E4) : const Color(0xFFFFF2D6);
     const cor = Color(0xFF1B1B1B);
     return Semantics(
@@ -489,9 +702,11 @@ class _Estado extends StatelessWidget {
       container: true,
       child: Container(
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: fundo, borderRadius: BorderRadius.circular(10)),
+        decoration: BoxDecoration(
+            color: fundo, borderRadius: BorderRadius.circular(10)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(texto, style: const TextStyle(color: cor, fontWeight: FontWeight.w600)),
+          Text(texto,
+              style: const TextStyle(color: cor, fontWeight: FontWeight.w600)),
           if (detalhe != null) ...[
             const SizedBox(height: 4),
             Text(detalhe!, style: const TextStyle(color: cor)),
@@ -502,7 +717,7 @@ class _Estado extends StatelessWidget {
   }
 }
 
-/// A transcrição fechada por omissão (pode ser longa); abre-se para conferir o rascunho.
+/// No editor, a transcrição fica fechada (pode ser longa) e abre-se para conferir.
 class _Transcricao extends StatelessWidget {
   final String texto;
 
@@ -513,7 +728,8 @@ class _Transcricao extends StatelessWidget {
         margin: EdgeInsets.zero,
         clipBehavior: Clip.antiAlias,
         child: ExpansionTile(
-          title: const Text('Transcrição', style: TextStyle(fontWeight: FontWeight.w600)),
+          title: const Text('Transcrição',
+              style: TextStyle(fontWeight: FontWeight.w600)),
           childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           expandedCrossAxisAlignment: CrossAxisAlignment.start,
           children: [Text(texto)],
@@ -532,7 +748,8 @@ class _Texto extends StatelessWidget {
         margin: EdgeInsets.zero,
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(titulo, style: const TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
             Text(texto),

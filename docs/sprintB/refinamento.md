@@ -122,7 +122,7 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 - **Privacidade:** antes do upload, informar que áudio e transcrição são enviados à OpenAI. Áudio, transcrição e rascunho ficam acessíveis só aos administradores; só a ata aprovada é visível aos residentes.
 - **Processamento:** `POST /reunioes/{id}/ata/audio` aceita multipart, guarda o áudio e enfileira um job. Responde `202` com `a_transcrever`; `GET /reunioes/{id}/ata` mostra estado e resultado. O Worker faz até 5 tentativas com backoff de 1, 2, 4, 8 e 16 minutos; ao falhar, usa `falhou_transcricao`. Um reenvio depois de falha reutiliza o job, sem duplicar.
 - **Dados preservados:** áudio permanece guardado mesmo após falha e só é apagado após aprovação; o rascunho nunca é publicado automaticamente e uma resposta tardia não substitui ata aprovada.
-- **Pontos por decidir:** a arquitetura fixa partes de até 25 MB para a API de transcrição, mas não o limite total de upload nem os formatos aceites. `413` e `415` estão previstos no contrato, mas os valores/lista ainda não estão definidos. A DoR fica pendente até confirmação.
+- **Pontos por decidir:** a implementação propõe MP3, M4A e WAV até 200 MB, gravações até 3 horas e partes de até 15 minutos e 25 MB. O limite e os formatos não foram fixados pela arquitetura; `413` e `415` já constavam do contrato. Cinco tentativas totais permitem quatro esperas (1, 2, 4 e 8 minutos); o quinto intervalo de 16 minutos escrito acima só caberia antes de uma sexta tentativa. A equipa ainda tem de confirmar estas escolhas para fechar a DoR.
 - **Validação:** estados assíncronos, formato/tamanho após decisão, falha após 5 tentativas, áudio preservado, reenvio idempotente, isolamento por papel, anúncio de estados/erros com TalkBack e aviso de privacidade.
 
 ### US-24: Rever e aprovar a ata
@@ -213,6 +213,8 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 - **Subscrever no telemóvel:** a app do Google Calendar para Android não subscreve por URL, por isso a app não abre o `webcal://`: mostra o link com "Copiar" e "Partilhar" e instruções para Google Calendar, Apple Calendar e Outlook. O ecrã avisa que uma reunião nova pode demorar até um dia a aparecer, porque o Google Calendar pode demorar até um dia a atualizar um calendário subscrito.
 - **Validação:** feed válido (parse do `.ics`), um evento por reunião com `UID` estável, horas em UTC, só data, hora e local, reuniões `pendente` e `alternativo` incluídas, isolamento entre condomínios, 404 igual para token em falta, inválido, antigo ou de outro condomínio, 429 só para tokens inválidos, token válido sem 429, regenerar invalida o anterior, residente não regenera (403), 503 sem `SEGREDO_CALENDARIO` e token ausente do log do pedido ao feed. Sucesso: subscrito no Google Calendar ou Outlook com o URL público da VM. App: TalkBack em PT-PT (gestos, ativação e anúncio dos erros).
 
+**Resultado:** proposta preparada na aula PL de 2026-11-26 e registada no PR #132. DoR da US-29 cumprida a 2026-11-30, aprovada por Pedro Costa na revisão desse PR. Alterações posteriores, feitas na revisão do PR #166: ver [us-29.md](us-29.md#alterações-depois-da-revisão-do-pr-166).
+
 ### US-18: Fila local sem Internet
 
 [Wireframe](design/us-18.html) ([PNG](design/us-18.png)) proposto. Os pontos seguintes são propostas para validação da equipa.
@@ -298,3 +300,9 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 - **Nomes da pipeline:** no mesmo item, os workflows passam a numerados pela ordem do fluxo, os jobs ao formato `Área: o quê` e todos os passos têm nome, porque os nomes antigos não diziam o que cada workflow faz. Os nomes dos jobs são os das verificações obrigatórias da `main`; `Pipeline: testes dos scripts` passa também a obrigatória.
 
 **Resultado:** DoR do T-08 cumprida, aprovada por Pedro Soares com a concordância dos participantes.
+
+## 2026-11-29: verificação documental da US-10
+
+Leonardo Costa informou que a decisão sobre MP3/M4A/WAV, 200 MB, 3 horas, partes de até 15 minutos e 25 MB, 5 tentativas com 4 esperas (1, 2, 4 e 8 minutos) e as diferenças ao wireframe ocorreu em 2026-11-19, com Pedro Costa, Pedro Soares, Luis Santos, Marco Garcia e Leonardo Costa. O registo original de 2026-11-19, preservado acima, lista apenas os três primeiros e deixa os limites por decidir. Ainda faltam confirmações individuais de Pedro Costa, Pedro Soares, Luis Santos e Marco Garcia para corrigir essa ata e registar a aprovação da equipa. Até lá, a DoR da US-10 permanece pendente no [Sprint Backlog](backlog.md).
+
+A escuta dos dois anúncios do TalkBack em PT-PT foi confirmada separadamente por Leonardo Costa em 2026-11-26 nas [evidências da US-10](us-10.md#talkback).

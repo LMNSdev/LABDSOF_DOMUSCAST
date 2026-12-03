@@ -6,6 +6,7 @@
 # Espera na mesma pasta: docker-compose.prod.yml e Caddyfile (copiados pela pipeline).
 # No primeiro deploy cria o .env com uma password aleatória para o PostgreSQL;
 # depois nunca a altera (o volume da base de dados já foi criado com ela).
+# O mesmo para o SEGREDO_CALENDARIO (US-29), acrescentado se ainda não existir.
 # SKIP_PULL=1 usa uma imagem que já exista localmente (só para testes manuais).
 set -euo pipefail
 
@@ -23,6 +24,13 @@ if [ ! -f .env ]; then
   echo "Criado .env com uma password nova para o PostgreSQL."
 fi
 chmod 600 .env
+
+# US-29: segredo do HMAC dos links do feed iCal. Criado uma vez e nunca alterado:
+# mudá-lo invalida os links de calendário de todos os condomínios.
+if ! grep -q '^SEGREDO_CALENDARIO=' .env; then
+  printf 'SEGREDO_CALENDARIO=%s\n' "$(openssl rand -hex 32)" >> .env
+  echo "Acrescentado ao .env um SEGREDO_CALENDARIO novo."
+fi
 
 # A versão em uso também fica no .env, para que comandos manuais na VM
 # (docker compose ps/logs/restart) funcionem sem indicar IMAGE_TAG.
