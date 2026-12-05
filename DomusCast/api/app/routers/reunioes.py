@@ -10,9 +10,9 @@ from datetime import datetime, timezone
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import AwareDatetime
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
@@ -26,18 +26,50 @@ FUSO = ZoneInfo("Europe/Lisbon")
 JOB_PUBLICAR = "publicar_calendario"
 
 
-@router.post("", response_model=schemas.ReuniaoOut, status_code=201)
+def _por_chave(db: Session, condominio_id: int, chave: str) -> models.Reuniao | None:
+    return (
+        db.query(models.Reuniao)
+        .filter(
+            models.Reuniao.condominio_id == condominio_id,
+            models.Reuniao.idempotency_key == chave,
+        )
+        .first()
+    )
+
+
+@router.post(
+    "",
+    response_model=schemas.ReuniaoOut,
+    status_code=201,
+    responses={200: {"description": "Reenvio com a mesma Idempotency-Key: a reunião já criada."}},
+)
 def criar_reuniao(
     dados: schemas.ReuniaoCreate,
+    response: Response,
+    idempotency_key: Annotated[
+        str, Header(alias="Idempotency-Key", min_length=1, max_length=64)
+    ],
     admin: Annotated[models.Administrador, Depends(admin_do_pedido)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    """US-13: agenda uma reunião no futuro, com a publicação no calendário pendente."""
+    """US-13: agenda uma reunião no futuro, com a publicação no calendário pendente.
+
+    US-18: 201 com a reunião nova; 200 com a mesma reunião num reenvio com a mesma
+    `Idempotency-Key` no mesmo condomínio, sem outra reunião nem outro job.
+    """
+    try:
+        existente = _por_chave(db, admin.condominio_id, idempotency_key)
+    except OperationalError as exc:
+        raise indisponivel() from exc
+    if existente is not None:
+        response.status_code = 200
+        return existente
     reuniao = models.Reuniao(
         condominio_id=admin.condominio_id,
         data_hora=dados.data_hora,
         local=dados.local,
         estado_sync=models.EstadoSyncReuniao.pendente,
+        idempotency_key=idempotency_key,
     )
     try:
         db.add(reuniao)
@@ -50,6 +82,14 @@ def criar_reuniao(
             )
         )
         db.commit()
+    except IntegrityError:
+        # Dois pedidos simultâneos com a mesma chave: devolve a que ficou gravada.
+        db.rollback()
+        existente = _por_chave(db, admin.condominio_id, idempotency_key)
+        if existente is None:
+            raise
+        response.status_code = 200
+        return existente
     except OperationalError as exc:
         db.rollback()
         raise indisponivel() from exc

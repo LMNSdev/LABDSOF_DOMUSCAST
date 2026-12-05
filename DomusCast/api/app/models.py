@@ -303,9 +303,19 @@ class Reuniao(Base):
         onupdate=func.now(),
         nullable=False,
     )
+    # US-18: a fila local reenvia com a mesma chave; nula nas reuniões anteriores.
+    idempotency_key = Column(String(64), nullable=True)
 
     condominio = relationship("Condominio", back_populates="reunioes")
     atas = relationship("Ata", back_populates="reuniao")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "condominio_id",
+            "idempotency_key",
+            name="uq_reuniao_condominio_idempotency_key",
+        ),
+    )
 
 
 class Ata(Base):

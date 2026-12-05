@@ -165,7 +165,7 @@ def _agendar(api, condominio) -> dict:
     data_hora = (datetime.now(timezone.utc) + timedelta(days=7)).replace(microsecond=0)
     r = api.post(
         "/reunioes",
-        headers=_auth(condominio["admin"]),
+        headers={**_auth(condominio["admin"]), "Idempotency-Key": uuid4().hex},
         json={"data_hora": data_hora.isoformat(), "local": f"Sala E2E {uuid4().hex[:6]}"},
     )
     assert r.status_code == 201, r.text
