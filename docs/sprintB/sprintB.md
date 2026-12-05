@@ -58,11 +58,12 @@ Estado a 2026-12-05, um dia antes do fim do sprint. Um item só conta como feito
 | US-10 | Transcrição de ata por IA | 3 | Should | Leonardo Costa | [#130](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/130) (03/12) | [us-10.md](us/us-10.md) | Com reservas |
 | US-13 | Agendar reunião | 1 | Should | Pedro Soares | [#124](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/124) (21/11) | [us-13.md](us/us-13.md) | Cumprida |
 | US-24 | Rever e aprovar a ata | 2 | Should | Marco Garcia | [#170](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/170) (05/12) | [us-24.md](us/us-24.md) | Cumprida |
+| US-27 | Ver reuniões e lembrete local | 2 | Should | Luis Santos | [#169](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/169) (05/12) | [us-27.md](us/us-27.md) | Cumprida |
 | US-28 | Publicar reunião no calendário externo | 3 | Should | Pedro Soares | [#129](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/129) (26/11) | [us-28.md](us/us-28.md) | Cumprida |
 | US-29 | Feed iCal do condomínio | 2 | Should | Marco Garcia | [#166](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/166) (03/12) | [us-29.md](us/us-29.md) | Cumprida |
 | T-08 | Relatórios dos testes e cobertura nos resultados da pipeline | 1 | Should | Pedro Soares | [#161](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/161) (30/11) | [Refinamento](refinamento.md#t-08-relatórios-dos-testes-e-cobertura-nos-resultados-da-pipeline) | Cumprida |
 
-**Total:** 32 dos 38 SP do [Sprint Backlog](backlog.md). Os 16 SP Must estão todos feitos, a que se juntam 11 dos 17 SP Should e os 5 SP dos itens técnicos (T-06 a T-08, acrescentados a 2026-11-27). São 14 das 17 user stories e os 3 itens técnicos. A US-31 passou para o Sprint C a 2026-12-05 ([refinamento](refinamento.md#2026-12-05)).
+**Total:** 34 dos 38 SP do [Sprint Backlog](backlog.md). Os 16 SP Must estão todos feitos, a que se juntam 13 dos 17 SP Should e os 5 SP dos itens técnicos (T-06 a T-08, acrescentados a 2026-11-27). São 15 das 17 user stories e os 3 itens técnicos. A US-31 passou para o Sprint C a 2026-12-05 ([refinamento](refinamento.md#2026-12-05)).
 
 ### Reservas à DoD
 
@@ -74,11 +75,10 @@ As diferenças face ao wireframe da US-03, da US-22 e da US-10, e os valores imp
 
 | ID | Resumo | SP | Prioridade | Responsável | Estado a 2026-12-05 |
 |---|---|---|---|---|---|
-| US-18 | Fila local sem internet | 3 | Should | Sem responsável | Por começar |
+| US-18 | Fila local sem internet | 3 | Should | Luis Santos | Em revisão no [#177](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/177) ([daily de 05/12](daily-log.md#2026-12-05)) |
 | US-25 | Ata manual (fallback não-IA) | 1 | Should | Marco Garcia | Em revisão no [#175](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/175), com a DoR aprovada a 05/12; a US-24, de que dependia, já está na `main` |
-| US-27 | Ver reuniões e lembrete local | 2 | Should | Luis Santos | Em branch (`feat/us-27-ver-reunioes-e-lembrete-local`), ainda fora da `main` |
 
-Faltam 6 SP, todos Should. O que não cumprir a DoD a 2026-12-06 entra no topo do Sprint C, antes das Could, como está no [ponto de partida do Sprint C Backlog](../sprintC/backlog.md#ponto-de-partida).
+Faltam 4 SP, todos Should. O que não cumprir a DoD a 2026-12-06 entra no topo do Sprint C, antes das Could, como está no [ponto de partida do Sprint C Backlog](../sprintC/backlog.md#ponto-de-partida).
 
 ## Create Sprint C backlog (ensuring Definition of Ready)
 

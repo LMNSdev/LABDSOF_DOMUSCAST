@@ -340,9 +340,9 @@ A escuta dos dois anúncios do TalkBack em PT-PT foi confirmada separadamente po
 
 ## 2026-12-05
 
-**Participantes:** Pedro Costa, Pedro Soares, Luis Santos, Marco Garcia e Leonardo Costa. A US-24 e a US-25 foram aprovadas por Pedro Costa na revisão do PR #170 e do PR #175 (Marco Garcia); a US-27, na revisão do PR #169 (Luis Santos).
+**Participantes:** Pedro Costa, Pedro Soares, Luis Santos, Marco Garcia e Leonardo Costa. A US-24 e a US-25 foram aprovadas por Pedro Costa na revisão do PR #170 e do PR #175 (Marco Garcia); a US-27 e a US-18, na revisão do PR #169 e do PR #177 (Luis Santos).
 
-**Objetivo:** aprovar o que ficou pendente nas histórias já integradas (as diferenças face ao wireframe da US-03, da US-22 e da US-10, e os valores implementados na US-10), fechar a DoR da US-24 e da US-25, revistas no PR #170 e no PR #175 (o limite do texto, o que a implementação acrescentou ao contrato e as diferenças face ao wireframe), a da US-27, revista no PR #169 (os pontos em aberto da proposta de 2026-12-01 e as diferenças face ao wireframe), e a da US-31, e decidir em que sprint fica a US-31, a um dia do fim do Sprint B.
+**Objetivo:** aprovar o que ficou pendente nas histórias já integradas (as diferenças face ao wireframe da US-03, da US-22 e da US-10, e os valores implementados na US-10), fechar a DoR da US-24 e da US-25, revistas no PR #170 e no PR #175 (o limite do texto, o que a implementação acrescentou ao contrato e as diferenças face ao wireframe), a da US-27, revista no PR #169 (os pontos em aberto da proposta de 2026-12-01 e as diferenças face ao wireframe), a da US-18, revista no PR #177 (as diferenças face à proposta de 2026-11-26 e os pontos que a revisão deixou para a equipa), e a da US-31, e decidir em que sprint fica a US-31, a um dia do fim do Sprint B.
 
 ### US-03: Consultar reportes
 
@@ -389,9 +389,20 @@ A escuta dos dois anúncios do TalkBack em PT-PT foi confirmada separadamente po
 - **Propostas de 2026-12-01:** aprovadas como estão na [proposta da US-27](#us-27-ver-reuniões-e-lembrete-local), com o [wireframe](design/us-27.html) ([PNG](design/us-27.png)).
 - **Pontos que estavam em aberto:** aprovados como propostos. A antecedência é fixa em 24 horas, sem escolha do residente; o lembrete é só para o residente, porque o administrador agenda as reuniões e vê-as no seu separador; uma reunião a menos de 24 horas fica sem lembrete, mas aparece na lista.
 - **Atualizar a lista:** confirmado que a lista atualiza ao abrir o separador, ao voltar à app e ao puxar para baixo, sem trocar a lista pelo indicador de carregamento do ecrã inteiro (correções da revisão do PR #169).
-- **Diferenças ao wireframe:** aprovadas as que estão no [us-27.md do PR #169](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/169): "Abrir definições" depois de uma recusa, anunciado ao leitor de ecrã; "Lembrete a ..." nos cartões da lista guardada só com a autorização dada; e uma resposta da API que não é a lista tratada como falha (lista guardada ou "Tentar novamente").
+- **Diferenças ao wireframe:** aprovadas as que estão no [us-27.md](us/us-27.md#desenho-da-interface): "Abrir definições" depois de uma recusa, anunciado ao leitor de ecrã; "Lembrete a ..." nos cartões da lista guardada só com a autorização dada; e uma resposta da API que não é a lista tratada como falha (lista guardada ou "Tentar novamente").
 
 **Resultado:** DoR da US-27 cumprida, aprovada por Pedro Costa na revisão do PR #169, registada depois da implementação, que já seguia estas propostas.
+
+### US-18: Fila local sem Internet
+
+- **Proposta de 2026-11-26:** aprovada como está na [proposta da US-18](#us-18-fila-local-sem-internet), com o [wireframe](design/us-18.html) ([PNG](design/us-18.png)) e os contratos.
+- **Diferenças da implementação:** aprovadas as que estão no [us-18.md do PR #177](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/177). O autor fica guardado como o papel e o SHA-256 da credencial, porque as sessões no telemóvel não têm o id da identidade nem do administrador. Os reportes da fila antiga ficam com o autor vazio e passam a ser do residente no primeiro envio. O detalhe do reporte sem ligação a partir da lista guardada fica por fazer.
+- **`Idempotency-Key` obrigatória em `POST /reunioes`:** aprovada, como em `POST /reportes`. Um APK anterior recebe `422` ao agendar uma reunião; é aceitável porque só há instalações de teste e a pipeline publica o APK novo no mesmo deploy da API.
+- **A mesma chave com outros dados:** aprovado `422 idempotency_key_reutilizada` quando a data ou o local não são os do primeiro pedido, sem mudar a reunião.
+- **Áudio na fila:** aprovado um ciclo de envio próprio, para um upload lento ou pendurado não atrasar os reportes e as reuniões, e um limite de 30 minutos por envio (200 MB a 1 Mbit/s demoram cerca de 27), que conta como falha transitória.
+- **Arquitetura:** 8.3 (`reuniao.idempotency_key`) e 8.4 (`Idempotency-Key` em `POST /reunioes`) do [sprintA.md](../sprintA/sprintA.md) atualizados no PR #177.
+
+**Resultado:** DoR da US-18 cumprida, aprovada por Pedro Costa na revisão do PR #177, registada depois da implementação, que já seguia estas propostas. A DoD só fica cumprida depois da validação no emulador (modo de avião, API parada a meio e TalkBack).
 
 ### US-31: Modo degradado visível
 
