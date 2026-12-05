@@ -117,3 +117,21 @@ Facilitada por Luis Santos.
 | Pedro Costa | Implementou a US-22 (#83) com a DoR e a documentação; PR #163 integrado, o que fechou a #83. Aprovou os PRs #132, #161, #162 e #165 | Pegar na US-18 (#94) ou na US-31 (#95), que ainda não têm responsável | Nenhum reportado |
 | Marco Garcia | Refinamento do Sprint B de 26/11 (#134): propostas da US-29, da US-18 e da US-31, PR #132 integrado a 01/12. US-29 (#92): implementação, testes e evidências, PR #166 aberto | Corrigir os dois pontos da revisão do #166 e integrá-lo; abrir os PRs da US-24 (#89) e da US-25 (#90) | A US-24 e a US-25 dependem da US-10 (#130), ainda por integrar |
 | Leonardo Costa | US-10 (#88): integrou a `main` e separou a proposta da aprovação da DoR (29/11); 6.ª revisão do PR #130 a 30/11 | Resolver os conflitos do #130 com a `main` e os três pontos da 6.ª revisão | Nenhum reportado |
+
+## 2026-12-05
+
+Registada por Luis Santos, só com dados do GitHub.
+
+"Ontem" resume a atividade de cada pessoa no GitHub (commits, PRs, revisões e issues) desde a daily de 01/12; "Hoje" indica o que cada pessoa tem atribuído no GitHub. Horas de Lisboa.
+
+| Pessoa | Ontem | Hoje | Bloqueios |
+|---|---|---|---|
+| Luis Santos | 02/12: PR #169 (US-27, #93), aberto às 02:09; revisões dos PRs #130 (US-10) e #166 (US-29) e commits com as correções dessas revisões. 03/12: aprovou e integrou o #130 (02:08), o que fechou a #88, e o #166 (02:20), o que fechou a #92. 04/12: aprovou e integrou o #173 (dependências da API); integrou o #167 (refinamento da US-27) e o #168 (daily de 01/12); revisão do #170 (US-24) com alterações pedidas. 05/12: correções das duas revisões do #169, com a `main` integrada; PR #174 (CI da `main`), aberto às 16:30 | Atribuído: US-27 (#93), US-18 (#94) e este registo (#106); Sprint C: US-19 (#146) e US-30 (#147). PRs abertos: #169 e #174 | Desde 04/12 às 18:52, o job "API: lint, dependências e testes" falha na `main`: a 1.46.0 do `opentelemetry-api`, dependência sem versão fixa do FastAPI, partia os testes. O #174 fixa a versão e precisa de uma aprovação. A DoR da US-27 e as diferenças face ao wireframe esperam a aprovação da equipa. A US-18 ainda não começou e a DoR não está aprovada |
+| Pedro Soares | 03/12: issue #171 e PR #172 (Sprint C redistribuído para reduzir dependências entre pessoas), integrado às 19:49 | Sprint C: T-03 (#152), T-04 (#153) e T-05 (#151) | Nenhum reportado |
+| Pedro Costa | 03/12: aprovou e integrou o PR #172 (19:45 e 19:49). 05/12: revisão do #169 (US-27) com alterações pedidas (11:19); commit no #170 (US-24) com a DoR aprovada e as correções da revisão (17:04); aprovou e integrou o #170 (17:22 e 17:26), o que fechou a #89 | Sprint C: US-32 (#135), US-06 (#138) e US-14 (#139). Rever as correções do #169 | Nenhum reportado |
+| Marco Garcia | 03/12: US-24 (#89), documentação e TalkBack, PR #170 aberto às 18:31; US-25 (#90) atualizada com a `main`. 05/12: correções da revisão do #170 (16:18), integrado às 17:26; US-25 atualizada e PR #175 aberto às 17:43 | Atribuído: US-25 (#90), PR #175; Sprint C: US-11 (#136), US-17 (#137), US-26 (#140), US-34 (#143), US-16 (#144), US-21 (#149) e US-08 (#150) | Nenhum reportado |
+| Leonardo Costa | Sem atividade no GitHub desde a daily de 01/12. O PR #130 (US-10) foi integrado a 03/12, o que fechou a #88 | Sprint C: T-01 (#141), T-02 (#142), US-12 (#145) e US-33 (#148) | Nenhum reportado |
+
+**Transportada para o Sprint C:** US-31 (#95), ainda sem responsável (indicado pelo Pedro Costa na revisão do PR #176).
+
+**Fim do Sprint B:** a equipa comprometeu-se a fechar o Sprint B Backlog até 2026-12-06 ([Sprint C Backlog](../sprintC/backlog.md)). Faltam a US-27 (#169 em revisão), a US-25 (#175 em revisão) e a US-18 (#177 em revisão). O que não cumprir a DoD nessa data fica registado na retrospetiva e entra no topo do Sprint C.

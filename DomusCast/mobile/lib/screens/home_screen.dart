@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../local/envio_fila.dart';
+import '../local/lembretes.dart';
 import '../local/queue_db.dart';
 import '../local/reportes_cache.dart';
+import '../local/reunioes_cache.dart';
 import '../services/api_service.dart';
 import '../services/sessao_admin.dart';
 import '../services/sessao_residente.dart';
@@ -38,6 +40,12 @@ class HomeScreen extends StatefulWidget {
   final CacheReportes? cacheReportes;
   final Separador separadorInicial;
 
+  /// Lembretes das reuniões do residente (US-27); o plugin, se nulo.
+  final Lembretes? lembretes;
+
+  /// Lista de reuniões guardada no telemóvel (US-28); o SQLite, se nula.
+  final CacheReunioes? cacheReunioes;
+
   const HomeScreen({
     super.key,
     required this.api,
@@ -47,6 +55,8 @@ class HomeScreen extends StatefulWidget {
     this.fila,
     this.cacheReportes,
     this.separadorInicial = Separador.reportes,
+    this.lembretes,
+    this.cacheReunioes,
   });
 
   @override
@@ -69,6 +79,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       : EnvioFila(fila: _fila, api: widget.api, sessao: _sessaoEnvio);
   Timer? _novaTentativa;
   bool _emSegundoPlano = false;
+
+  /// O Reportes, o Reuniões e o envio da fila podem receber o 401 ao mesmo tempo.
   bool _removido = false;
 
   @override
@@ -77,6 +89,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _fila.guardados.addListener(_enviarFila);
     _enviarFila();
+    // US-27: tocar num lembrete (também quando abriu a app) mostra as reuniões.
+    abrirReunioesPedido.addListener(_abrirReunioes);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _abrirReunioes());
   }
 
   @override
@@ -127,13 +142,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final ValueNotifier<bool> _reportesAtivos =
       ValueNotifier(_separadores[_atual] == Separador.reportes);
 
+  /// O separador Reuniões só pede a autorização dos lembretes quando está visível.
+  late final ValueNotifier<bool> _reunioesAtivas =
+      ValueNotifier(_separadores[_atual] == Separador.reunioes);
+
+  late final Lembretes _lembretes = widget.lembretes ?? PluginLembretes.instancia;
+  late final CacheReunioes _cacheReunioes = widget.cacheReunioes ?? SqliteCacheReunioes();
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _fila.guardados.removeListener(_enviarFila);
     _novaTentativa?.cancel();
+    abrirReunioesPedido.removeListener(_abrirReunioes);
     _reportesAtivos.dispose();
+    _reunioesAtivas.dispose();
     super.dispose();
+  }
+
+  void _abrirReunioes() {
+    if (!abrirReunioesPedido.value || !mounted) return;
+    abrirReunioesPedido.value = false;
+    final i = _separadores.indexOf(Separador.reunioes);
+    if (i != _atual) _escolher(i);
   }
 
   Widget _raiz(Separador s) => switch (s) {
@@ -154,7 +185,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             credencialResidente: widget.sessaoResidente?.credencial,
             condominioId: widget.sessao?.condominioId,
             fila: _fila,
+            cache: _cacheReunioes,
+            lembretes: _lembretes,
             onAcessoRemovido: widget.sessao == null ? _acessoRemovido : null,
+            ativo: _reunioesAtivas,
           ),
         Separador.avisos => const SizedBox.shrink(),
         Separador.condominio => CondominioScreen(api: widget.api, sessao: widget.sessao!),
@@ -185,17 +219,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       };
 
   /// US-23: a API deixou de aceitar a credencial do residente. Apaga-a e mostra
-  /// o aviso em vez da app. US-18: os itens por enviar desta identidade ficam
-  /// recusados no telemóvel, e o aviso diz quantos.
+  /// o aviso em vez da app. Quem saiu do prédio deixa de ser avisado das
+  /// assembleias (US-27): os lembretes são cancelados e a lista de reuniões
+  /// guardada é apagada. US-18: os itens por enviar desta identidade ficam
+  /// recusados no telemóvel, o aviso diz quantos, e a lista de reportes guardada
+  /// desta sessão é apagada.
   Future<void> _acessoRemovido() async {
     if (_removido) return;
     _removido = true;
     _novaTentativa?.cancel();
     final store = widget.storeResidente ?? SeguraSessaoResidenteStore();
     await store.apagar();
+    try {
+      await _lembretes.cancelarTodos();
+    } catch (_) {
+      // Sem notificações neste telemóvel: não há lembretes a cancelar.
+    }
+    await _cacheReunioes.apagar(kListaResidente);
     final sessao = _sessaoEnvio;
     var itens = 0;
-    // A pessoa deixou de ter acesso aos reportes do condomínio: a lista guardada sai.
     if (sessao != null) unawaited(_cacheReportes.apagarSessao(sessao.autor));
     try {
       if (sessao != null) itens = await recusarDoAutor(_fila, sessao);
@@ -219,6 +261,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     setState(() => _atual = i);
     _reportesAtivos.value = _separadores[i] == Separador.reportes;
+    _reunioesAtivas.value = _separadores[i] == Separador.reunioes;
   }
 
   /// "Voltar" do Android: fecha o ecrã aberto no separador; no início de outro
@@ -230,6 +273,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } else if (_atual != 0) {
       setState(() => _atual = 0);
       _reportesAtivos.value = true;
+      _reunioesAtivas.value = false;
     } else {
       SystemNavigator.pop();
     }
