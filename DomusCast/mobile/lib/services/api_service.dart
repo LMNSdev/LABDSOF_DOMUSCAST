@@ -343,19 +343,26 @@ class ApiService {
   static const timeoutReunioes = Duration(seconds: 15);
 
   /// Agenda uma reunião (administrador). [dataHora] é enviada em UTC, com fuso.
+  /// US-18: [idempotencyKey] é a mesma em cada reenvio da mesma reunião; a API
+  /// devolve 201 com a reunião nova ou 200 com a que já tinha criado.
   /// Erros: 403 residente, 422 data no passado ou local inválido, 503 base de dados.
   Future<Map<String, dynamic>> agendarReuniao({
     required String credencial,
     required DateTime dataHora,
     required String local,
+    required String idempotencyKey,
   }) async {
     final r = await _client.post(
       Uri.parse('$baseUrl/reunioes'),
-      headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+      headers: {
+        ..._auth(credencial),
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey,
+      },
       body: jsonEncode(
           {'data_hora': dataHora.toUtc().toIso8601String(), 'local': local}),
     );
-    return _corpo(r, 201) as Map<String, dynamic>;
+    return _corpo(r, r.statusCode == 200 ? 200 : 201) as Map<String, dynamic>;
   }
 
   // --- US-10: transcrição privada da ata -----------------------------------

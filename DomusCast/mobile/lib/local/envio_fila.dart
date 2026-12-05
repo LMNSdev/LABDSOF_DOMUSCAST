@@ -1,0 +1,211 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+
+import '../services/api_service.dart';
+import 'queue_db.dart';
+
+/// Motivo dos itens de um residente cuja identidade foi removida (US-23).
+const kMotivoAcessoRemovido = 'O seu acesso foi removido.';
+
+/// Motivo dos itens de um administrador cuja credencial deixou de ser aceite.
+const kMotivoSessaoInvalida = 'A sessão de administrador já não é válida.';
+
+/// Tempo máximo à espera de cada reporte ou reunião. O áudio não tem, porque
+/// 200 MB numa rede lenta podem demorar minutos (como na US-10).
+const kTimeoutEnvio = Duration(seconds: 30);
+
+/// A sessão que envia a fila. A fila guarda [autor] em vez da credencial, que
+/// fica só no armazenamento seguro: o papel e o SHA-256 da credencial. Uma nova
+/// identidade no mesmo telemóvel (outra credencial) é outro autor.
+@immutable
+class SessaoEnvio {
+  final String credencial;
+  final bool administrador;
+
+  const SessaoEnvio({required this.credencial, required this.administrador});
+
+  String get autor =>
+      '${administrador ? 'administrador' : 'residente'}:'
+      '${sha256.convert(utf8.encode(credencial)).toString().substring(0, 32)}';
+}
+
+@immutable
+class ResultadoEnvio {
+  /// A API recusou a credencial (401): os itens deste autor ficaram recusados.
+  final bool acessoRemovido;
+
+  /// Uma falha transitória (rede, 5xx, 408, 429) parou o envio de algum tipo.
+  final bool falhaTransitoria;
+
+  const ResultadoEnvio({this.acessoRemovido = false, this.falhaTransitoria = false});
+}
+
+/// Envia a fila de uma sessão: por tipo, cada um pela ordem de criação, só os
+/// itens desta sessão e um só envio de cada vez.
+///
+/// - Falha transitória (sem ligação, timeout, TLS, 5xx, 408, 429): para o envio
+///   desse tipo; o item volta a ser tentado na vez seguinte, sem perder a vez.
+/// - Recusa definitiva (outro 4xx): o item fica `recusado` com o motivo da API e
+///   o envio continua com o seguinte.
+/// - 401: todos os itens pendentes desta sessão ficam recusados e o envio para.
+class EnvioFila {
+  final FilaLocal fila;
+  final ApiService api;
+  final SessaoEnvio sessao;
+
+  EnvioFila({required this.fila, required this.api, required this.sessao});
+
+  Future<ResultadoEnvio>? _emCurso;
+  bool _repetir = false;
+
+  /// Com um envio a decorrer, não começa outro: o que está a decorrer dá mais
+  /// uma volta no fim, para apanhar o que foi guardado entretanto.
+  Future<ResultadoEnvio> enviar() {
+    final emCurso = _emCurso;
+    if (emCurso != null) {
+      _repetir = true;
+      return emCurso;
+    }
+    final ciclo = _ciclo();
+    _emCurso = ciclo;
+    ciclo.whenComplete(() {
+      if (identical(_emCurso, ciclo)) _emCurso = null;
+    }).ignore();
+    return ciclo;
+  }
+
+  Future<ResultadoEnvio> _ciclo() async {
+    try {
+      ResultadoEnvio resultado;
+      do {
+        _repetir = false;
+        resultado = await _umaVolta();
+      } while (_repetir && !resultado.acessoRemovido && !resultado.falhaTransitoria);
+      return resultado;
+    } catch (e) {
+      // Ex.: o SQLite falhou. Nada sai da fila; tenta de novo na vez seguinte.
+      debugPrint('US-18: envio da fila interrompido (${e.runtimeType})');
+      return const ResultadoEnvio(falhaTransitoria: true);
+    }
+  }
+
+  Future<ResultadoEnvio> _umaVolta() async {
+    if (!sessao.administrador) await fila.adotar(sessao.autor);
+    var transitoria = false;
+    for (final tipo in TipoFila.values) {
+      final itens = [
+        for (final i in await fila.itens(tipo: tipo))
+          if (i.autor == sessao.autor && i.estado == EstadoItem.pendente) i,
+      ];
+      for (final item in itens) {
+        final falha = await _enviarItem(item);
+        if (falha == _Falha.acesso) {
+          await _recusarTodos();
+          return const ResultadoEnvio(acessoRemovido: true);
+        }
+        if (falha == _Falha.transitoria) {
+          transitoria = true;
+          break;
+        }
+      }
+    }
+    return ResultadoEnvio(falhaTransitoria: transitoria);
+  }
+
+  Future<void> _recusarTodos() => recusarDoAutor(fila, sessao);
+
+  /// `null` se o item foi enviado ou recusado; senão, o tipo de falha.
+  Future<_Falha?> _enviarItem(ItemFila item) async {
+    try {
+      await _pedido(item);
+    } on ApiException catch (e) {
+      if (e.statusCode == 401) return _Falha.acesso;
+      if (e.statusCode >= 500 || e.statusCode == 408 || e.statusCode == 429) {
+        return _Falha.transitoria;
+      }
+      await fila.recusar(item, e.mensagem ?? 'Recusado pelo servidor (${e.statusCode}).');
+      return null;
+    } on ArgumentError catch (e) {
+      // Validação da app (ex.: formato do áudio): reenviar dava o mesmo erro.
+      await fila.recusar(item, '${e.message}');
+      return null;
+    } on FileSystemException {
+      await fila.recusar(item, 'O ficheiro já não está no telemóvel.');
+      return null;
+    } catch (_) {
+      // Sem ligação, timeout, TLS ou resposta que não é JSON: tenta mais tarde.
+      return _Falha.transitoria;
+    }
+    await descartar(fila, item);
+    return null;
+  }
+
+  Future<void> _pedido(ItemFila item) async {
+    final d = item.dados;
+    switch (item.tipo) {
+      case TipoFila.reporte:
+        await api
+            .criarReporte(
+              credencial: sessao.credencial,
+              descricao: d['descricao'] as String,
+              fotoBytes: d['foto'] as Uint8List?,
+              fotoNome: d['foto_nome'] as String?,
+              fotoAlt: d['foto_alt'] as String?,
+              mostrarNome: d['mostrar_nome'] == true,
+              idempotencyKey: d['idempotency_key'] as String,
+            )
+            .timeout(kTimeoutEnvio);
+      case TipoFila.reuniao:
+        await api
+            .agendarReuniao(
+              credencial: sessao.credencial,
+              dataHora: DateTime.parse(d['data_hora'] as String),
+              local: d['local'] as String,
+              idempotencyKey: d['idempotency_key'] as String,
+            )
+            .timeout(kTimeoutEnvio);
+      case TipoFila.audio:
+        final ficheiro = File(d['ficheiro'] as String);
+        final tamanho = await ficheiro.length();
+        // Reenviar o mesmo áudio é seguro: a US-10 compara o SHA-256 e devolve a mesma ata.
+        await api.carregarAudioAta(
+          reuniaoId: d['reuniao_id'] as int,
+          credencial: sessao.credencial,
+          audio: AudioAta(nome: d['nome'] as String, tamanho: tamanho, abrirStream: ficheiro.openRead),
+        );
+    }
+  }
+}
+
+enum _Falha { transitoria, acesso }
+
+/// A credencial de [sessao] deixou de ser aceite (401): os itens pendentes dela
+/// ficam recusados e no telemóvel. Devolve quantos itens dela ficaram na fila.
+Future<int> recusarDoAutor(FilaLocal fila, SessaoEnvio sessao) async {
+  final motivo = sessao.administrador ? kMotivoSessaoInvalida : kMotivoAcessoRemovido;
+  var n = 0;
+  for (final i in await fila.itens()) {
+    if (i.autor != sessao.autor) continue;
+    n++;
+    if (i.estado == EstadoItem.pendente) await fila.recusar(i, motivo);
+  }
+  return n;
+}
+
+/// Tira o item da fila e apaga a cópia do áudio (depois de enviado, ou quando
+/// o utilizador o remove em "Por enviar").
+Future<void> descartar(FilaLocal fila, ItemFila item) async {
+  await fila.remover(item);
+  final ficheiro = item.dados['ficheiro'];
+  if (item.tipo == TipoFila.audio && ficheiro is String) {
+    try {
+      await File(ficheiro).delete();
+    } on FileSystemException {
+      // Já não existia.
+    }
+  }
+}
