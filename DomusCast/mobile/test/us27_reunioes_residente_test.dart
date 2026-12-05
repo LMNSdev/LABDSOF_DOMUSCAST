@@ -457,7 +457,7 @@ void main() {
             api: api,
             sessaoResidente: sessao,
             storeResidente: MemoriaSessaoResidenteStore(sessao),
-            fila: MemoriaFilaReportes(),
+            fila: MemoriaFilaLocal(),
             lembretes: lembretes,
             cacheReunioes: cache,
           ),

@@ -59,13 +59,19 @@ class ApiService {
       if (filtro != 'todos') 'filtro': filtro,
       if (estado != null) 'estado': estado,
     };
-    final r = await _client.get(
-      Uri.parse('$baseUrl/reportes')
-          .replace(queryParameters: query.isEmpty ? null : query),
-      headers: credencial == null ? null : _auth(credencial),
-    );
+    final r = await _client
+        .get(
+          Uri.parse('$baseUrl/reportes')
+              .replace(queryParameters: query.isEmpty ? null : query),
+          headers: credencial == null ? null : _auth(credencial),
+        )
+        // US-18: uma API que não responde mostra a lista guardada, como na US-28.
+        .timeout(timeoutReportes);
     return (_corpo(r, 200) as List<dynamic>).cast<Map<String, dynamic>>();
   }
+
+  /// Tempo máximo à espera de `getReportes`.
+  static const timeoutReportes = Duration(seconds: 15);
 
   Future<Map<String, dynamic>> getReporte(int id, {String? credencial}) async {
     final r = await _client.get(
@@ -343,19 +349,26 @@ class ApiService {
   static const timeoutReunioes = Duration(seconds: 15);
 
   /// Agenda uma reunião (administrador). [dataHora] é enviada em UTC, com fuso.
+  /// US-18: [idempotencyKey] é a mesma em cada reenvio da mesma reunião; a API
+  /// devolve 201 com a reunião nova ou 200 com a que já tinha criado.
   /// Erros: 403 residente, 422 data no passado ou local inválido, 503 base de dados.
   Future<Map<String, dynamic>> agendarReuniao({
     required String credencial,
     required DateTime dataHora,
     required String local,
+    required String idempotencyKey,
   }) async {
     final r = await _client.post(
       Uri.parse('$baseUrl/reunioes'),
-      headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+      headers: {
+        ..._auth(credencial),
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey,
+      },
       body: jsonEncode(
           {'data_hora': dataHora.toUtc().toIso8601String(), 'local': local}),
     );
-    return _corpo(r, 201) as Map<String, dynamic>;
+    return _corpo(r, r.statusCode == 200 ? 200 : 201) as Map<String, dynamic>;
   }
 
   // --- US-10: transcrição privada da ata -----------------------------------

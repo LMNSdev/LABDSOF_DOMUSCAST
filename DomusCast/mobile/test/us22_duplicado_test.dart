@@ -272,7 +272,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: ReportesListScreen(
       api: api,
       credencial: 'residente',
-      fila: MemoriaFilaReportes(),
+      fila: MemoriaFilaLocal(),
     )));
     await tester.pumpAndSettle();
 

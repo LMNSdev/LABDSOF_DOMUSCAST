@@ -1,10 +1,17 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../local/envio_fila.dart';
+import '../local/queue_db.dart';
 import '../services/api_service.dart';
+
+/// US-18: aviso depois de guardar a reunião na fila, como o da US-02 para o reporte.
+const kSemLigacaoReuniaoGuardada =
+    'Sem ligação. A reunião fica guardada e é enviada quando a ligação voltar.';
 
 /// Escolhe a data ou a hora; substituído nos testes, onde os seletores não se usam.
 typedef EscolherData = Future<DateTime?> Function(BuildContext context, DateTime inicial);
@@ -18,20 +25,28 @@ String formatarData(DateTime d) => '${_dois(d.day)}/${_dois(d.month)}/${d.year}'
 /// US-13: o administrador agenda uma assembleia com data, hora e local (ecrãs 1 e 4
 /// do wireframe). A hora é a do telemóvel (Portugal) e vai para a API em UTC.
 ///
-/// Sem ligação, a reunião não fica guardada: a fila local é da US-18, por isso o
-/// ecrã não diz que ficou em fila. Devolve `true` ao fechar se a reunião foi criada.
+/// US-18: sem ligação, a reunião fica na fila local com a chave do pedido e é
+/// enviada quando a ligação voltar. Ao fechar devolve `true` se a reunião foi
+/// criada, `false` se ficou na fila e `null` se o formulário foi fechado. Com [dataHoraInicial] e [localInicial], abre
+/// preenchido ("Agendar de novo" de uma reunião recusada).
 class NovaReuniaoScreen extends StatefulWidget {
   final ApiService api;
   final String credencial;
+  final FilaLocal? fila;
   final EscolherData? escolherData;
   final EscolherHora? escolherHora;
+  final DateTime? dataHoraInicial;
+  final String? localInicial;
 
   const NovaReuniaoScreen({
     super.key,
     required this.api,
     required this.credencial,
+    this.fila,
     this.escolherData,
     this.escolherHora,
+    this.dataHoraInicial,
+    this.localInicial,
   });
 
   @override
@@ -48,6 +63,25 @@ class _NovaReuniaoScreenState extends State<NovaReuniaoScreen> {
   bool _aEnviar = false;
   String? _erro;
   bool _erroDeLigacao = false;
+  late final FilaLocal _fila = widget.fila ?? SqliteFilaLocal();
+
+  @override
+  void initState() {
+    super.initState();
+    final inicial = widget.dataHoraInicial?.toLocal();
+    if (inicial != null) {
+      _data = DateTime(inicial.year, inicial.month, inicial.day);
+      _hora = TimeOfDay(hour: inicial.hour, minute: inicial.minute);
+      _dataCtrl.text = formatarData(_data!);
+      _horaCtrl.text = '${_dois(inicial.hour)}:${_dois(inicial.minute)}';
+    }
+    _localCtrl.text = widget.localInicial ?? '';
+  }
+
+  static String _novaChave() {
+    final rng = Random.secure();
+    return [for (var i = 0; i < 16; i++) rng.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
+  }
 
   @override
   void dispose() {
@@ -113,12 +147,16 @@ class _NovaReuniaoScreenState extends State<NovaReuniaoScreen> {
       _erro = null;
       _erroDeLigacao = false;
     });
+    final chave = _novaChave();
     try {
-      await widget.api.agendarReuniao(
-        credencial: widget.credencial,
-        dataHora: _dataHora!,
-        local: _localCtrl.text.trim(),
-      );
+      await widget.api
+          .agendarReuniao(
+            credencial: widget.credencial,
+            dataHora: _dataHora!,
+            local: _localCtrl.text.trim(),
+            idempotencyKey: chave,
+          )
+          .timeout(kTimeoutEnvio);
       if (!mounted) return;
       Navigator.of(context).pop(true);
       return;
@@ -129,12 +167,37 @@ class _NovaReuniaoScreenState extends State<NovaReuniaoScreen> {
         _ => 'O serviço está indisponível. Tente novamente daqui a pouco.',
       });
     } on http.ClientException {
-      _mostrarErro(null);
+      await _semLigacao(chave);
     } on SocketException {
-      _mostrarErro(null);
+      await _semLigacao(chave);
     } on TimeoutException {
-      _mostrarErro(null);
+      await _semLigacao(chave);
     }
+  }
+
+  /// Ecrã 1 do wireframe da US-18: guarda na fila com a mesma chave (se o pedido
+  /// chegou à API, o reenvio devolve a mesma reunião) e fecha.
+  Future<void> _semLigacao(String chave) async {
+    try {
+      await _fila.guardar(
+        TipoFila.reuniao,
+        autor: SessaoEnvio(credencial: widget.credencial, administrador: true).autor,
+        dados: {
+          'data_hora': _dataHora!.toUtc().toIso8601String(),
+          'local': _localCtrl.text.trim(),
+          'idempotency_key': chave,
+        },
+      );
+    } catch (_) {
+      // Sem armazenamento local: mostra o erro de rede e os dados ficam no formulário.
+      _mostrarErro(null);
+      return;
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text(kSemLigacaoReuniaoGuardada)),
+    );
+    Navigator.of(context).pop(false);
   }
 
   /// Sem [mensagem], é o erro de rede do ecrã 4 do wireframe.

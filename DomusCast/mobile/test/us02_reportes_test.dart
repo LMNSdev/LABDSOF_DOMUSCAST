@@ -179,7 +179,7 @@ void main() {
         home: ReportesListScreen(
           api: api,
           credencial: 'credencial-residente',
-          fila: MemoriaFilaReportes(),
+          fila: MemoriaFilaLocal(),
         ),
       ),
     );
@@ -295,10 +295,10 @@ void main() {
     semantica.dispose();
   });
 
-  testWidgets('com foto, sem ligação fica no formulário e a nova tentativa reutiliza a chave',
+  testWidgets('com foto, sem ligação guarda o reporte e a foto na fila com a chave do pedido (US-18)',
       (tester) async {
     final chaves = <String>[];
-    final fila = MemoriaFilaReportes();
+    final fila = MemoriaFilaLocal();
     final bloqueio = Completer<void>();
     var tentativas = 0;
     final api = ApiService(
@@ -364,22 +364,15 @@ void main() {
     bloqueio.complete();
     await tester.pumpAndSettle();
 
-    expect(
-      find.textContaining('O reporte e a foto ficam no formulário'),
-      findsOneWidget,
-    );
-    expect(fila.linhas, isEmpty);
-    expect(find.text('Tentar novamente'), findsOneWidget);
-    expect(find.text('Fuga na garagem'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 4));
-    await tester.ensureVisible(find.text('Tentar novamente'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Tentar novamente'));
-    await tester.pumpAndSettle();
-
-    expect(tentativas, 2);
-    expect(chaves, hasLength(2));
-    expect(chaves[0], chaves[1]);
+    final item = (await fila.itens()).single;
+    expect(item.dados['descricao'], 'Fuga na garagem');
+    expect(item.dados['foto'], Uint8List.fromList([1, 2, 3]));
+    expect(item.dados['foto_nome'], 'foto.jpg');
+    expect(item.dados['foto_alt'], 'Poça no chão');
+    // A mesma chave: se o pedido chegou à API, o reenvio não cria outro reporte.
+    expect(item.dados['idempotency_key'], chaves.single);
+    expect(find.text(kSemLigacaoReporteGuardado), findsOneWidget);
+    expect(find.byType(NovoReporteScreen), findsNothing);
   });
 
   testWidgets('recusa foto acima de 5 MB', (tester) async {
@@ -455,7 +448,7 @@ void main() {
     );
     await tester.pumpWidget(MaterialApp(
       home: ReportesListScreen(
-          api: api, credencial: 'cred-1', fila: MemoriaFilaReportes()),
+          api: api, credencial: 'cred-1', fila: MemoriaFilaLocal()),
     ));
     await tester.pumpAndSettle();
 

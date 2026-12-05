@@ -316,7 +316,7 @@ def test_horas_vao_em_utc_com_sufixo_z(client, db):
     lisboa_verao = timezone(timedelta(hours=1))
     r = client.post(
         "/reunioes",
-        headers=_auth(admin),
+        headers={**_auth(admin), "Idempotency-Key": "feed-verao"},
         json={"data_hora": datetime(2030, 7, 1, 19, 0, tzinfo=lisboa_verao).isoformat(), "local": "Sala"},
     )
     assert r.status_code == 201

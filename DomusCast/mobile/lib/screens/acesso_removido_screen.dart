@@ -6,13 +6,26 @@ import 'ler_qr_screen.dart';
 
 /// US-23: o administrador removeu a identidade deste telemóvel.
 ///
-/// A app já apagou a credencial guardada. Os reportes por enviar ficam na fila
-/// local; a recusa desses envios é da US-18.
+/// A app já apagou a credencial guardada. US-18: os itens por enviar desta
+/// identidade ficam recusados na fila local ([itensGuardados]) e não são
+/// enviados com outra identidade.
 class AcessoRemovidoScreen extends StatelessWidget {
   final ApiService api;
   final SessaoResidenteStore store;
+  final int itensGuardados;
 
-  const AcessoRemovidoScreen({super.key, required this.api, required this.store});
+  const AcessoRemovidoScreen({
+    super.key,
+    required this.api,
+    required this.store,
+    this.itensGuardados = 0,
+  });
+
+  String get _textoItens => itensGuardados == 1
+      ? '1 item por enviar ficou guardado neste telemóvel. '
+          'Não é enviado com outra identidade.'
+      : '$itensGuardados itens por enviar ficaram guardados neste telemóvel. '
+          'Não são enviados com outra identidade.';
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +60,14 @@ class AcessoRemovidoScreen extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 16, height: 1.5, color: scheme.onSurfaceVariant),
                 ),
+                if (itensGuardados > 0) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _textoItens,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 16, height: 1.5, color: scheme.onSurfaceVariant),
+                  ),
+                ],
                 const SizedBox(height: 28),
                 SizedBox(
                   width: double.infinity,

@@ -1,15 +1,17 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 
+import '../local/envio_fila.dart';
 import '../local/queue_db.dart';
+import '../local/reportes_cache.dart';
 import '../services/api_service.dart';
+import '../theme.dart';
 import '../widgets/aviso_popup.dart';
 import '../widgets/estado_badge.dart';
 import 'novo_reporte_screen.dart';
+import 'por_enviar_screen.dart';
 import 'reporte_detalhe_screen.dart';
 
 class ReportesListScreen extends StatefulWidget {
@@ -20,9 +22,12 @@ class ReportesListScreen extends StatefulWidget {
   final String? nomeResidente;
 
   /// O administrador não cria reportes (10.2), por isso não vê "Reportar avaria"
-  /// nem envia a fila offline (daria 403).
+  /// nem a faixa "Por enviar" dos reportes. A fila é enviada pelo ecrã principal (US-18).
   final bool podeReportar;
-  final FilaReportes? fila;
+  final FilaLocal? fila;
+
+  /// US-18: a última lista recebida, por sessão e filtros, para quando a API não responde.
+  final CacheReportes? cache;
 
   /// US-23: chamado quando a credencial do residente deixou de ser aceite (401).
   final VoidCallback? onAcessoRemovido;
@@ -38,6 +43,7 @@ class ReportesListScreen extends StatefulWidget {
     this.nomeResidente,
     this.podeReportar = true,
     this.fila,
+    this.cache,
     this.onAcessoRemovido,
     this.ativo,
     this.podeMudarEstado = false,
@@ -50,7 +56,24 @@ class ReportesListScreen extends StatefulWidget {
 class _ReportesListScreenState extends State<ReportesListScreen>
     with WidgetsBindingObserver {
   late final ApiService _api = widget.api ?? ApiService();
-  late final FilaReportes _fila = widget.fila ?? SqliteFilaReportes();
+  late final FilaLocal _fila = widget.fila ?? SqliteFilaLocal();
+  late final CacheReportes _cache = widget.cache ?? SqliteCacheReportes();
+
+  /// A lista vem do telemóvel, recebida nesta data (ecrã 3 do wireframe da US-18).
+  DateTime? _guardadaEm;
+
+  /// Quando a lista no ecrã chegou da API.
+  DateTime? _recebidaEm;
+
+  /// Sem ligação e sem lista guardada para estes filtros.
+  bool _semGuardada = false;
+
+  /// A sessão da lista guardada: a credencial nunca fica na cache.
+  String? get _sessao {
+    final credencial = widget.credencial;
+    if (credencial == null || credencial.isEmpty) return null;
+    return SessaoEnvio(credencial: credencial, administrador: !widget.podeReportar).autor;
+  }
   final _avisoPopup = AvisoPopupController();
   List<Map<String, dynamic>> _reportes = [];
   bool _loading = true;
@@ -109,37 +132,6 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     super.dispose();
   }
 
-  // Envia por ordem os reportes guardados offline; pára no primeiro falhanço.
-  // A idempotency_key evita duplicados em reenvios.
-  Future<void> _syncPending() async {
-    if (!widget.podeReportar) return;
-    final credencial = widget.credencial;
-    if (credencial == null || credencial.isEmpty) return;
-    final pending = await _fila.pendentes();
-    for (final p in pending) {
-      try {
-        await _api.criarReporte(
-          credencial: credencial,
-          descricao: p['descricao'] as String,
-          idempotencyKey: p['idempotency_key'] as String,
-          mostrarNome: p['mostrar_nome'] == 1,
-        );
-        await _fila.remover(p['id'] as int);
-      } on ApiException catch (erro) {
-        if (erro.statusCode == 401 || erro.statusCode >= 500) return;
-        await _fila.remover(p['id'] as int);
-      } on http.ClientException {
-        return;
-      } on SocketException {
-        return;
-      } on HandshakeException {
-        return;
-      } on TimeoutException {
-        return;
-      }
-    }
-  }
-
   Future<void> _load() async {
     if (_refreshing) {
       _reloadRequested = true;
@@ -152,17 +144,23 @@ class _ReportesListScreenState extends State<ReportesListScreen>
       _error = null;
     });
     try {
-      await _syncPending();
       final reportes = await _api.getReportes(
         credencial: widget.credencial,
         filtro: _filtro,
         estado: _estado,
       );
       if (!mounted || version != _filterVersion) return;
+      final agora = DateTime.now();
       setState(() {
         _reportes = reportes;
+        _recebidaEm = agora;
         _loading = false;
+        _guardadaEm = null;
+        _semGuardada = false;
       });
+      final sessao = _sessao;
+      // Guardar não atrasa a lista: a cache nunca lança erros.
+      if (sessao != null) unawaited(_cache.guardar(sessao, _filtro, _estado, reportes, agora));
     } on ApiException catch (e) {
       if (!mounted || version != _filterVersion) return;
       final aoRemover = widget.onAcessoRemovido;
@@ -170,7 +168,13 @@ class _ReportesListScreenState extends State<ReportesListScreen>
         aoRemover();
         return;
       }
+      if (e.statusCode >= 500) {
+        // API em baixo: as mesmas falhas da US-28 mostram a lista guardada.
+        await _semLigacao(version);
+        return;
+      }
       if (e.statusCode != 401 && _reportes.isNotEmpty) {
+        // Um 4xx não usa a lista guardada: a do ecrã fica, com o aviso.
         _avisoFalhaRefresh();
         return;
       }
@@ -181,10 +185,11 @@ class _ReportesListScreenState extends State<ReportesListScreen>
                   : 'A sua sessão já não é válida.')
             : 'Não foi possível carregar os reportes.';
         _loading = false;
+        _semGuardada = false;
       });
-    } on Exception {
-      // Sem rede ou falha de ligação (inclui HandshakeException e TimeoutException).
-      if (version == _filterVersion) _semLigacao();
+    } catch (_) {
+      // Sem rede, timeout, TLS ou resposta que não é a lista (ex.: um proxy).
+      await _semLigacao(version);
     } finally {
       _refreshing = false;
       if (_reloadRequested && mounted) {
@@ -200,6 +205,8 @@ class _ReportesListScreenState extends State<ReportesListScreen>
       _filtro = filtro;
       _filterVersion++;
       _reportes = [];
+      _recebidaEm = null;
+      _guardadaEm = null;
     });
     _load();
   }
@@ -210,6 +217,8 @@ class _ReportesListScreenState extends State<ReportesListScreen>
       _estado = estado;
       _filterVersion++;
       _reportes = [];
+      _recebidaEm = null;
+      _guardadaEm = null;
     });
     _load();
   }
@@ -225,6 +234,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
           reporteId: reporte['id'] as int,
           onAcessoRemovido: widget.onAcessoRemovido,
           podeMudarEstado: widget.podeMudarEstado,
+          reporteGuardado: reporte,
         ),
       ),
     );
@@ -234,16 +244,46 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     _load();
   }
 
-  void _semLigacao() {
-    if (!mounted) return;
+  Future<void> _semLigacao(int version) async {
+    // A lista no ecrã é a última recebida para estes filtros: fica, com a data.
+    final recebidaEm = _recebidaEm;
+    if (_reportes.isNotEmpty && recebidaEm != null) {
+      setState(() {
+        _guardadaEm ??= recebidaEm;
+        _loading = false;
+      });
+      return;
+    }
+    final sessao = _sessao;
+    final guardada = sessao == null ? null : await _cache.ler(sessao, _filtro, _estado);
+    if (!mounted || version != _filterVersion) return;
+    if (guardada != null) {
+      setState(() {
+        _reportes = guardada.reportes;
+        _recebidaEm = guardada.recebidaEm;
+        _guardadaEm = guardada.recebidaEm;
+        _loading = false;
+        _error = null;
+        _semGuardada = false;
+      });
+      return;
+    }
     if (_reportes.isNotEmpty) {
       _avisoFalhaRefresh();
       return;
     }
     setState(() {
       _error = 'Sem ligação ao servidor';
+      _semGuardada = true;
       _loading = false;
     });
+  }
+
+  String _avisoGuardada(DateTime d) {
+    String dois(int v) => v.toString().padLeft(2, '0');
+    final l = d.toLocal();
+    return 'Sem ligação. A mostrar a lista guardada de '
+        '${dois(l.day)}/${dois(l.month)} às ${dois(l.hour)}:${dois(l.minute)}.';
   }
 
   void _avisoFalhaRefresh() {
@@ -292,8 +332,14 @@ class _ReportesListScreenState extends State<ReportesListScreen>
             ),
           );
 
+    final credencial = widget.credencial;
     final body = Column(
       children: [
+        if (widget.podeReportar && credencial != null && credencial.isNotEmpty)
+          FaixaPorEnviar(
+            fila: _fila,
+            autor: SessaoEnvio(credencial: credencial, administrador: false).autor,
+          ),
         if (widget.podeReportar)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -335,6 +381,23 @@ class _ReportesListScreenState extends State<ReportesListScreen>
             ],
           ),
         ),
+        if (_guardadaEm case final guardadaEm?)
+          Semantics(
+            liveRegion: true,
+            child: Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(color: avisoFundo, borderRadius: BorderRadius.circular(8)),
+              child: Row(children: [
+                const Icon(Icons.cloud_off, size: 18, color: avisoTexto),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(_avisoGuardada(guardadaEm), style: const TextStyle(color: avisoTexto)),
+                ),
+              ]),
+            ),
+          ),
         Expanded(child: content),
       ],
     );
@@ -543,6 +606,14 @@ class _ReportesListScreenState extends State<ReportesListScreen>
               style: TextStyle(color: Colors.grey.shade600, fontSize: 16),
               textAlign: TextAlign.center,
             ),
+            if (_semGuardada) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Sem lista guardada para este filtro.',
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
+                textAlign: TextAlign.center,
+              ),
+            ],
             const SizedBox(height: 24),
             OutlinedButton.icon(
               onPressed: _load,

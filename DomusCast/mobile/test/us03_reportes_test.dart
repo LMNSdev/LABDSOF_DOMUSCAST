@@ -62,7 +62,7 @@ void main() {
         home: ReportesListScreen(
           api: api,
           credencial: 'residente',
-          fila: MemoriaFilaReportes(),
+          fila: MemoriaFilaLocal(),
         ),
       ),
     );
@@ -174,7 +174,8 @@ void main() {
     await tester.pump(const Duration(seconds: 30));
     await tester.pumpAndSettle();
     expect(find.text('Elevador parado'), findsOneWidget);
-    expect(find.text('Sem ligação. A mostrar a última lista.'), findsOneWidget);
+    // US-18: o aviso fica na lista, com a hora a que foi recebida.
+    expect(find.textContaining('Sem ligação. A mostrar a lista guardada de'), findsOneWidget);
     expect(find.text('Sem ligação ao servidor'), findsNothing);
   });
 

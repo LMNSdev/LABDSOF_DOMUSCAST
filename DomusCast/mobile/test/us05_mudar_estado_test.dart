@@ -73,7 +73,7 @@ void main() {
       credencial: 'admin',
       podeReportar: false,
       podeMudarEstado: true,
-      fila: MemoriaFilaReportes(),
+      fila: MemoriaFilaLocal(),
     )));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Fuga de água na garagem'));
