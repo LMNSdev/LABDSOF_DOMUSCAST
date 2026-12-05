@@ -340,9 +340,9 @@ A escuta dos dois anúncios do TalkBack em PT-PT foi confirmada separadamente po
 
 ## 2026-12-05
 
-**Participantes:** Pedro Costa, Pedro Soares, Luis Santos, Marco Garcia e Leonardo Costa. A US-24 e a US-25 foram aprovadas por Pedro Costa na revisão do PR #170 e do PR #175 (Marco Garcia).
+**Participantes:** Pedro Costa, Pedro Soares, Luis Santos, Marco Garcia e Leonardo Costa. A US-24 e a US-25 foram aprovadas por Pedro Costa na revisão do PR #170 e do PR #175 (Marco Garcia); a US-27, na revisão do PR #169 (Luis Santos).
 
-**Objetivo:** aprovar o que ficou pendente nas histórias já integradas (as diferenças face ao wireframe da US-03, da US-22 e da US-10, e os valores implementados na US-10), fechar a DoR da US-24 e da US-25, revistas no PR #170 e no PR #175 (o limite do texto, o que a implementação acrescentou ao contrato e as diferenças face ao wireframe), e a da US-31, e decidir em que sprint fica a US-31, a um dia do fim do Sprint B.
+**Objetivo:** aprovar o que ficou pendente nas histórias já integradas (as diferenças face ao wireframe da US-03, da US-22 e da US-10, e os valores implementados na US-10), fechar a DoR da US-24 e da US-25, revistas no PR #170 e no PR #175 (o limite do texto, o que a implementação acrescentou ao contrato e as diferenças face ao wireframe), a da US-27, revista no PR #169 (os pontos em aberto da proposta de 2026-12-01 e as diferenças face ao wireframe), e a da US-31, e decidir em que sprint fica a US-31, a um dia do fim do Sprint B.
 
 ### US-03: Consultar reportes
 
@@ -383,6 +383,15 @@ A escuta dos dois anúncios do TalkBack em PT-PT foi confirmada separadamente po
 - **Diferenças ao wireframe:** aprovadas as que estão no [us-25.md do PR #175](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/175): "Escrever ata manual" como botão com contorno no fundo, sem competir com o envio do áudio; "Guardar rascunho" e "Aprovar ata" lado a lado no editor, como na US-24; "Editar ata" na revisão, com a aprovação a partir do editor; sem ata manual numa reunião futura; e uma mensagem própria para cada erro.
 
 **Resultado:** DoR da US-25 cumprida, aprovada por Pedro Costa na revisão do PR #175, registada depois da implementação, que já seguia estas propostas.
+
+### US-27: Ver reuniões e lembrete local
+
+- **Propostas de 2026-12-01:** aprovadas como estão na [proposta da US-27](#us-27-ver-reuniões-e-lembrete-local), com o [wireframe](design/us-27.html) ([PNG](design/us-27.png)).
+- **Pontos que estavam em aberto:** aprovados como propostos. A antecedência é fixa em 24 horas, sem escolha do residente; o lembrete é só para o residente, porque o administrador agenda as reuniões e vê-as no seu separador; uma reunião a menos de 24 horas fica sem lembrete, mas aparece na lista.
+- **Atualizar a lista:** confirmado que a lista atualiza ao abrir o separador, ao voltar à app e ao puxar para baixo, sem trocar a lista pelo indicador de carregamento do ecrã inteiro (correções da revisão do PR #169).
+- **Diferenças ao wireframe:** aprovadas as que estão no [us-27.md do PR #169](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/169): "Abrir definições" depois de uma recusa, anunciado ao leitor de ecrã; "Lembrete a ..." nos cartões da lista guardada só com a autorização dada; e uma resposta da API que não é a lista tratada como falha (lista guardada ou "Tentar novamente").
+
+**Resultado:** DoR da US-27 cumprida, aprovada por Pedro Costa na revisão do PR #169, registada depois da implementação, que já seguia estas propostas.
 
 ### US-31: Modo degradado visível
 
