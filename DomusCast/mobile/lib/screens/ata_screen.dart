@@ -159,9 +159,10 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
       final ata = await widget.api.getAta(_reuniaoId, widget.credencial);
       if (!mounted) return;
       // Aprovada entretanto (ex.: por outro administrador, enquanto a app estava em
-      // segundo plano), ou com a transcrição a correr: sai do editor e, se foi
-      // aprovada, avisa, para o texto não se perder em silêncio. Uma ata manual por
-      // criar (sem ata ou com a transcrição falhada) continua no editor (US-25).
+      // segundo plano), ou com a transcrição a correr (outro administrador enviou o
+      // áudio enquanto este escrevia a ata manual): sai do editor e avisa, para o
+      // texto não se perder em silêncio. Uma ata manual por criar (sem ata ou com a
+      // transcrição falhada) continua no editor (US-25).
       final saiuDoEditor = _editando &&
           (ata['estado'] == 'aprovada' || ata['estado'] == 'a_transcrever');
       final textoDoEditor = _texto.text;
@@ -177,6 +178,9 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
       });
       if (saiuDoEditor && ata['estado'] == 'aprovada') {
         _avisarAprovadaEntretanto(textoDoEditor);
+      } else if (saiuDoEditor) {
+        _avisar('Entretanto foi enviado o áudio da reunião. '
+            'O texto da ata manual não foi guardado.');
       }
     } on ApiException catch (e) {
       if (!mounted) return;

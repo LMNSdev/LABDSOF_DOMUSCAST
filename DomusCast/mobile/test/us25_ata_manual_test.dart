@@ -468,6 +468,33 @@ void main() {
           findsOneWidget);
     });
 
+    testWidgets('áudio enviado com a app em segundo plano: sai do editor e avisa',
+        (tester) async {
+      final servidor = await _novaAtaManual(tester);
+      for (final estado in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+        tester.binding.handleAppLifecycleStateChanged(estado);
+      }
+      // Outro administrador envia o áudio da reunião (US-10).
+      servidor.ata = _ata(estado: 'a_transcrever', origem: 'ia', rascunho: null);
+
+      // Fora do relógio falso: o pedido que o regresso à app faz termina de verdade.
+      await tester.runAsync(() async {
+        for (final estado in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+          tester.binding.handleAppLifecycleStateChanged(estado);
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(
+        find.text('Entretanto foi enviado o áudio da reunião. O texto da ata manual não foi guardado.'),
+        findsOneWidget,
+      );
+      expect(find.byType(TextField), findsNothing);
+      expect(servidor.ata!['estado'], 'a_transcrever');
+    });
+
     testWidgets('reunião apagada entretanto (404): mensagem própria', (tester) async {
       final servidor = await _novaAtaManual(tester);
       servidor.falhar = (_) async => _json(_erro('nao_encontrado'), 404);
