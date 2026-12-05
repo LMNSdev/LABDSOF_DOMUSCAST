@@ -379,6 +379,51 @@ void main() {
       expect(ficheiro.existsSync(), isFalse);
     });
 
+    Future<File> audio(int reuniaoId) async {
+      final ficheiro = File('${Directory.systemTemp.createTempSync('audio').path}/ata.mp3')
+        ..writeAsBytesSync([1, 2, 3, 4]);
+      await fila.guardar(TipoFila.audio, autor: _admin.autor, dados: {
+        'reuniao_id': reuniaoId,
+        'ficheiro': ficheiro.path,
+        'nome': 'ata.mp3',
+        'tamanho': 4,
+      });
+      return ficheiro;
+    }
+
+    test('um upload de áudio pendurado não impede o envio das reuniões guardadas depois', () async {
+      await audio(3);
+      final pendurado = Completer<http.Response>();
+      final api = _Api((p) => p.caminho.endsWith('/audio') ? pendurado.future : Future.value(_criado(p)));
+      final envio = EnvioFila(fila: fila, api: api.service, sessao: _admin);
+
+      unawaited(envio.enviar());
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await fila.guardar(TipoFila.reuniao, autor: _admin.autor, dados: _reuniao('r1'));
+      unawaited(envio.enviar());
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(api.chaves, contains('r1'));
+      expect((await fila.itens(tipo: TipoFila.reuniao)), isEmpty);
+      pendurado.complete(_criado(api.pedidos.first));
+    });
+
+    test('um upload de áudio acima do limite de tempo fica para a vez seguinte', () async {
+      await audio(3);
+      final api = _Api((p) => Completer<http.Response>().future);
+      final envio = EnvioFila(
+        fila: fila,
+        api: api.service,
+        sessao: _admin,
+        timeoutAudio: const Duration(milliseconds: 20),
+      );
+
+      final resultado = await envio.enviar();
+
+      expect(resultado.falhaTransitoria, isTrue);
+      expect((await fila.itens()).single.estado, EstadoItem.pendente);
+    });
+
     test('áudio diferente já enviado (409) fica recusado com o motivo', () async {
       final ficheiro = File('${Directory.systemTemp.createTempSync('audio').path}/ata.mp3')
         ..writeAsBytesSync([1]);

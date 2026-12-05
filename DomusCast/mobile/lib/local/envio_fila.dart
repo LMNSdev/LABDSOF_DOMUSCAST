@@ -14,9 +14,13 @@ const kMotivoAcessoRemovido = 'O seu acesso foi removido.';
 /// Motivo dos itens de um administrador cuja credencial deixou de ser aceite.
 const kMotivoSessaoInvalida = 'A sessão de administrador já não é válida.';
 
-/// Tempo máximo à espera de cada reporte ou reunião. O áudio não tem, porque
-/// 200 MB numa rede lenta podem demorar minutos (como na US-10).
+/// Tempo máximo à espera de cada reporte ou reunião.
 const kTimeoutEnvio = Duration(seconds: 30);
+
+/// Tempo máximo de cada envio de áudio pela fila: 200 MB a 1 Mbit/s demoram
+/// cerca de 27 minutos. Passado o limite, conta como falha transitória (uma
+/// ligação pendurada, por exemplo ao mudar de Wi-Fi para dados móveis).
+const kTimeoutAudio = Duration(minutes: 30);
 
 /// A sessão que envia a fila. A fila guarda [autor] em vez da credencial, que
 /// fica só no armazenamento seguro: o papel e o SHA-256 da credencial. Uma nova
@@ -45,7 +49,7 @@ class ResultadoEnvio {
 }
 
 /// Envia a fila de uma sessão: por tipo, cada um pela ordem de criação, só os
-/// itens desta sessão e um só envio de cada vez.
+/// itens desta sessão e um só envio de cada vez (o áudio num ciclo à parte).
 ///
 /// - Falha transitória (sem ligação, timeout, TLS, 5xx, 408, 429): para o envio
 ///   desse tipo; o item volta a ser tentado na vez seguinte, sem perder a vez.
@@ -57,46 +61,36 @@ class EnvioFila {
   final ApiService api;
   final SessaoEnvio sessao;
 
-  EnvioFila({required this.fila, required this.api, required this.sessao});
+  /// Limite de cada envio de áudio (ver [kTimeoutAudio]).
+  final Duration timeoutAudio;
 
-  Future<ResultadoEnvio>? _emCurso;
-  bool _repetir = false;
+  EnvioFila({
+    required this.fila,
+    required this.api,
+    required this.sessao,
+    this.timeoutAudio = kTimeoutAudio,
+  });
+
+  /// Dois ciclos independentes: o áudio (que pode demorar minutos) nunca atrasa
+  /// os reportes e as reuniões guardados depois dele.
+  late final _principal = _Ciclo(() => _umaVolta(const [TipoFila.reporte, TipoFila.reuniao]));
+  late final _audio = _Ciclo(() => _umaVolta(const [TipoFila.audio]));
 
   /// Com um envio a decorrer, não começa outro: o que está a decorrer dá mais
-  /// uma volta no fim, para apanhar o que foi guardado entretanto.
-  Future<ResultadoEnvio> enviar() {
-    final emCurso = _emCurso;
-    if (emCurso != null) {
-      _repetir = true;
-      return emCurso;
-    }
-    final ciclo = _ciclo();
-    _emCurso = ciclo;
-    ciclo.whenComplete(() {
-      if (identical(_emCurso, ciclo)) _emCurso = null;
-    }).ignore();
-    return ciclo;
+  /// uma volta no fim, para apanhar o que foi guardado entretanto. Termina
+  /// quando os dois ciclos terminarem.
+  Future<ResultadoEnvio> enviar() async {
+    final [principal, audio] = await Future.wait([_principal.correr(), _audio.correr()]);
+    return ResultadoEnvio(
+      acessoRemovido: principal.acessoRemovido || audio.acessoRemovido,
+      falhaTransitoria: principal.falhaTransitoria || audio.falhaTransitoria,
+    );
   }
 
-  Future<ResultadoEnvio> _ciclo() async {
-    try {
-      ResultadoEnvio resultado;
-      do {
-        _repetir = false;
-        resultado = await _umaVolta();
-      } while (_repetir && !resultado.acessoRemovido && !resultado.falhaTransitoria);
-      return resultado;
-    } catch (e) {
-      // Ex.: o SQLite falhou. Nada sai da fila; tenta de novo na vez seguinte.
-      debugPrint('US-18: envio da fila interrompido (${e.runtimeType})');
-      return const ResultadoEnvio(falhaTransitoria: true);
-    }
-  }
-
-  Future<ResultadoEnvio> _umaVolta() async {
+  Future<ResultadoEnvio> _umaVolta(List<TipoFila> tipos) async {
     if (!sessao.administrador) await fila.adotar(sessao.autor);
     var transitoria = false;
-    for (final tipo in TipoFila.values) {
+    for (final tipo in tipos) {
       final itens = [
         for (final i in await fila.itens(tipo: tipo))
           if (i.autor == sessao.autor && i.estado == EstadoItem.pendente) i,
@@ -172,16 +166,56 @@ class EnvioFila {
         final ficheiro = File(d['ficheiro'] as String);
         final tamanho = await ficheiro.length();
         // Reenviar o mesmo áudio é seguro: a US-10 compara o SHA-256 e devolve a mesma ata.
-        await api.carregarAudioAta(
-          reuniaoId: d['reuniao_id'] as int,
-          credencial: sessao.credencial,
-          audio: AudioAta(nome: d['nome'] as String, tamanho: tamanho, abrirStream: ficheiro.openRead),
-        );
+        await api
+            .carregarAudioAta(
+              reuniaoId: d['reuniao_id'] as int,
+              credencial: sessao.credencial,
+              audio: AudioAta(nome: d['nome'] as String, tamanho: tamanho, abrirStream: ficheiro.openRead),
+            )
+            .timeout(timeoutAudio);
     }
   }
 }
 
 enum _Falha { transitoria, acesso }
+
+/// Um ciclo de envio com no máximo uma execução de cada vez.
+class _Ciclo {
+  final Future<ResultadoEnvio> Function() _volta;
+  _Ciclo(this._volta);
+
+  Future<ResultadoEnvio>? _emCurso;
+  bool _repetir = false;
+
+  Future<ResultadoEnvio> correr() {
+    final emCurso = _emCurso;
+    if (emCurso != null) {
+      _repetir = true;
+      return emCurso;
+    }
+    final ciclo = _executar();
+    _emCurso = ciclo;
+    ciclo.whenComplete(() {
+      if (identical(_emCurso, ciclo)) _emCurso = null;
+    }).ignore();
+    return ciclo;
+  }
+
+  Future<ResultadoEnvio> _executar() async {
+    try {
+      ResultadoEnvio resultado;
+      do {
+        _repetir = false;
+        resultado = await _volta();
+      } while (_repetir && !resultado.acessoRemovido && !resultado.falhaTransitoria);
+      return resultado;
+    } catch (e) {
+      // Ex.: o SQLite falhou. Nada sai da fila; tenta de novo na vez seguinte.
+      debugPrint('US-18: envio da fila interrompido (${e.runtimeType})');
+      return const ResultadoEnvio(falhaTransitoria: true);
+    }
+  }
+}
 
 /// A credencial de [sessao] deixou de ser aceite (401): os itens pendentes dela
 /// ficam recusados e no telemóvel. Devolve quantos itens dela ficaram na fila.
