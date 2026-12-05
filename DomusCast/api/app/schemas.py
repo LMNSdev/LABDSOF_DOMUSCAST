@@ -177,6 +177,13 @@ class MudarEstadoIn(BaseModel):
     nota: NotaHistorico
 
 
+def _em_utc(value: datetime | None) -> datetime | None:
+    # O SQLite devolve datas sem fuso; os valores gravados estão em UTC.
+    if value is None or value.tzinfo:
+        return value
+    return value.replace(tzinfo=timezone.utc)
+
+
 # --- US-13: reuniões ---
 
 LocalReuniao = Annotated[
@@ -214,8 +221,7 @@ class ReuniaoOut(BaseModel):
     @field_validator("data_hora", "criado_em", "atualizado_em")
     @classmethod
     def com_fuso(cls, value: datetime) -> datetime:
-        # O SQLite devolve datas sem fuso; os valores gravados estão em UTC.
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return _em_utc(value)
 
 
 # --- US-10 e US-24: ata da reunião ---
@@ -227,12 +233,6 @@ TextoAta = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_TEXTO_ATA)
 ]
 
-
-def _em_utc(value: datetime | None) -> datetime | None:
-    # O SQLite devolve datas sem fuso; os valores gravados estão em UTC.
-    if value is None or value.tzinfo:
-        return value
-    return value.replace(tzinfo=timezone.utc)
 
 
 class AtaOut(BaseModel):
@@ -259,12 +259,33 @@ class AtaOut(BaseModel):
         return _em_utc(value)
 
 
+# O rascunho que o administrador reviu, tal como a API o devolveu: comparado com o
+# guardado sem strip, porque o da IA pode ter espaços ou quebras de linha no fim.
+RascunhoRevisto = Annotated[str, StringConstraints(max_length=MAX_TEXTO_ATA)]
+
+
 class AtaRascunhoIn(BaseModel):
-    """Corpo de `PUT /reunioes/{id}/ata` (US-24): o texto do rascunho editado."""
+    """Corpo de `PUT /reunioes/{id}/ata` (US-24): o texto editado e o texto em que se baseou.
+
+    `rascunho_anterior` é o rascunho que a app recebeu no último GET ou PUT: se outro
+    administrador tiver guardado entretanto, não coincide e a API devolve 409.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     rascunho: TextoAta
+    rascunho_anterior: RascunhoRevisto
+
+
+class AtaAprovarIn(BaseModel):
+    """Corpo de `POST /reunioes/{id}/ata/aprovar` (US-24): o rascunho que o administrador reviu.
+
+    Só é publicado se for o que está guardado; nunca substitui o texto guardado.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    rascunho: RascunhoRevisto
 
 
 class AtaPublicaOut(BaseModel):

@@ -420,28 +420,35 @@ class ApiService {
   // --- US-24: rever e aprovar a ata ------------------------------------------
 
   /// Guarda o rascunho editado, sem o publicar. Devolve a ata atualizada.
-  /// Erros: 404 sem ata, 409 `ata_ja_aprovada`, `ata_em_processamento` ou
-  /// `ata_sem_rascunho`, 422 texto vazio ou acima do limite, 503 base de dados.
+  /// [anterior] é o rascunho tal como a API o devolveu antes desta edição: se
+  /// outro administrador tiver guardado entretanto, a API recusa (`ata_alterada`).
+  /// Erros: 404 sem ata, 409 `ata_alterada`, `ata_ja_aprovada`, `ata_em_processamento`
+  /// ou `ata_sem_rascunho`, 422 texto vazio ou acima do limite, 503 base de dados.
   Future<Map<String, dynamic>> guardarRascunhoAta(
-      int reuniaoId, String credencial, String rascunho) async {
+      int reuniaoId, String credencial, String rascunho,
+      {required String anterior}) async {
     final r = await _client
         .put(
           Uri.parse('$baseUrl/reunioes/$reuniaoId/ata'),
           headers: {..._auth(credencial), 'Content-Type': 'application/json'},
-          body: jsonEncode({'rascunho': rascunho}),
+          body: jsonEncode({'rascunho': rascunho, 'rascunho_anterior': anterior}),
         )
         .timeout(timeoutAta);
     return _corpo(r, 200) as Map<String, dynamic>;
   }
 
   /// Aprova e publica o rascunho guardado. Devolve a ata aprovada.
-  /// Erros: 404 sem ata, 409 `ata_ja_aprovada`, `ata_em_processamento` ou
-  /// `ata_sem_rascunho`, 503 base de dados.
-  Future<Map<String, dynamic>> aprovarAta(int reuniaoId, String credencial) async {
+  /// [revisto] é o rascunho que o administrador reviu, tal como a API o devolveu:
+  /// a API só publica se ainda for o guardado (senão, `ata_alterada`).
+  /// Erros: 404 sem ata, 409 `ata_alterada`, `ata_ja_aprovada`, `ata_em_processamento`
+  /// ou `ata_sem_rascunho`, 503 base de dados.
+  Future<Map<String, dynamic>> aprovarAta(int reuniaoId, String credencial,
+      {required String revisto}) async {
     final r = await _client
         .post(
           Uri.parse('$baseUrl/reunioes/$reuniaoId/ata/aprovar'),
-          headers: _auth(credencial),
+          headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+          body: jsonEncode({'rascunho': revisto}),
         )
         .timeout(timeoutAta);
     return _corpo(r, 200) as Map<String, dynamic>;
