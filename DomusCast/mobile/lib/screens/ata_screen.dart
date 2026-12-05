@@ -11,6 +11,11 @@ import 'reunioes_screen.dart';
 /// Limite do texto da ata, igual ao da API (`MAX_TEXTO_ATA`).
 const kMaxTextoAta = 20000;
 
+/// Tamanho do texto como a API o conta: sem espaços nas pontas e em code points
+/// (o `len` do Python), não em grafemas como o `maxLength` do Flutter. Um acento
+/// decomposto ou um emoji composto conta mais de um.
+int tamanhoTextoAta(String texto) => texto.trim().runes.length;
+
 typedef EscolherAudioAta = Future<AudioAta?> Function();
 
 Future<AudioAta?> escolherAudioAta() async {
@@ -72,13 +77,16 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
   final _texto = TextEditingController();
   bool _editando = false;
 
-  /// O rascunho tal como está guardado no servidor, para saber se há alterações.
+  /// O rascunho tal como está guardado no servidor (sem `trim`): diz se há
+  /// alterações e é o que se envia à API como texto revisto. Se outro
+  /// administrador o tiver mudado entretanto, a API recusa (`ata_alterada`).
   String _guardado = '';
   bool _aGravar = false;
   String? _erroEdicao;
 
   int get _reuniaoId => widget.reuniao['id'] as int;
-  bool get _temAlteracoes => _texto.text.trim() != _guardado;
+  bool get _temAlteracoes => _texto.text.trim() != _guardado.trim();
+  bool get _excedeLimite => tamanhoTextoAta(_texto.text) > kMaxTextoAta;
 
   /// A ata é (ou vai ser) manual: já é manual, ainda não existe, ou a transcrição
   /// falhou. Nos dois últimos casos, guardar cria ou converte a ata em manual (US-25).
@@ -107,6 +115,8 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
           'A transcrição por IA está sem créditos. Tente novamente depois de repor o saldo.',
         'ferramenta_audio_indisponivel' =>
           'O processamento de áudio está indisponível. Contacte o administrador do sistema.',
+        'rascunho_demasiado_longo' =>
+          'O rascunho gerado pela IA excede o limite de $kMaxTextoAta caracteres.',
         _ => 'A transcrição falhou após várias tentativas.',
       };
 
@@ -317,6 +327,8 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
       setState(() => _erroEdicao = 'Escreva o texto da ata antes de guardar.');
       return false;
     }
+    // Os botões já ficam desativados; isto só protege outra forma de os chamar.
+    if (_excedeLimite) return false;
     return true;
   }
 
@@ -332,8 +344,9 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
       _erroEdicao = null;
     });
     try {
-      final ata = await widget.api
-          .guardarRascunhoAta(_reuniaoId, widget.credencial, _texto.text);
+      final ata = await widget.api.guardarRascunhoAta(
+          _reuniaoId, widget.credencial, _texto.text,
+          anterior: _guardado);
       if (!mounted) return;
       _aposGuardar(ata);
       setState(() => _aGravar = false);
@@ -372,10 +385,13 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
     try {
       // A API publica o rascunho guardado: as alterações por guardar vão primeiro.
       if (_temAlteracoes) {
-        _aposGuardar(await widget.api
-            .guardarRascunhoAta(_reuniaoId, widget.credencial, _texto.text));
+        _aposGuardar(await widget.api.guardarRascunhoAta(
+            _reuniaoId, widget.credencial, _texto.text,
+            anterior: _guardado));
       }
-      final ata = await widget.api.aprovarAta(_reuniaoId, widget.credencial);
+      // Envia o texto revisto: se outro administrador o tiver mudado, não se publica.
+      final ata = await widget.api
+          .aprovarAta(_reuniaoId, widget.credencial, revisto: _guardado);
       if (!mounted) return;
       setState(() {
         _ata = ata;
@@ -395,13 +411,22 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
     if (e is ApiException &&
         e.statusCode == 409 &&
         e.codigo == 'ata_ja_aprovada') {
+      final texto = _texto.text.trim();
       setState(() {
         _aGravar = false;
         _editando = false;
       });
       await _consultar();
-      _avisar(
-          'Esta ata já tinha sido aprovada. As alterações não foram publicadas.');
+      // Uma aprovação deste administrador pode ter chegado ao servidor sem a
+      // resposta chegar à app (ex.: timeout): a nova tentativa dá este 409.
+      final publicada = (_ata?['texto_aprovado'] as String?)?.trim();
+      _avisar(publicada == texto
+          ? 'Ata aprovada e publicada aos residentes.'
+          : 'Esta ata já tinha sido aprovada. As alterações não foram publicadas.');
+      return;
+    }
+    if (e is ApiException && e.statusCode == 409 && e.codigo == 'ata_alterada') {
+      await _rascunhoAlterado();
       return;
     }
     final mensagem = switch (e) {
@@ -430,6 +455,47 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
       _aGravar = false;
       _erroEdicao = mensagem;
     });
+  }
+
+  /// `409 ata_alterada`: o rascunho guardado já não é o que este administrador leu
+  /// (outro administrador guardou entretanto). Nada foi gravado nem publicado.
+  Future<void> _rascunhoAlterado() async {
+    final meuTexto = _texto.text;
+    final tinhaAlteracoes = _temAlteracoes;
+    await _consultar();
+    if (!mounted) return;
+    final ata = _ata;
+    if (_erro != null || ata == null || ata['estado'] != 'pendente_revisao') {
+      // Sem ligação, ou a ata mudou de estado (ex.: aprovada): o ecrã mostra o estado atual.
+      setState(() {
+        _aGravar = false;
+        _erroEdicao = _erro ??
+            'O rascunho foi alterado por outro administrador. Atualize o estado.';
+        if (ata == null) _editando = false;
+      });
+      return;
+    }
+    final atual = (ata['rascunho'] as String?) ?? '';
+    setState(() {
+      _aGravar = false;
+      _guardado = atual;
+      if (atual.trim() == meuTexto.trim()) {
+        // O texto guardado já é o deste editor (ex.: um pedido anterior que chegou
+        // ao servidor sem a resposta chegar à app).
+        _erroEdicao = null;
+      } else if (tinhaAlteracoes) {
+        _erroEdicao = 'Outro administrador guardou entretanto outro texto. '
+            'O seu continua no editor e, se o guardar, substitui o dele. '
+            'Para ver o texto dele, volte e descarte as alterações.';
+      } else {
+        _texto.text = atual;
+        _erroEdicao = 'Outro administrador alterou o rascunho. '
+            'O editor mostra agora o texto atual: reveja-o antes de aprovar.';
+      }
+    });
+    if (_erroEdicao == null) {
+      _avisar('O rascunho já estava guardado com este texto.');
+    }
   }
 
   void _avisar(String mensagem) {
@@ -667,12 +733,13 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
           _Transcricao(texto: transcricao),
           const SizedBox(height: 12),
         ],
+        // Sem `maxLength`: o Flutter cortaria sem aviso um rascunho acima do limite
+        // na primeira tecla, e conta grafemas em vez dos code points da API.
         TextField(
           controller: _texto,
           enabled: !_aGravar,
           minLines: 8,
           maxLines: null,
-          maxLength: kMaxTextoAta,
           keyboardType: TextInputType.multiline,
           decoration: InputDecoration(
             labelText: 'Texto da ata',
@@ -682,10 +749,15 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
             border: const OutlineInputBorder(),
             filled: true,
             fillColor: Colors.white,
+            counterText: '${tamanhoTextoAta(_texto.text)}/$kMaxTextoAta',
+            errorText: _excedeLimite
+                ? 'O texto excede o limite de $kMaxTextoAta caracteres. '
+                    'Encurte-o para o poder guardar ou aprovar.'
+                : null,
+            errorMaxLines: 3,
           ),
-          onChanged: (_) {
-            if (_erroEdicao != null) setState(() => _erroEdicao = null);
-          },
+          // Reconstrói sempre: o contador e o erro do limite mudam a cada tecla.
+          onChanged: (_) => setState(() => _erroEdicao = null),
         ),
         const SizedBox(height: 4),
         Text(
@@ -708,7 +780,7 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
       conteudo = Row(children: [
         Expanded(
           child: OutlinedButton(
-            onPressed: _aGravar ? null : _guardar,
+            onPressed: _aGravar || _excedeLimite ? null : _guardar,
             style: OutlinedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 14)),
             child: const Text('Guardar rascunho'),
@@ -717,7 +789,7 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
         const SizedBox(width: 12),
         Expanded(
           child: FilledButton(
-            onPressed: _aGravar ? null : _aprovar,
+            onPressed: _aGravar || _excedeLimite ? null : _aprovar,
             style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 14)),
             child: _aGravar

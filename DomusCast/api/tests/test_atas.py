@@ -147,14 +147,29 @@ def _get(client, reuniao_id, token):
     return client.get(f"/reunioes/{reuniao_id}/ata", headers=_auth(token))
 
 
-def _put(client, reuniao_id, token, rascunho=EDITADO):
+def _put(client, reuniao_id, token, rascunho=EDITADO, anterior=RASCUNHO):
+    """`anterior`: o rascunho que a app leu antes de editar (por omissão, o da IA)."""
     return client.put(
-        f"/reunioes/{reuniao_id}/ata", headers=_auth(token), json={"rascunho": rascunho}
+        f"/reunioes/{reuniao_id}/ata",
+        headers=_auth(token),
+        json={"rascunho": rascunho, "rascunho_anterior": anterior},
     )
 
 
-def _aprovar(client, reuniao_id, token):
-    return client.post(f"/reunioes/{reuniao_id}/ata/aprovar", headers=_auth(token))
+def _aprovar(client, reuniao_id, token, rascunho=RASCUNHO):
+    """`rascunho`: o texto que o administrador reviu (por omissão, o da IA)."""
+    return client.post(
+        f"/reunioes/{reuniao_id}/ata/aprovar", headers=_auth(token), json={"rascunho": rascunho}
+    )
+
+
+def _reuniao_alterada_ontem(db, reuniao):
+    """Recua o `atualizado_em` da reunião, para os testes de `desde` não dependerem do relógio."""
+    db.query(models.Reuniao).filter_by(id=reuniao.id).update(
+        {"atualizado_em": datetime.now(timezone.utc) - timedelta(days=1)},
+        synchronize_session=False,
+    )
+    db.commit()
 
 
 def _lida(db, ata):
@@ -212,8 +227,8 @@ def test_residente_nao_ve_o_rascunho_por_aprovar(client, db, cenario):
 @pytest.mark.parametrize(
     ("metodo", "sufixo", "corpo"),
     [
-        ("put", "", {"rascunho": EDITADO}),
-        ("post", "/aprovar", None),
+        ("put", "", {"rascunho": EDITADO, "rascunho_anterior": RASCUNHO}),
+        ("post", "/aprovar", {"rascunho": RASCUNHO}),
     ],
 )
 @pytest.mark.parametrize("cabecalho", [None, "Bearer credencial-que-nao-existe"])
@@ -274,7 +289,7 @@ def test_editar_varias_vezes_guarda_a_ultima_versao(client, db, cenario):
     ata = _ata(db, cenario.reuniao)
 
     _put(client, cenario.reuniao.id, cenario.token_admin, "Versão 1")
-    _put(client, cenario.reuniao.id, cenario.token_admin, "Versão 2")
+    _put(client, cenario.reuniao.id, cenario.token_admin, "Versão 2", anterior="Versão 1")
 
     assert _lida(db, ata).rascunho == "Versão 2"
 
@@ -300,14 +315,18 @@ def test_rascunho_com_o_limite_exato_e_aceite(client, db, cenario):
 @pytest.mark.parametrize(
     "corpo",
     [
-        {"rascunho": ""},
-        {"rascunho": "   \n  "},
-        {"rascunho": "x" * (LIMITE_TEXTO + 1)},
-        {"rascunho": None},
-        {"rascunho": 123},
+        {"rascunho": "", "rascunho_anterior": RASCUNHO},
+        {"rascunho": "   \n  ", "rascunho_anterior": RASCUNHO},
+        {"rascunho": "x" * (LIMITE_TEXTO + 1), "rascunho_anterior": RASCUNHO},
+        {"rascunho": None, "rascunho_anterior": RASCUNHO},
+        {"rascunho": 123, "rascunho_anterior": RASCUNHO},
         {},
-        {"rascunho": EDITADO, "estado": "aprovada"},  # campos extra são recusados
-        {"rascunho": EDITADO, "texto_aprovado": "publicar já"},
+        # Sem o texto em que se baseou, a API não sabe se apagaria o de outro administrador.
+        {"rascunho": EDITADO},
+        {"rascunho": EDITADO, "rascunho_anterior": None},
+        # campos extra são recusados
+        {"rascunho": EDITADO, "rascunho_anterior": RASCUNHO, "estado": "aprovada"},
+        {"rascunho": EDITADO, "rascunho_anterior": RASCUNHO, "texto_aprovado": "publicar já"},
     ],
 )
 def test_rascunho_invalido_devolve_422_e_nao_altera_a_ata(client, db, cenario, corpo):
@@ -402,6 +421,109 @@ def test_ata_aprovada_entre_a_leitura_e_a_escrita_nao_volta_a_ter_rascunho(
     gravada = _lida(db, ata)
     assert gravada.rascunho is None
     assert gravada.texto_aprovado == RASCUNHO
+
+
+# --- Dois administradores (US-19): ninguém apaga nem publica o que não viu ---
+
+
+def test_guardar_sobre_o_texto_de_outro_administrador_devolve_409_e_nao_o_apaga(
+    client, db, cenario
+):
+    _, token_segundo = _admin(db, cenario.condominio, nome="Rita")
+    ata = _ata(db, cenario.reuniao)
+    # Os dois leram o rascunho da IA; a Rita guarda primeiro.
+    assert _put(client, cenario.reuniao.id, token_segundo, EDITADO).status_code == 200
+
+    resposta = _put(client, cenario.reuniao.id, cenario.token_admin, "Texto da Ana")
+
+    assert resposta.status_code == 409
+    assert resposta.json()["codigo"] == "ata_alterada"
+    assert _lida(db, ata).rascunho == EDITADO
+
+
+def test_guardar_depois_de_reler_o_texto_do_outro_administrador_funciona(client, db, cenario):
+    _, token_segundo = _admin(db, cenario.condominio, nome="Rita")
+    ata = _ata(db, cenario.reuniao)
+    _put(client, cenario.reuniao.id, token_segundo, EDITADO)
+
+    resposta = _put(client, cenario.reuniao.id, cenario.token_admin, "Texto da Ana", anterior=EDITADO)
+
+    assert resposta.status_code == 200
+    assert _lida(db, ata).rascunho == "Texto da Ana"
+
+
+def test_guardar_compara_o_texto_anterior_sem_strip(client, db, cenario):
+    """O rascunho da IA pode ter espaços ou quebras de linha no fim, e conta tal como está."""
+    com_espacos = RASCUNHO + "\n\n"
+    ata = _ata(db, cenario.reuniao, rascunho=com_espacos)
+
+    sem_espacos = _put(client, cenario.reuniao.id, cenario.token_admin, anterior=RASCUNHO)
+    exato = _put(client, cenario.reuniao.id, cenario.token_admin, anterior=com_espacos)
+
+    assert sem_espacos.status_code == 409
+    assert sem_espacos.json()["codigo"] == "ata_alterada"
+    assert exato.status_code == 200
+    assert _lida(db, ata).rascunho == EDITADO
+
+
+def test_guardar_ata_pendente_sem_rascunho_com_anterior_vazio(client, db, cenario):
+    ata = _ata(db, cenario.reuniao, rascunho=None)
+
+    resposta = _put(client, cenario.reuniao.id, cenario.token_admin, anterior="")
+
+    assert resposta.status_code == 200
+    assert _lida(db, ata).rascunho == EDITADO
+
+
+def test_aprovar_texto_alterado_por_outro_administrador_devolve_409_e_nao_publica(
+    client, db, cenario, media
+):
+    """Cenário da revisão: a Ana aprova sem alterações o texto que leu; entretanto a Rita
+    guardou outro. Publicar o da Rita em nome da Ana seria publicar um texto que ela não viu."""
+    _, token_segundo = _admin(db, cenario.condominio, nome="Rita")
+    ata = _ata(db, cenario.reuniao)
+    _put(client, cenario.reuniao.id, token_segundo, EDITADO)
+    _reuniao_alterada_ontem(db, cenario.reuniao)
+    desde = datetime.now(timezone.utc) - timedelta(hours=1)
+
+    resposta = _aprovar(client, cenario.reuniao.id, cenario.token_admin, rascunho=RASCUNHO)
+
+    assert resposta.status_code == 409
+    assert resposta.json()["codigo"] == "ata_alterada"
+    gravada = _lida(db, ata)
+    assert gravada.estado == models.EstadoAta.pendente_revisao
+    assert gravada.rascunho == EDITADO
+    assert gravada.texto_aprovado is None
+    assert gravada.aprovada_por is None
+    assert gravada.transcricao == TRANSCRICAO
+    assert (media / "atas" / "assembleia.m4a").exists()
+    alteradas = client.get(
+        "/reunioes", params={"desde": desde.isoformat()}, headers=_auth(cenario.token_admin)
+    )
+    assert alteradas.json() == []
+
+
+def test_aprovar_o_texto_do_outro_administrador_depois_de_o_rever(client, db, cenario, media):
+    _, token_segundo = _admin(db, cenario.condominio, nome="Rita")
+    ata = _ata(db, cenario.reuniao)
+    _put(client, cenario.reuniao.id, token_segundo, EDITADO)
+
+    resposta = _aprovar(client, cenario.reuniao.id, cenario.token_admin, rascunho=EDITADO)
+
+    assert resposta.status_code == 200
+    gravada = _lida(db, ata)
+    assert gravada.texto_aprovado == EDITADO
+    assert gravada.aprovada_por == cenario.admin.id
+
+
+def test_aprovar_rascunho_da_ia_com_espacos_no_fim(client, db, cenario, media):
+    com_quebra = RASCUNHO + "\n"
+    ata = _ata(db, cenario.reuniao, rascunho=com_quebra)
+
+    resposta = _aprovar(client, cenario.reuniao.id, cenario.token_admin, rascunho=com_quebra)
+
+    assert resposta.status_code == 200
+    assert _lida(db, ata).estado == models.EstadoAta.aprovada
 
 
 def test_put_base_de_dados_indisponivel_devolve_503_e_nao_altera(client, db, cenario, monkeypatch):
@@ -670,7 +792,9 @@ def test_aprovar_publica_o_rascunho_e_regista_quem_aprovou(client, db, cenario, 
 def test_aprovar_avanca_o_atualizado_em_da_reuniao(client, db, cenario, media):
     """8.4: a app só vê a aprovação com `GET /reunioes?desde=` se a reunião mudar."""
     _ata(db, cenario.reuniao)
-    desde = datetime.now(timezone.utc)
+    _reuniao_alterada_ontem(db, cenario.reuniao)
+    # Uma hora de folga: o `atualizado_em` vem do relógio da base de dados.
+    desde = datetime.now(timezone.utc) - timedelta(hours=1)
 
     assert _aprovar(client, cenario.reuniao.id, cenario.token_admin).status_code == 200
 
@@ -683,7 +807,8 @@ def test_aprovar_avanca_o_atualizado_em_da_reuniao(client, db, cenario, media):
 
 def test_aprovar_sem_sucesso_nao_altera_a_reuniao(client, db, cenario, media):
     _ata(db, cenario.reuniao, estado=models.EstadoAta.aprovada)
-    desde = datetime.now(timezone.utc)
+    _reuniao_alterada_ontem(db, cenario.reuniao)
+    desde = datetime.now(timezone.utc) - timedelta(hours=1)
 
     assert _aprovar(client, cenario.reuniao.id, cenario.token_admin).status_code == 409
 
@@ -730,7 +855,7 @@ def test_editar_e_aprovar_publica_o_texto_editado_ao_residente(client, db, cenar
     _ata(db, cenario.reuniao)
 
     assert _put(client, cenario.reuniao.id, cenario.token_admin).status_code == 200
-    assert _aprovar(client, cenario.reuniao.id, cenario.token_admin).status_code == 200
+    assert _aprovar(client, cenario.reuniao.id, cenario.token_admin, EDITADO).status_code == 200
     resposta = _get(client, cenario.reuniao.id, cenario.token_residente)
 
     assert resposta.status_code == 200
@@ -895,18 +1020,42 @@ def test_aprovar_reuniao_sem_ata_devolve_404(client, cenario):
     assert resposta.json()["codigo"] == "nao_encontrado"
 
 
-def test_aprovar_ignora_corpo_do_pedido(client, db, cenario, media):
-    """O texto publicado é sempre o rascunho guardado, nunca um texto enviado à parte."""
+@pytest.mark.parametrize(
+    "corpo",
+    [
+        None,
+        {},
+        {"rascunho": None},
+        {"rascunho": RASCUNHO, "texto_aprovado": "Texto nunca revisto"},
+        {"texto_aprovado": "Texto nunca revisto"},
+    ],
+)
+def test_aprovar_sem_o_texto_revisto_ou_com_campos_extra_devolve_422(
+    client, db, cenario, media, corpo
+):
     ata = _ata(db, cenario.reuniao)
 
     resposta = client.post(
-        f"/reunioes/{cenario.reuniao.id}/ata/aprovar",
-        headers=_auth(cenario.token_admin),
-        json={"texto_aprovado": "Texto nunca revisto"},
+        f"/reunioes/{cenario.reuniao.id}/ata/aprovar", headers=_auth(cenario.token_admin), json=corpo
     )
 
-    assert resposta.status_code == 200
-    assert _lida(db, ata).texto_aprovado == RASCUNHO
+    assert resposta.status_code == 422
+    gravada = _lida(db, ata)
+    assert gravada.estado == models.EstadoAta.pendente_revisao
+    assert gravada.texto_aprovado is None
+
+
+def test_aprovar_publica_o_rascunho_guardado_e_nao_um_texto_enviado(client, db, cenario, media):
+    """O corpo só confirma o que foi revisto: um texto diferente do guardado nunca é publicado."""
+    ata = _ata(db, cenario.reuniao)
+
+    resposta = _aprovar(client, cenario.reuniao.id, cenario.token_admin, "Texto nunca revisto")
+
+    assert resposta.status_code == 409
+    assert resposta.json()["codigo"] == "ata_alterada"
+    gravada = _lida(db, ata)
+    assert gravada.texto_aprovado is None
+    assert gravada.rascunho == RASCUNHO
 
 
 def test_aprovar_falha_na_base_de_dados_devolve_503_e_preserva_tudo(
@@ -965,7 +1114,7 @@ def _resposta_tardia(db, ata, media):
 def test_resposta_tardia_da_ia_nao_substitui_ata_aprovada(client, db, cenario, media):
     ata = _ata(db, cenario.reuniao)
     _put(client, cenario.reuniao.id, cenario.token_admin)
-    _aprovar(client, cenario.reuniao.id, cenario.token_admin)
+    _aprovar(client, cenario.reuniao.id, cenario.token_admin, EDITADO)
 
     job = _resposta_tardia(db, ata, media)
 

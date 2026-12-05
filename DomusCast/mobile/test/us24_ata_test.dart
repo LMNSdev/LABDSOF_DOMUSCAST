@@ -51,7 +51,11 @@ Map<String, dynamic> _ata({
       'aprovada_por': textoAprovado == null ? null : 3,
     };
 
-/// Servidor falso com o comportamento da API da US-24 para uma ata.
+http.Response _conflito(String codigo) =>
+    _json({'codigo': codigo, 'mensagem': '', 'request_id': 'r'}, 409);
+
+/// Servidor falso com o comportamento da API da US-24 para uma ata, incluindo a
+/// comparação com o texto revisto (`ata_alterada`, dois administradores).
 /// [falhar] devolve uma resposta (ou lança um erro) em vez do comportamento normal.
 class _Servidor {
   Map<String, dynamic>? ata;
@@ -73,15 +77,22 @@ class _Servidor {
           ? _json({'codigo': 'nao_encontrado', 'mensagem': '', 'request_id': 'r'}, 404)
           : _json(ata, 200),
       ('PUT', '/reunioes/7/ata') => () {
-          ata!['rascunho'] = (jsonDecode(req.body) as Map)['rascunho'].toString().trim();
+          final corpo = jsonDecode(req.body) as Map;
+          if (corpo['rascunho_anterior'] != (ata!['rascunho'] ?? '')) {
+            return _conflito('ata_alterada');
+          }
+          ata['rascunho'] = corpo['rascunho'].toString().trim();
           return _json(ata, 200);
         }(),
       ('POST', '/reunioes/7/ata/aprovar') => () {
+          if ((jsonDecode(req.body) as Map)['rascunho'] != ata!['rascunho']) {
+            return _conflito('ata_alterada');
+          }
           this.ata = _ata(
             estado: 'aprovada',
             transcricao: null,
             rascunho: null,
-            textoAprovado: ata!['rascunho'] as String,
+            textoAprovado: ata['rascunho'] as String,
           );
           return _json(this.ata!, 200);
         }(),
@@ -124,8 +135,8 @@ void main() {
       }));
 
       await api.getAta(7, 'c');
-      await api.guardarRascunhoAta(7, 'c', _editado);
-      await api.aprovarAta(7, 'c');
+      await api.guardarRascunhoAta(7, 'c', _editado, anterior: _rascunho);
+      await api.aprovarAta(7, 'c', revisto: _editado);
 
       expect([for (final p in pedidos) '${p.method} ${p.url.path}'], [
         'GET /reunioes/7/ata',
@@ -133,8 +144,10 @@ void main() {
         'POST /reunioes/7/ata/aprovar',
       ]);
       expect(pedidos[1].headers['content-type'], startsWith('application/json'));
-      expect(jsonDecode(pedidos[1].body), {'rascunho': _editado});
-      expect(pedidos[2].body, isEmpty); // a aprovação publica o rascunho guardado
+      expect(jsonDecode(pedidos[1].body), {'rascunho': _editado, 'rascunho_anterior': _rascunho});
+      // A aprovação publica o rascunho guardado; o corpo só diz qual foi revisto.
+      expect(pedidos[2].headers['content-type'], startsWith('application/json'));
+      expect(jsonDecode(pedidos[2].body), {'rascunho': _editado});
     });
 
     test('erro da API traz o código para a app escolher a mensagem', () async {
@@ -142,7 +155,7 @@ void main() {
           (_) async => _json({'codigo': 'ata_ja_aprovada', 'mensagem': 'm', 'request_id': 'r'}, 409)));
 
       expect(
-        () => api.aprovarAta(7, 'c'),
+        () => api.aprovarAta(7, 'c', revisto: _rascunho),
         throwsA(isA<ApiException>()
             .having((e) => e.statusCode, 'statusCode', 409)
             .having((e) => e.codigo, 'codigo', 'ata_ja_aprovada')),
@@ -198,7 +211,8 @@ void main() {
       await _tocar(tester, 'Guardar rascunho');
 
       expect(servidor.rotas, ['GET /reunioes/7/ata', 'PUT /reunioes/7/ata']);
-      expect(jsonDecode(servidor.pedidos.last.body), {'rascunho': _editado});
+      expect(jsonDecode(servidor.pedidos.last.body),
+          {'rascunho': _editado, 'rascunho_anterior': _rascunho});
       expect(find.text('Rascunho guardado. Ainda não foi publicado.'), findsOneWidget);
       expect(find.text('Editar ata'), findsOneWidget); // continua no editor
     });
@@ -215,11 +229,54 @@ void main() {
       expect(servidor.rotas, ['GET /reunioes/7/ata']);
     });
 
-    testWidgets('o editor limita o texto a $kMaxTextoAta caracteres', (tester) async {
+    testWidgets('o contador mostra os caracteres como a API os conta', (tester) async {
       await _abrirAta(tester, _Servidor(_ata()));
-      await _tocar(tester, 'Editar rascunho');
+      await _editarPara(tester, '  Ata  ');
 
-      expect(tester.widget<TextField>(find.byType(TextField)).maxLength, 20000);
+      expect(find.text('3/$kMaxTextoAta'), findsOneWidget);
+    });
+
+    test('tamanhoTextoAta conta code points sem as pontas, como a API', () {
+      expect(tamanhoTextoAta('  abc \n'), 3);
+      expect(tamanhoTextoAta('e\u0301'), 2); // "é" decomposto: um grafema, dois code points
+      expect(tamanhoTextoAta('👍🏽'), 2); // emoji com tom de pele
+      expect(tamanhoTextoAta('á' * kMaxTextoAta), kMaxTextoAta);
+    });
+
+    testWidgets('rascunho da IA acima do limite não é cortado e não se pode guardar nem aprovar',
+        (tester) async {
+      final longo = 'a' * (kMaxTextoAta + 1);
+      final servidor = _Servidor(_ata(rascunho: longo));
+      await _abrirAta(tester, servidor);
+      await _tocar(tester, 'Editar rascunho');
+      // Uma tecla no fim não corta o texto (o Flutter cortaria com o maxLength).
+      await tester.enterText(find.byType(TextField), '${longo}b');
+      await tester.pump();
+
+      expect(_textoNoEditor(tester), '${longo}b');
+      expect(find.textContaining('O texto excede o limite de $kMaxTextoAta caracteres.'),
+          findsOneWidget);
+      expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Guardar rascunho')).onPressed,
+          isNull);
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Aprovar ata')).onPressed,
+          isNull);
+
+      // Encurtado até ao limite, volta a poder guardar.
+      await tester.enterText(find.byType(TextField), 'a' * kMaxTextoAta);
+      await tester.pump();
+      expect(find.textContaining('O texto excede'), findsNothing);
+      await _tocar(tester, 'Guardar rascunho');
+      expect(servidor.rotas.last, 'PUT /reunioes/7/ata');
+    });
+
+    testWidgets('acentos decompostos contam como a API: acima do limite dá erro', (tester) async {
+      await _abrirAta(tester, _Servidor(_ata()));
+      // Metade do limite em grafemas, mas acima do limite em code points.
+      await _editarPara(tester, 'e\u0301' * (kMaxTextoAta ~/ 2 + 1));
+
+      expect(find.textContaining('O texto excede o limite'), findsOneWidget);
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Aprovar ata')).onPressed,
+          isNull);
     });
 
     testWidgets('voltar sem alterações regressa à revisão', (tester) async {
@@ -302,7 +359,23 @@ void main() {
       await _tocar(tester, 'Aprovar e publicar');
 
       expect(servidor.rotas, ['GET /reunioes/7/ata', 'POST /reunioes/7/ata/aprovar']);
+      expect(jsonDecode(servidor.pedidos.last.body), {'rascunho': _rascunho});
       expect(find.text(_rascunho), findsOneWidget);
+    });
+
+    testWidgets('rascunho da IA com quebras de linha no fim: envia-o tal como o recebeu',
+        (tester) async {
+      final servidor = _Servidor(_ata(rascunho: '$_rascunho\n\n'));
+      await _abrirAta(tester, servidor);
+      await _tocar(tester, 'Editar rascunho');
+
+      await _tocar(tester, 'Aprovar ata');
+      await _tocar(tester, 'Aprovar e publicar');
+
+      // Só o fim mudaria com o trim: não é uma alteração, por isso não há PUT.
+      expect(servidor.rotas, ['GET /reunioes/7/ata', 'POST /reunioes/7/ata/aprovar']);
+      expect(jsonDecode(servidor.pedidos.last.body), {'rascunho': '$_rascunho\n\n'});
+      expect(find.text('Ata aprovada'), findsOneWidget);
     });
 
     testWidgets('ata já aprovada por outro administrador mostra a publicada', (tester) async {
@@ -324,6 +397,101 @@ void main() {
       );
       expect(find.text('Ata aprovada'), findsOneWidget);
       expect(find.text(_rascunho), findsOneWidget);
+    });
+
+    testWidgets('aprovação que chegou ao servidor sem resposta: a nova tentativa diz que publicou',
+        (tester) async {
+      final servidor = _Servidor(_ata());
+      await _abrirAta(tester, servidor);
+      await _tocar(tester, 'Editar rascunho');
+      // O POST aprova, mas a resposta perde-se (ex.: timeout de 15 s).
+      servidor.falhar = (req) async {
+        servidor.ata = _ata(
+            estado: 'aprovada', transcricao: null, rascunho: null, textoAprovado: _rascunho);
+        throw http.ClientException('timeout');
+      };
+      await _tocar(tester, 'Aprovar ata');
+      await _tocar(tester, 'Aprovar e publicar');
+      expect(find.textContaining('Não foi possível guardar.'), findsOneWidget);
+      servidor.falhar = (req) async => req.method == 'GET'
+          ? _json(servidor.ata!, 200)
+          : _conflito('ata_ja_aprovada');
+
+      await _tocar(tester, 'Aprovar ata');
+      await _tocar(tester, 'Aprovar e publicar');
+
+      expect(find.text('Ata aprovada e publicada aos residentes.'), findsWidgets);
+      expect(find.textContaining('As alterações não foram publicadas'), findsNothing);
+      expect(find.text('Ata aprovada'), findsOneWidget);
+    });
+  });
+
+  group('Dois administradores (ata_alterada)', () {
+    testWidgets('aprovar sem alterações um texto que outro mudou: não publica e mostra o atual',
+        (tester) async {
+      final servidor = _Servidor(_ata());
+      await _abrirAta(tester, servidor);
+      await _tocar(tester, 'Editar rascunho');
+      // Entretanto, outro administrador guardou outro texto.
+      servidor.ata!['rascunho'] = _editado;
+
+      await _tocar(tester, 'Aprovar ata');
+      await _tocar(tester, 'Aprovar e publicar');
+
+      expect(servidor.ata!['estado'], 'pendente_revisao');
+      expect(find.text('Editar ata'), findsOneWidget);
+      expect(_textoNoEditor(tester), _editado);
+      expect(find.textContaining('Outro administrador alterou o rascunho.'), findsOneWidget);
+      expect(find.textContaining('publicada'), findsNothing);
+
+      // Depois de rever o texto atual, aprovar publica-o.
+      await _tocar(tester, 'Aprovar ata');
+      await _tocar(tester, 'Aprovar e publicar');
+      expect(servidor.ata!['estado'], 'aprovada');
+      expect(servidor.ata!['texto_aprovado'], _editado);
+    });
+
+    testWidgets('guardar sobre o texto de outro: o meu fica no editor e o dele não é apagado',
+        (tester) async {
+      final servidor = _Servidor(_ata());
+      await _abrirAta(tester, servidor);
+      await _editarPara(tester, 'Texto da Ana');
+      servidor.ata!['rascunho'] = _editado; // a Rita guardou primeiro
+
+      await _tocar(tester, 'Guardar rascunho');
+
+      expect(servidor.ata!['rascunho'], _editado);
+      expect(_textoNoEditor(tester), 'Texto da Ana');
+      expect(find.textContaining('Outro administrador guardou entretanto outro texto.'),
+          findsOneWidget);
+      expect(find.text('Rascunho guardado. Ainda não foi publicado.'), findsNothing);
+
+      // Avisado, guardar de novo substitui o texto (já com o dela como anterior).
+      await _tocar(tester, 'Guardar rascunho');
+      expect(servidor.ata!['rascunho'], 'Texto da Ana');
+      expect(find.text('Rascunho guardado. Ainda não foi publicado.'), findsOneWidget);
+    });
+
+    testWidgets('guardar que chegou ao servidor sem resposta: a nova tentativa não dá erro',
+        (tester) async {
+      final servidor = _Servidor(_ata());
+      await _abrirAta(tester, servidor);
+      await _editarPara(tester, _editado);
+      // O PUT grava, mas a resposta perde-se.
+      servidor.falhar = (req) async {
+        servidor.ata!['rascunho'] = _editado;
+        throw http.ClientException('timeout');
+      };
+      await _tocar(tester, 'Guardar rascunho');
+      servidor.falhar = null;
+
+      await _tocar(tester, 'Guardar rascunho');
+
+      expect(find.text('O rascunho já estava guardado com este texto.'), findsOneWidget);
+      expect(_textoNoEditor(tester), _editado);
+      await _tocar(tester, 'Aprovar ata');
+      await _tocar(tester, 'Aprovar e publicar');
+      expect(servidor.ata!['texto_aprovado'], _editado);
     });
   });
 
@@ -441,6 +609,20 @@ void main() {
           tester, _Servidor(_ata(estado: 'falhou_transcricao', transcricao: null, rascunho: null)));
 
       expect(find.textContaining('O áudio continua guardado.'), findsOneWidget);
+      expect(find.text('Editar rascunho'), findsNothing);
+    });
+
+    testWidgets('rascunho da IA acima do limite: diz porquê e permite tentar de novo',
+        (tester) async {
+      await _abrirAta(
+          tester,
+          _Servidor(_ata(estado: 'falhou_transcricao', rascunho: null)
+            ..['erro_transcricao'] = 'rascunho_demasiado_longo'));
+
+      expect(
+          find.textContaining('O rascunho gerado pela IA excede o limite de $kMaxTextoAta caracteres.'),
+          findsOneWidget);
+      expect(find.text('Tentar transcrição novamente'), findsOneWidget);
       expect(find.text('Editar rascunho'), findsNothing);
     });
 
