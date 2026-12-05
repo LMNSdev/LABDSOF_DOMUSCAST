@@ -261,7 +261,10 @@ class AtaOut(BaseModel):
 
 # O rascunho que o administrador reviu, tal como a API o devolveu: comparado com o
 # guardado sem strip, porque o da IA pode ter espaços ou quebras de linha no fim.
-RascunhoRevisto = Annotated[str, StringConstraints(max_length=MAX_TEXTO_ATA)]
+# Sem `max_length`: só serve para comparar, e um rascunho guardado acima do limite
+# (gerado antes de o Worker o aplicar) tem de poder ser encurtado. O tamanho fica
+# limitado pelo limite do corpo do pedido (10 MiB, `limite_corpo.py`).
+RascunhoRevisto = str
 
 
 class AtaRascunhoIn(BaseModel):

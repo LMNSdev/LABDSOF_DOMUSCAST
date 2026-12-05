@@ -475,6 +475,18 @@ def test_guardar_ata_pendente_sem_rascunho_com_anterior_vazio(client, db, cenari
     assert _lida(db, ata).rascunho == EDITADO
 
 
+def test_rascunho_guardado_acima_do_limite_pode_ser_encurtado(client, db, cenario):
+    """Revisão do PR: um rascunho gerado antes de o Worker aplicar o limite não pode
+    ficar bloqueado. O texto anterior só serve para comparar e não tem limite."""
+    longo = "x" * (LIMITE_TEXTO + 1)
+    ata = _ata(db, cenario.reuniao, rascunho=longo)
+
+    resposta = _put(client, cenario.reuniao.id, cenario.token_admin, EDITADO, anterior=longo)
+
+    assert resposta.status_code == 200
+    assert _lida(db, ata).rascunho == EDITADO
+
+
 def test_aprovar_texto_alterado_por_outro_administrador_devolve_409_e_nao_publica(
     client, db, cenario, media
 ):

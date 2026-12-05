@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>US-27 wireframe</title>
+<style>
+  body{margin:0;padding:24px;background:#fff;color:#1b1b1b;font-family:system-ui,sans-serif}
+  h1{font-size:22px;margin:0 0 6px}
+  .subtitle{color:#555;max-width:1250px;margin:0 0 22px;line-height:1.45}
+
+  .flow{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start}
+  .phone{width:230px;border:2px solid #333;border-radius:26px;overflow:hidden;background:#F0F4FB;color:#1b1b1b;font-family:system-ui,sans-serif;font-size:12px;position:relative;display:flex;flex-direction:column}
+  .phone .bar{background:#0F3478;color:#fff;padding:12px 14px;font-weight:700;font-size:14px}
+  .phone .body{padding:14px;min-height:380px;display:flex;flex-direction:column;gap:10px;flex:1}
+  .card{background:#fff;border-radius:10px;padding:10px}
+  .card b{display:block;font-size:13px}
+  .muted{color:#556}
+  .lembrete{margin-top:6px;font-size:11px;color:#0F3478}
+  .btn{background:#0F3478;color:#fff;border-radius:10px;padding:10px;text-align:center;font-weight:600}
+  .btn.out{background:#fff;color:#0F3478;border:1.5px solid #0F3478}
+  .aviso{background:#FFF4D6;color:#6B4E00;border-radius:8px;padding:8px}
+  .shade{position:absolute;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
+  .dialog{background:#fff;border-radius:14px;padding:14px;width:180px;font-size:12px}
+  .dialog .acts{display:flex;justify-content:flex-end;gap:12px;margin-top:12px;font-weight:700;color:#0F3478}
+  .tabs{display:flex;justify-content:space-around;background:#fff;border-top:1px solid #c6cfdf;padding:8px 0;font-size:10px;color:#667}
+  .tabs b{color:#0F3478}
+  .note{font-size:11px;color:#667}
+  .lock{background:#1f2a3d;color:#fff}
+  .lock .clock{font-size:40px;font-weight:300;text-align:center;margin-top:24px}
+  .lock .date{text-align:center;font-size:11px;color:#c9d3e6}
+  .notif{background:#fff;color:#1b1b1b;border-radius:14px;padding:10px;margin-top:18px}
+  .notif .app{font-size:10px;color:#667;margin-bottom:4px}
+  .cap{width:230px;font-size:13px;margin-top:6px}
+  .cap b{display:block}
+</style>
+</head>
+<body>
+<h1>US-27: ver reuniões e lembrete local</h1>
+<p class="subtitle">O residente vê as próximas assembleias no separador Reuniões, que hoje só diz "As reuniões vão aparecer aqui.". A lista vem de <code>GET /reunioes</code> (sem alterações na API) e fica guardada no telemóvel, como a do administrador (US-28). Para cada reunião, a app agenda uma notificação local 24 horas antes, que aparece sem internet e com a app fechada. O botão "Subscrever no calendário" é da US-29 (PR #166). Propostas no <a href="../refinamento.md#us-27-ver-reuniões-e-lembrete-local">refinamento</a>, por aprovar.</p>
+
+<div class="flow">
+  <div>
+    <div class="phone">
+      <div class="bar">Reuniões</div>
+      <div class="body">
+        <div class="card"><b>Assembleia de condóminos</b><span class="muted">05/12/2026 às 19:00<br>Sala do condomínio</span>
+          <div class="lembrete">&#128276; Lembrete a 04/12 às 19:00</div></div>
+        <div class="card"><b>Assembleia de condóminos</b><span class="muted">18/12/2026 às 18:30<br>Hall do bloco B</span>
+          <div class="lembrete">&#128276; Lembrete a 17/12 às 18:30</div></div>
+        <div style="margin-top:auto" class="btn out">Subscrever no calendário</div>
+      </div>
+      <div class="tabs"><span>Reportes</span><b>Reuniões</b><span>Avisos</span></div>
+    </div>
+    <div class="cap"><b>1. Lista do residente</b>Data, hora e local, pela ordem da data; sem o estado da publicação no calendário externo. Cada cartão diz quando chega o lembrete.</div>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="bar">Reuniões</div>
+      <div class="body">
+        <div class="card"><b>Assembleia de condóminos</b><span class="muted">05/12/2026 às 19:00<br>Sala do condomínio</span></div>
+        <div class="card"><b>Assembleia de condóminos</b><span class="muted">18/12/2026 às 18:30<br>Hall do bloco B</span></div>
+      </div>
+      <div class="tabs"><span>Reportes</span><b>Reuniões</b><span>Avisos</span></div>
+      <div class="shade"><div class="dialog"><b>Lembretes das assembleias</b><br><br>A app avisa 24 horas antes de cada assembleia, mesmo sem internet. Para isso, precisa de autorização para mostrar notificações.<div class="acts"><span>Agora não</span><span>Continuar</span></div></div></div>
+    </div>
+    <div class="cap"><b>2. Antes de pedir a autorização</b>Na primeira vez que há uma reunião futura; "Continuar" abre o pedido do Android (<code>POST_NOTIFICATIONS</code>, Android 13 ou superior).</div>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="bar">Reuniões</div>
+      <div class="body">
+        <div class="aviso">Lembretes desligados. Para receber um aviso 24 horas antes de cada assembleia, ative as notificações do DomusCast nas definições do telemóvel.</div>
+        <div class="btn out">Ativar lembretes</div>
+        <div class="card"><b>Assembleia de condóminos</b><span class="muted">05/12/2026 às 19:00<br>Sala do condomínio</span></div>
+        <div class="card"><b>Assembleia de condóminos</b><span class="muted">18/12/2026 às 18:30<br>Hall do bloco B</span></div>
+      </div>
+      <div class="tabs"><span>Reportes</span><b>Reuniões</b><span>Avisos</span></div>
+    </div>
+    <div class="cap"><b>3. Autorização recusada</b>Nenhum lembrete agendado e os cartões sem a linha do lembrete; a lista continua igual. O aviso é anunciado pelo TalkBack.</div>
+  </div>
+
+  <div>
+    <div class="phone lock">
+      <div class="body" style="background:#1f2a3d;min-height:440px">
+        <div class="clock">19:00</div>
+        <div class="date">Sexta-feira, 4 de dezembro &middot; &#9992; Modo de avião</div>
+        <div class="notif"><div class="app">DomusCast &middot; agora</div><b>Assembleia de condóminos amanhã</b><br>Às 19:00, Sala do condomínio.</div>
+      </div>
+    </div>
+    <div class="cap"><b>4. Lembrete</b>24 horas antes, com a app fechada e sem internet; também depois de reiniciar o telemóvel. Só data, hora e local (TM-08). Tocar abre o separador Reuniões.</div>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="bar">Reuniões</div>
+      <div class="body">
+        <div class="aviso">&#9729; Não foi possível atualizar. A mostrar dados guardados no dispositivo.</div>
+        <div class="card"><b>Assembleia de condóminos</b><span class="muted">05/12/2026 às 19:00<br>Sala do condomínio</span>
+          <div class="lembrete">&#128276; Lembrete a 04/12 às 19:00</div></div>
+        <div class="card"><b>Assembleia de condóminos</b><span class="muted">18/12/2026 às 18:30<br>Hall do bloco B</span>
+          <div class="lembrete">&#128276; Lembrete a 17/12 às 18:30</div></div>
+        <div style="margin-top:auto" class="btn out">Subscrever no calendário</div>
+      </div>
+      <div class="tabs"><span>Reportes</span><b>Reuniões</b><span>Avisos</span></div>
+    </div>
+    <div class="cap"><b>5. Sem ligação</b>A última lista guardada, com o aviso da US-28 e sem as reuniões de dias anteriores; a lista volta a ser pedida de 30 em 30 segundos.</div>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="bar">Reuniões</div>
+      <div class="body">
+        <div class="note" style="text-align:center;margin-top:60px;font-size:13px">Ainda não há reuniões agendadas.</div>
+        <div style="margin-top:auto" class="btn out">Subscrever no calendário</div>
+      </div>
+      <div class="tabs"><span>Reportes</span><b>Reuniões</b><span>Avisos</span></div>
+    </div>
+    <div class="cap"><b>6. Sem reuniões</b>Estado vazio. Sem ligação e sem lista guardada, o ecrã mostra "Não foi possível carregar as reuniões." e "Tentar novamente", como no administrador.</div>
+  </div>
+</div>
+</body>
+</html>

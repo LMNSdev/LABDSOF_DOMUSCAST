@@ -399,6 +399,35 @@ void main() {
       expect(find.text(_rascunho), findsOneWidget);
     });
 
+    testWidgets('aprovada por outro administrador com a app em segundo plano: sai do editor e avisa',
+        (tester) async {
+      final servidor = _Servidor(_ata());
+      await _abrirAta(tester, servidor);
+      await _editarPara(tester, _editado);
+      // Com a app em segundo plano, outro administrador aprova o texto original.
+      for (final estado in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+        tester.binding.handleAppLifecycleStateChanged(estado);
+      }
+      servidor.ata = _ata(estado: 'aprovada', transcricao: null, rascunho: null, textoAprovado: _rascunho);
+
+      // Fora do relógio falso: o pedido que o regresso à app faz termina de verdade.
+      await tester.runAsync(() async {
+        for (final estado in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+          tester.binding.handleAppLifecycleStateChanged(estado);
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Esta ata já tinha sido aprovada. As alterações não foram publicadas.'),
+        findsOneWidget,
+      );
+      expect(find.text('Ata aprovada'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(servidor.rotas.where((r) => r != 'GET /reunioes/7/ata'), isEmpty);
+    });
+
     testWidgets('aprovação que chegou ao servidor sem resposta: a nova tentativa diz que publicou',
         (tester) async {
       final servidor = _Servidor(_ata());
