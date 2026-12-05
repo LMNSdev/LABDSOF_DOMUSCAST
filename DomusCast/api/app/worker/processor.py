@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..database import SessionLocal
 from ..routers.atas import JOB_TRANSCRICAO, caminho_audio
+from ..schemas import MAX_TEXTO_ATA
 from .estado import JOB_DURACAO, JOBS_FALHADOS
 from .openai_provider import FalhaProvider, OpenAIProvider
 
@@ -25,6 +26,9 @@ ESPERAS_MINUTOS = (1, 2, 4, 8)
 FALHAS_DEFINITIVAS = {
     "chave_ia_ausente", "chave_ia_invalida", "pedido_ia_recusado", "credito_ia_esgotado",
     "ferramenta_audio_indisponivel", "audio_invalido", "duracao_audio_invalida", "audio_em_falta",
+    # Não se repete sozinho: cada tentativa gasta créditos e o resultado tende a ser
+    # parecido. O administrador pode pedir outra tentativa na app.
+    "rascunho_demasiado_longo",
 }
 # Um áudio que não se consegue apagar (ex.: permissões no volume) volta a ser
 # tentado só passado este tempo, sem bloquear a limpeza dos outros nem encher o log.
@@ -250,6 +254,10 @@ def processar_job(
         rascunho = provider.gerar_rascunho(transcricao)
         if not rascunho.strip():
             raise FalhaProvider("rascunho_vazio")
+        # O mesmo limite que a API aceita (US-24): acima dele, o administrador não o
+        # conseguiria guardar nem aprovar. Não se corta, para não perder parte da ata.
+        if len(rascunho) > MAX_TEXTO_ATA:
+            raise FalhaProvider("rascunho_demasiado_longo")
         _gravar_rascunho(job_id, rascunho, sessoes)
     except FalhaProvider as exc:
         _registar_falha(job_id, str(exc), sessoes)

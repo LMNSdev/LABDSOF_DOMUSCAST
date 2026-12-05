@@ -177,6 +177,13 @@ class MudarEstadoIn(BaseModel):
     nota: NotaHistorico
 
 
+def _em_utc(value: datetime | None) -> datetime | None:
+    # O SQLite devolve datas sem fuso; os valores gravados estão em UTC.
+    if value is None or value.tzinfo:
+        return value
+    return value.replace(tzinfo=timezone.utc)
+
+
 # --- US-13: reuniões ---
 
 LocalReuniao = Annotated[
@@ -214,11 +221,26 @@ class ReuniaoOut(BaseModel):
     @field_validator("data_hora", "criado_em", "atualizado_em")
     @classmethod
     def com_fuso(cls, value: datetime) -> datetime:
-        # O SQLite devolve datas sem fuso; os valores gravados estão em UTC.
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return _em_utc(value)
+
+
+# --- US-10 e US-24: ata da reunião ---
+
+# Limite do texto da ata (US-24)
+MAX_TEXTO_ATA = 20_000
+
+TextoAta = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_TEXTO_ATA)
+]
+
 
 
 class AtaOut(BaseModel):
+    """Vista do administrador (US-10): estado, transcrição e rascunho privados.
+
+    A US-24 acrescenta `aprovada_em` e `aprovada_por` (quem aprovou).
+    """
+
     id: int
     reuniao_id: int
     estado: EstadoAta
@@ -228,6 +250,60 @@ class AtaOut(BaseModel):
     transcricao: str | None = None
     rascunho: str | None = None
     texto_aprovado: str | None = None
+    aprovada_em: datetime | None = None
+    aprovada_por: int | None = None
+
+    @field_validator("aprovada_em")
+    @classmethod
+    def com_fuso(cls, value: datetime | None) -> datetime | None:
+        return _em_utc(value)
+
+
+# O rascunho que o administrador reviu, tal como a API o devolveu: comparado com o
+# guardado sem strip, porque o da IA pode ter espaços ou quebras de linha no fim.
+# Sem `max_length`: só serve para comparar, e um rascunho guardado acima do limite
+# (gerado antes de o Worker o aplicar) tem de poder ser encurtado. O tamanho fica
+# limitado pelo limite do corpo do pedido (10 MiB, `limite_corpo.py`).
+RascunhoRevisto = str
+
+
+class AtaRascunhoIn(BaseModel):
+    """Corpo de `PUT /reunioes/{id}/ata` (US-24): o texto editado e o texto em que se baseou.
+
+    `rascunho_anterior` é o rascunho que a app recebeu no último GET ou PUT: se outro
+    administrador tiver guardado entretanto, não coincide e a API devolve 409.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    rascunho: TextoAta
+    rascunho_anterior: RascunhoRevisto
+
+
+class AtaAprovarIn(BaseModel):
+    """Corpo de `POST /reunioes/{id}/ata/aprovar` (US-24): o rascunho que o administrador reviu.
+
+    Só é publicado se for o que está guardado; nunca substitui o texto guardado.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    rascunho: RascunhoRevisto
+
+
+class AtaPublicaOut(BaseModel):
+    """Vista do residente (US-24): só a ata aprovada, sem transcrição, rascunho nem quem aprovou."""
+
+    reuniao_id: int
+    texto_aprovado: str
+    aprovada_em: datetime
+
+    model_config = {"from_attributes": True}
+
+    @field_validator("aprovada_em")
+    @classmethod
+    def com_fuso(cls, value: datetime | None) -> datetime | None:
+        return _em_utc(value)
 
 
 # --- US-29: feed iCal do condomínio ---

@@ -141,6 +141,34 @@ def test_falha_definitiva_nao_gasta_cinco_tentativas(trabalho):
     assert reservar_job(sessoes) is None
 
 
+@pytest.mark.parametrize(("excesso", "estado_final"), [(0, "pendente_revisao"), (1, "falhou_transcricao")])
+def test_rascunho_acima_do_limite_da_api_nao_fica_para_revisao(trabalho, excesso, estado_final):
+    """US-24: um rascunho que a API não aceitaria guardar nem aprovar não chega ao editor."""
+    from app.schemas import MAX_TEXTO_ATA
+
+    sessoes, job_id, ata_id, raiz = trabalho
+
+    class RascunhoLongo(ProviderFalso):
+        def gerar_rascunho(self, transcricao):
+            super().gerar_rascunho(transcricao)
+            return "á" * (MAX_TEXTO_ATA + excesso)  # caracteres, não bytes
+
+    provider = RascunhoLongo()
+    assert reservar_job(sessoes) == job_id
+    processar_job(job_id, provider, sessoes, raiz)
+    with sessoes() as db:
+        ata = db.get(models.Ata, ata_id)
+        assert ata.estado == models.EstadoAta(estado_final)
+        if excesso:
+            assert ata.rascunho is None
+            assert ata.transcricao == "Decidiram reparar a entrada."  # fica para a nova tentativa
+            job = db.get(models.Job, job_id)
+            assert job.erro == "rascunho_demasiado_longo"
+            assert job.tentativas == 1  # não gasta créditos em tentativas automáticas
+            assert (raiz / "ata.wav").exists()
+    assert provider.chamadas_rascunho == 1
+
+
 def test_retry_reutiliza_transcricao_ja_guardada(trabalho):
     sessoes, job_id, ata_id, raiz = trabalho
     provider = ProviderFalso(falhar_rascunho=True)
