@@ -1,15 +1,15 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 
+import '../local/envio_fila.dart';
 import '../local/queue_db.dart';
 import '../services/api_service.dart';
 import '../widgets/aviso_popup.dart';
 import '../widgets/estado_badge.dart';
 import 'novo_reporte_screen.dart';
+import 'por_enviar_screen.dart';
 import 'reporte_detalhe_screen.dart';
 
 class ReportesListScreen extends StatefulWidget {
@@ -20,9 +20,9 @@ class ReportesListScreen extends StatefulWidget {
   final String? nomeResidente;
 
   /// O administrador não cria reportes (10.2), por isso não vê "Reportar avaria"
-  /// nem envia a fila offline (daria 403).
+  /// nem a faixa "Por enviar" dos reportes. A fila é enviada pelo ecrã principal (US-18).
   final bool podeReportar;
-  final FilaReportes? fila;
+  final FilaLocal? fila;
 
   /// US-23: chamado quando a credencial do residente deixou de ser aceite (401).
   final VoidCallback? onAcessoRemovido;
@@ -50,7 +50,7 @@ class ReportesListScreen extends StatefulWidget {
 class _ReportesListScreenState extends State<ReportesListScreen>
     with WidgetsBindingObserver {
   late final ApiService _api = widget.api ?? ApiService();
-  late final FilaReportes _fila = widget.fila ?? SqliteFilaReportes();
+  late final FilaLocal _fila = widget.fila ?? SqliteFilaLocal();
   final _avisoPopup = AvisoPopupController();
   List<Map<String, dynamic>> _reportes = [];
   bool _loading = true;
@@ -109,37 +109,6 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     super.dispose();
   }
 
-  // Envia por ordem os reportes guardados offline; pára no primeiro falhanço.
-  // A idempotency_key evita duplicados em reenvios.
-  Future<void> _syncPending() async {
-    if (!widget.podeReportar) return;
-    final credencial = widget.credencial;
-    if (credencial == null || credencial.isEmpty) return;
-    final pending = await _fila.pendentes();
-    for (final p in pending) {
-      try {
-        await _api.criarReporte(
-          credencial: credencial,
-          descricao: p['descricao'] as String,
-          idempotencyKey: p['idempotency_key'] as String,
-          mostrarNome: p['mostrar_nome'] == 1,
-        );
-        await _fila.remover(p['id'] as int);
-      } on ApiException catch (erro) {
-        if (erro.statusCode == 401 || erro.statusCode >= 500) return;
-        await _fila.remover(p['id'] as int);
-      } on http.ClientException {
-        return;
-      } on SocketException {
-        return;
-      } on HandshakeException {
-        return;
-      } on TimeoutException {
-        return;
-      }
-    }
-  }
-
   Future<void> _load() async {
     if (_refreshing) {
       _reloadRequested = true;
@@ -152,7 +121,6 @@ class _ReportesListScreenState extends State<ReportesListScreen>
       _error = null;
     });
     try {
-      await _syncPending();
       final reportes = await _api.getReportes(
         credencial: widget.credencial,
         filtro: _filtro,
@@ -292,8 +260,14 @@ class _ReportesListScreenState extends State<ReportesListScreen>
             ),
           );
 
+    final credencial = widget.credencial;
     final body = Column(
       children: [
+        if (widget.podeReportar && credencial != null && credencial.isNotEmpty)
+          FaixaPorEnviar(
+            fila: _fila,
+            autor: SessaoEnvio(credencial: credencial, administrador: false).autor,
+          ),
         if (widget.podeReportar)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),

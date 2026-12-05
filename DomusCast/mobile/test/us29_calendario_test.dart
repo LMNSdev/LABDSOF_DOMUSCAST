@@ -198,7 +198,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: HomeScreen(
           api: falsa.api,
-          fila: MemoriaFilaReportes(),
+          fila: MemoriaFilaLocal(),
           sessaoResidente: const SessaoResidente(
             credencial: 'cred-residente',
             nome: 'Marta Silva',
@@ -270,7 +270,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: HomeScreen(
           api: falsa.api,
-          fila: MemoriaFilaReportes(),
+          fila: MemoriaFilaLocal(),
           storeResidente: MemoriaSessaoResidenteStore(),
           sessaoResidente: const SessaoResidente(
             credencial: 'cred-residente',

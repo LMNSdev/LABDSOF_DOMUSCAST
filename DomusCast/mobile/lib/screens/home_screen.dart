@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../local/envio_fila.dart';
 import '../local/queue_db.dart';
 import '../services/api_service.dart';
 import '../services/sessao_admin.dart';
@@ -18,6 +21,10 @@ enum Separador { reportes, reunioes, avisos, condominio }
 /// Residente: Reportes, Reuniões, Avisos. Avisos (US-06) ainda não está disponível.
 /// Cada separador tem a sua navegação, para o "voltar" fechar primeiro o ecrã
 /// aberto dentro do separador e só depois sair da app.
+///
+/// US-18: envia a fila local desta sessão ao arrancar, ao voltar ao primeiro
+/// plano, logo depois de guardar um item e, com itens pendentes e a app aberta,
+/// de 30 em 30 segundos.
 class HomeScreen extends StatefulWidget {
   final ApiService api;
   final SessaoAdmin? sessao;
@@ -26,7 +33,7 @@ class HomeScreen extends StatefulWidget {
   /// Onde está guardada a credencial do residente; apagada se a identidade
   /// for removida pelo administrador (US-23).
   final SessaoResidenteStore? storeResidente;
-  final FilaReportes? fila;
+  final FilaLocal? fila;
   final Separador separadorInicial;
 
   const HomeScreen({
@@ -43,7 +50,65 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+/// Intervalo entre tentativas de envio da fila com itens pendentes (US-18).
+const kIntervaloEnvioFila = Duration(seconds: 30);
+
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  late final FilaLocal _fila = widget.fila ?? SqliteFilaLocal();
+  late final SessaoEnvio? _sessaoEnvio = widget.sessao != null
+      ? SessaoEnvio(credencial: widget.sessao!.credencial, administrador: true)
+      : widget.sessaoResidente != null
+          ? SessaoEnvio(credencial: widget.sessaoResidente!.credencial, administrador: false)
+          : null;
+  late final EnvioFila? _envio = _sessaoEnvio == null
+      ? null
+      : EnvioFila(fila: _fila, api: widget.api, sessao: _sessaoEnvio);
+  Timer? _novaTentativa;
+  bool _emSegundoPlano = false;
+  bool _removido = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _fila.guardados.addListener(_enviarFila);
+    _enviarFila();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _emSegundoPlano = true;
+      _novaTentativa?.cancel();
+    } else if (state == AppLifecycleState.resumed && _emSegundoPlano) {
+      _emSegundoPlano = false;
+      _enviarFila();
+    }
+  }
+
+  Future<void> _enviarFila() async {
+    final envio = _envio;
+    if (envio == null || _removido) return;
+    _novaTentativa?.cancel();
+    final resultado = await envio.enviar();
+    if (!mounted) return;
+    if (resultado.acessoRemovido) {
+      if (widget.sessao == null) await _acessoRemovido();
+      return;
+    }
+    bool pendentes;
+    try {
+      pendentes = (await _fila.itens())
+          .any((i) => i.autor == envio.sessao.autor && i.estado == EstadoItem.pendente);
+    } catch (_) {
+      // Sem armazenamento local, não há fila para enviar.
+      pendentes = false;
+    }
+    if (!mounted || !pendentes || _emSegundoPlano) return;
+    _novaTentativa?.cancel();
+    _novaTentativa = Timer(kIntervaloEnvioFila, _enviarFila);
+  }
+
   late final List<Separador> _separadores = [
     Separador.reportes,
     Separador.reunioes,
@@ -60,6 +125,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _fila.guardados.removeListener(_enviarFila);
+    _novaTentativa?.cancel();
     _reportesAtivos.dispose();
     super.dispose();
   }
@@ -71,7 +139,7 @@ class _HomeScreenState extends State<HomeScreen> {
             nomeResidente: widget.sessaoResidente?.nome,
             podeReportar: widget.sessao == null,
             podeMudarEstado: widget.sessao != null,
-            fila: widget.fila,
+            fila: _fila,
             onAcessoRemovido: widget.sessao == null ? _acessoRemovido : null,
             ativo: _reportesAtivos,
           ),
@@ -80,6 +148,7 @@ class _HomeScreenState extends State<HomeScreen> {
             credencial: widget.sessao?.credencial,
             credencialResidente: widget.sessaoResidente?.credencial,
             condominioId: widget.sessao?.condominioId,
+            fila: _fila,
             onAcessoRemovido: widget.sessao == null ? _acessoRemovido : null,
           ),
         Separador.avisos => const SizedBox.shrink(),
@@ -111,13 +180,26 @@ class _HomeScreenState extends State<HomeScreen> {
       };
 
   /// US-23: a API deixou de aceitar a credencial do residente. Apaga-a e mostra
-  /// o aviso em vez da app; a fila offline fica no telemóvel.
+  /// o aviso em vez da app. US-18: os itens por enviar desta identidade ficam
+  /// recusados no telemóvel, e o aviso diz quantos.
   Future<void> _acessoRemovido() async {
+    if (_removido) return;
+    _removido = true;
+    _novaTentativa?.cancel();
     final store = widget.storeResidente ?? SeguraSessaoResidenteStore();
     await store.apagar();
+    final sessao = _sessaoEnvio;
+    var itens = 0;
+    try {
+      if (sessao != null) itens = await recusarDoAutor(_fila, sessao);
+    } catch (_) {
+      // Sem armazenamento local: o aviso aparece sem a contagem.
+    }
     if (!mounted) return;
     Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => AcessoRemovidoScreen(api: widget.api, store: store)),
+      MaterialPageRoute(
+        builder: (_) => AcessoRemovidoScreen(api: widget.api, store: store, itensGuardados: itens),
+      ),
       (_) => false,
     );
   }

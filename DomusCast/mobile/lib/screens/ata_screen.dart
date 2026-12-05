@@ -4,9 +4,20 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart' show getDatabasesPath;
 
+import '../local/envio_fila.dart';
+import '../local/queue_db.dart';
 import '../services/api_service.dart';
 import 'reunioes_screen.dart';
+
+/// US-18: aviso depois de guardar o áudio na fila.
+const kSemLigacaoAudioGuardado =
+    'Sem ligação. O áudio fica guardado e é enviado quando a ligação voltar.';
+
+/// Pasta privada da app onde fica a cópia do áudio por enviar (ao lado da `queue.db`).
+Future<String> pastaFilaAudio() async => p.join(await getDatabasesPath(), 'fila_audio');
 
 /// Limite do texto da ata, igual ao da API (`MAX_TEXTO_ATA`).
 const kMaxTextoAta = 20000;
@@ -46,12 +57,18 @@ class AtaScreen extends StatefulWidget {
   final Map<String, dynamic> reuniao;
   final EscolherAudioAta escolherAudio;
 
+  /// US-18: sem ligação, o áudio é copiado para [pastaFila] e fica na [fila].
+  final FilaLocal? fila;
+  final Future<String> Function() pastaFila;
+
   const AtaScreen({
     super.key,
     required this.api,
     required this.credencial,
     required this.reuniao,
     this.escolherAudio = escolherAudioAta,
+    this.fila,
+    this.pastaFila = pastaFilaAudio,
   });
 
   @override
@@ -229,14 +246,65 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
         _erro = e.message.toString();
         _aEnviar = false;
       });
+    } on http.ClientException {
+      await _guardarNaFila(audio);
+    } on SocketException {
+      await _guardarNaFila(audio);
+    } on HandshakeException {
+      await _guardarNaFila(audio);
+    } on TimeoutException {
+      await _guardarNaFila(audio);
     } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _erro =
-            'Não foi possível enviar o áudio. Verifique a rede e tente novamente.';
-        _aEnviar = false;
-      });
+      _erroDeEnvio();
     }
+  }
+
+  void _erroDeEnvio() {
+    if (!mounted) return;
+    setState(() {
+      _erro =
+          'Não foi possível enviar o áudio. Verifique a rede e tente novamente.';
+      _aEnviar = false;
+    });
+  }
+
+  /// US-18: sem ligação, copia o áudio para a pasta da app (o ficheiro escolhido
+  /// pode desaparecer) e guarda-o na fila. O reenvio é seguro: a API compara o
+  /// SHA-256 e devolve a mesma ata.
+  Future<void> _guardarNaFila(AudioAta audio) async {
+    final fila = widget.fila ?? SqliteFilaLocal();
+    File? copia;
+    try {
+      final pasta = await Directory(await widget.pastaFila()).create(recursive: true);
+      copia = File(p.join(pasta.path, '${DateTime.now().microsecondsSinceEpoch}_${p.basename(audio.nome)}'));
+      final destino = copia.openWrite();
+      await destino.addStream(audio.abrirStream());
+      await destino.close();
+      await fila.guardar(
+        TipoFila.audio,
+        autor: SessaoEnvio(credencial: widget.credencial, administrador: true).autor,
+        dados: {
+          'reuniao_id': _reuniaoId,
+          'ficheiro': copia.path,
+          'nome': audio.nome,
+          'tamanho': audio.tamanho,
+        },
+      );
+    } catch (_) {
+      // Sem espaço ou sem armazenamento local: o áudio fica escolhido no ecrã.
+      if (copia != null && copia.existsSync()) copia.deleteSync();
+      _erroDeEnvio();
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _audio = null;
+      _aEnviar = false;
+      _erro = null;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text(kSemLigacaoAudioGuardado)),
+    );
   }
 
   Future<void> _repetir() async {

@@ -47,7 +47,7 @@ Future<void> _abrirNome(WidgetTester tester, ApiService api,
           api: api,
           store: store ?? MemoriaSessaoResidenteStore(),
           token: 'tok',
-          fila: MemoriaFilaReportes()),
+          fila: MemoriaFilaLocal()),
     ));
 
 Future<void> _enviar(WidgetTester tester, String nome) async {
@@ -62,7 +62,7 @@ Widget _landing({SessaoResidente? residente, Stream<Uri>? links}) =>
         store: MemoriaSessaoAdminStore(),
         storeResidente: MemoriaSessaoResidenteStore(residente),
         api: _api((_) => _json(_criada, 201)),
-        fila: MemoriaFilaReportes(),
+        fila: MemoriaFilaLocal(),
         links: links,
       ),
     );
@@ -110,7 +110,7 @@ void main() {
           store: MemoriaSessaoAdminStore(),
           storeResidente: MemoriaSessaoResidenteStore(_residente),
           api: api,
-          fila: MemoriaFilaReportes(),
+          fila: MemoriaFilaLocal(),
         ),
       ));
       await tester.pumpAndSettle();

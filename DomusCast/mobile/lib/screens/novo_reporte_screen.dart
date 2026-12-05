@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 
+import '../local/envio_fila.dart';
 import '../local/queue_db.dart';
 import '../services/api_service.dart';
 import '../widgets/aviso_popup.dart';
@@ -19,7 +20,7 @@ class NovoReporteScreen extends StatefulWidget {
   final ApiService? api;
   final String? credencial;
   final String? nome;
-  final FilaReportes? fila;
+  final FilaLocal? fila;
   final Future<XFile?> Function(ImageSource source)? escolherImagem;
 
   /// US-23: chamado quando a credencial deixou de ser aceite (401) ao submeter.
@@ -53,7 +54,7 @@ class _NovoReporteScreenState extends State<NovoReporteScreen> {
   bool _mostrarNome = false;
   bool _submitting = false;
   late final ApiService _api = widget.api ?? ApiService();
-  late final FilaReportes _fila = widget.fila ?? SqliteFilaReportes();
+  late final FilaLocal _fila = widget.fila ?? SqliteFilaLocal();
 
   String get _notaNome => _mostrarNome
       ? 'Ligado: os vizinhos veem "${widget.nome ?? 'o seu nome'}". A fração continua escondida.'
@@ -269,24 +270,23 @@ class _NovoReporteScreenState extends State<NovoReporteScreen> {
     }
   }
 
-  // Sem rede ou servidor em baixo (estado 4c do wireframe): sem foto, o reporte vai
-  // para a fila e é reenviado com a mesma chave. A fila ainda não guarda fotos
-  // (US-18), por isso um reporte com foto fica no formulário para nova tentativa.
+  // Sem rede ou servidor em baixo (estado 4c do wireframe): o reporte vai para a
+  // fila com a foto e a mesma chave, e é enviado quando a ligação voltar (US-18).
   Future<void> _semLigacao() async {
-    if (_fotoBytes != null) {
-      if (mounted) {
-        _mostrarErroSubmissao(
-          'Sem ligação. O reporte e a foto ficam no formulário. Tente novamente quando a ligação voltar.',
-          popupTexto: 'Sem ligação ao servidor',
-        );
-      }
-      return;
-    }
-
+    final credencial = widget.credencial!.trim();
     await _fila.guardar(
-      descricao: _descricaoController.text.trim(),
-      idempotencyKey: _idempotencyKey!,
-      mostrarNome: _mostrarNome,
+      TipoFila.reporte,
+      autor: SessaoEnvio(credencial: credencial, administrador: false).autor,
+      dados: {
+        'descricao': _descricaoController.text.trim(),
+        'idempotency_key': _idempotencyKey!,
+        'mostrar_nome': _mostrarNome,
+        if (_fotoBytes != null) ...{
+          'foto': _fotoBytes,
+          'foto_nome': _fotoNome,
+          'foto_alt': _fotoAltController.text.trim(),
+        },
+      },
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(

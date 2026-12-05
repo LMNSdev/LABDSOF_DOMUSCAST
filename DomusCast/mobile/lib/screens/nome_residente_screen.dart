@@ -17,7 +17,7 @@ class NomeResidenteScreen extends StatefulWidget {
   final ApiService api;
   final SessaoResidenteStore store;
   final String token;
-  final FilaReportes? fila;
+  final FilaLocal? fila;
 
   const NomeResidenteScreen({
     super.key,

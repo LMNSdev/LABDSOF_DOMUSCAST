@@ -61,7 +61,7 @@ Future<void> _abrirLista(
       api: api,
       credencial: 'cred-1',
       podeReportar: podeReportar,
-      fila: MemoriaFilaReportes(),
+      fila: MemoriaFilaLocal(),
     ),
   ));
   await tester.pumpAndSettle();
@@ -138,7 +138,7 @@ void main() {
         (tester) async {
       final api = ApiService(
           client: MockClient((_) async => _json({'detail': 'x'}, 401)));
-      final fila = MemoriaFilaReportes();
+      final fila = MemoriaFilaLocal();
 
       await tester.pumpWidget(MaterialApp(
         home: NovoReporteScreen(credencial: 'cred-1', api: api, fila: fila),
@@ -153,7 +153,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Nova avaria'), findsOneWidget);
-      expect(fila.linhas, isEmpty);
+      expect(await fila.itens(), isEmpty);
     });
 
     testWidgets(
@@ -163,7 +163,7 @@ void main() {
         client: MockClient(
             (_) async => throw const HandshakeException('certificado')),
       );
-      final fila = MemoriaFilaReportes();
+      final fila = MemoriaFilaLocal();
 
       // Na app o formulário abre por cima da lista; é aí que aparece o aviso depois do pop.
       await tester.pumpWidget(MaterialApp(
@@ -194,15 +194,14 @@ void main() {
               'Sem ligação. O reporte fica guardado e é enviado quando a ligação voltar.'),
           findsOneWidget);
       expect(find.text('Nova avaria'), findsNothing);
-      expect(fila.linhas, hasLength(1));
-      expect(fila.linhas.single['mostrar_nome'], 1);
+      expect((await fila.itens()).single.dados['mostrar_nome'], isTrue);
     });
 
     testWidgets('servidor indisponível (5xx) guarda o reporte offline',
         (tester) async {
       final api = ApiService(
           client: MockClient((_) async => _json({'detail': 'x'}, 503)));
-      final fila = MemoriaFilaReportes();
+      final fila = MemoriaFilaLocal();
 
       await tester.pumpWidget(MaterialApp(
         home: NovoReporteScreen(credencial: 'cred-1', api: api, fila: fila),
@@ -211,7 +210,7 @@ void main() {
       await tester.ensureVisible(find.text('Submeter reporte'));
       await tester.tap(find.text('Submeter reporte'));
       await tester.pumpAndSettle();
-      expect(fila.linhas, hasLength(1));
+      expect(await fila.itens(), hasLength(1));
     });
 
     testWidgets('aberto a partir do HomeScreen, o formulário usa o nome do residente',
@@ -222,7 +221,7 @@ void main() {
           api: api,
           sessaoResidente: const SessaoResidente(
               credencial: 'cred-1', nome: 'Marta Silva', fracao: 'A'),
-          fila: MemoriaFilaReportes(),
+          fila: MemoriaFilaLocal(),
         ),
       ));
       await tester.pumpAndSettle();
@@ -319,80 +318,13 @@ void main() {
       );
       await tester.pumpWidget(MaterialApp(
         home: ReportesListScreen(
-            api: api, credencial: 'cred-1', fila: MemoriaFilaReportes()),
+            api: api, credencial: 'cred-1', fila: MemoriaFilaLocal()),
       ));
       await tester.pumpAndSettle();
       expect(find.text('Sem ligação ao servidor'), findsOneWidget);
     });
   });
 
-  group('Fila offline', () {
-    Future<MemoriaFilaReportes> filaCom(List<String> chaves) async {
-      final fila = MemoriaFilaReportes();
-      for (final chave in chaves) {
-        await fila.guardar(descricao: 'Reporte $chave', idempotencyKey: chave);
-      }
-      return fila;
-    }
-
-    /// API em que `POST /reportes` responde conforme a chave; a lista vem vazia.
-    ApiService api(List<String> enviados, int Function(String chave) estado) =>
-        ApiService(client: MockClient((req) async {
-          if (req.method == 'GET') return _json([], 200);
-          final chave = req.headers['idempotency-key']!;
-          enviados.add(chave);
-          return _json(_reporte(descricao: 'x', meu: true), estado(chave));
-        }));
-
-    testWidgets('o administrador não envia a fila (daria 403)', (tester) async {
-      final enviados = <String>[];
-      final fila = await filaCom(['k1']);
-      await tester.pumpWidget(MaterialApp(
-        home: ReportesListScreen(
-          api: api(enviados, (_) => 201),
-          credencial: 'cred-admin',
-          podeReportar: false,
-          fila: fila,
-        ),
-      ));
-      await tester.pumpAndSettle();
-      expect(enviados, isEmpty);
-      expect(fila.linhas, hasLength(1));
-    });
-
-    testWidgets('um 4xx definitivo sai da fila e não bloqueia os seguintes',
-        (tester) async {
-      final enviados = <String>[];
-      final fila = await filaCom(['k1', 'k2']);
-      await tester.pumpWidget(MaterialApp(
-        home: ReportesListScreen(
-          api: api(enviados, (chave) => chave == 'k1' ? 422 : 201),
-          credencial: 'cred-1',
-          fila: fila,
-        ),
-      ));
-      await tester.pumpAndSettle();
-      expect(enviados, ['k1', 'k2']);
-      expect(fila.linhas, isEmpty);
-    });
-
-    testWidgets('401 e 5xx mantêm a fila para tentar mais tarde',
-        (tester) async {
-      for (final estado in [401, 503]) {
-        final enviados = <String>[];
-        final fila = await filaCom(['k1', 'k2']);
-        await tester.pumpWidget(MaterialApp(
-          key: UniqueKey(),
-          home: ReportesListScreen(
-            api: api(enviados, (_) => estado),
-            credencial: 'cred-1',
-            fila: fila,
-          ),
-        ));
-        await tester.pumpAndSettle();
-        expect(enviados, ['k1'], reason: 'estado $estado');
-        expect(fila.linhas, hasLength(2), reason: 'estado $estado');
-      }
-    });
-  });
+  // O envio da fila passou para o ecrã principal na US-18 (4xx recusado sem
+  // perda, 401 e falhas transitórias): ver test/us18_fila_test.dart.
 }

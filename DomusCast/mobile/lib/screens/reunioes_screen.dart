@@ -4,12 +4,15 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../local/envio_fila.dart';
+import '../local/queue_db.dart';
 import '../local/reunioes_cache.dart';
 import '../services/api_service.dart';
 import 'ata_screen.dart';
 import '../theme.dart';
 import 'calendario_screen.dart';
 import 'nova_reuniao_screen.dart';
+import 'por_enviar_screen.dart';
 
 /// Separador "Reuniões".
 ///
@@ -28,6 +31,9 @@ class ReunioesScreen extends StatelessWidget {
   final CacheReunioes? cache;
   final VoidCallback? onAcessoRemovido;
 
+  /// US-18: fila local das reuniões e do áudio por enviar (administrador).
+  final FilaLocal? fila;
+
   const ReunioesScreen({
     super.key,
     this.api,
@@ -36,6 +42,7 @@ class ReunioesScreen extends StatelessWidget {
     this.condominioId,
     this.cache,
     this.onAcessoRemovido,
+    this.fila,
   });
 
   @override
@@ -47,7 +54,8 @@ class ReunioesScreen extends StatelessWidget {
           api: api,
           credencial: credencial,
           condominioId: condominioId,
-          cache: cache);
+          cache: cache,
+          fila: fila);
     }
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final credencialResidente = this.credencialResidente;
@@ -122,12 +130,14 @@ class _ReunioesAdmin extends StatefulWidget {
   /// Sem condomínio não se guarda nem se mostra nenhuma lista do telemóvel.
   final int? condominioId;
   final CacheReunioes? cache;
+  final FilaLocal? fila;
 
   const _ReunioesAdmin(
       {required this.api,
       required this.credencial,
       this.condominioId,
-      this.cache});
+      this.cache,
+      this.fila});
 
   @override
   State<_ReunioesAdmin> createState() => _ReunioesAdminState();
@@ -136,6 +146,7 @@ class _ReunioesAdmin extends StatefulWidget {
 class _ReunioesAdminState extends State<_ReunioesAdmin>
     with WidgetsBindingObserver {
   late final CacheReunioes _cache = widget.cache ?? SqliteCacheReunioes();
+  late final FilaLocal _fila = widget.fila ?? SqliteFilaLocal();
   List<Map<String, dynamic>> _reunioes = [];
   bool _aCarregar = true;
   String? _erro;
@@ -258,14 +269,38 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
   }
 
   Future<void> _agendar() async {
-    final criada = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) =>
-          NovaReuniaoScreen(api: widget.api, credencial: widget.credencial),
-    ));
+    final criada = await _abrirFormulario();
+    // `false`: ficou na fila sem ligação e o formulário já avisou (US-18).
     if (criada != true || !mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Reunião agendada.')));
     await _carregar();
+  }
+
+  Future<bool?> _abrirFormulario({DateTime? dataHora, String? local}) =>
+      Navigator.of(context).push<bool>(MaterialPageRoute(
+        builder: (_) => NovaReuniaoScreen(
+          api: widget.api,
+          credencial: widget.credencial,
+          fila: _fila,
+          dataHoraInicial: dataHora,
+          localInicial: local,
+        ),
+      ));
+
+  /// US-18 (ecrã 5): uma reunião recusada abre o formulário já preenchido.
+  Future<bool> _agendarDeNovo(BuildContext context, ItemFila item) async {
+    final resultado = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => NovaReuniaoScreen(
+        api: widget.api,
+        credencial: widget.credencial,
+        fila: _fila,
+        dataHoraInicial: DateTime.parse(item.dados['data_hora'] as String),
+        localInicial: item.dados['local'] as String,
+      ),
+    ));
+    if (resultado == true && mounted) await _carregar();
+    return resultado != null;
   }
 
   /// A ata só se trata depois da assembleia: a API recusa o áudio de uma reunião
@@ -279,6 +314,7 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
         api: widget.api,
         credencial: widget.credencial,
         reuniao: reuniao,
+        fila: _fila,
       ),
     ));
   }
@@ -398,6 +434,11 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
     return Scaffold(
       appBar: AppBar(title: const Text('Reuniões')),
       body: Column(children: [
+        FaixaPorEnviar(
+          fila: _fila,
+          autor: SessaoEnvio(credencial: widget.credencial, administrador: true).autor,
+          agendarDeNovo: _agendarDeNovo,
+        ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: SwitchListTile(

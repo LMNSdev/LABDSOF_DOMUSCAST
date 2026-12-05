@@ -62,7 +62,7 @@ void main() {
         home: ReportesListScreen(
           api: api,
           credencial: 'residente',
-          fila: MemoriaFilaReportes(),
+          fila: MemoriaFilaLocal(),
         ),
       ),
     );

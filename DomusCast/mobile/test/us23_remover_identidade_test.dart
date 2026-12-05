@@ -1,6 +1,7 @@
 // US-23: o administrador remove a identidade de quem saiu da fração.
 import 'dart:convert';
 
+import 'package:domuscast/local/envio_fila.dart';
 import 'package:domuscast/local/queue_db.dart';
 import 'package:domuscast/screens/acesso_removido_screen.dart';
 import 'package:domuscast/screens/fracao_qr_screen.dart';
@@ -238,7 +239,7 @@ void main() {
           api: api,
           credencial: 'cred-123',
           podeReportar: false,
-          fila: MemoriaFilaReportes(),
+          fila: MemoriaFilaLocal(),
         ),
       ));
       await tester.pumpAndSettle();
@@ -284,7 +285,7 @@ void main() {
           api: removida(),
           sessaoResidente: sessaoMarta,
           storeResidente: store,
-          fila: MemoriaFilaReportes(),
+          fila: MemoriaFilaLocal(),
         ),
       ));
       await tester.pumpAndSettle();
@@ -305,7 +306,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final store = MemoriaSessaoResidenteStore(sessaoMarta);
-      final fila = MemoriaFilaReportes();
+      final fila = MemoriaFilaLocal();
       // A lista carregou antes da remoção; só o envio do reporte recebe 401.
       final api = ApiService(client: MockClient((req) async {
         if (req.method == 'GET') return _json([], 200);
@@ -332,7 +333,7 @@ void main() {
 
       expect(find.text('O seu acesso foi removido'), findsOneWidget);
       expect(await store.ler(), isNull);
-      expect(await fila.pendentes(), isEmpty);
+      expect(await fila.itens(), isEmpty);
     });
 
     testWidgets('ao abrir a app com a identidade removida, a credencial guardada é apagada',
@@ -343,7 +344,7 @@ void main() {
           store: MemoriaSessaoAdminStore(),
           storeResidente: store,
           api: removida(),
-          fila: MemoriaFilaReportes(),
+          fila: MemoriaFilaLocal(),
         ),
       ));
       await tester.pumpAndSettle();
@@ -363,8 +364,12 @@ void main() {
     });
 
     testWidgets('a fila offline mantém os reportes por enviar', (tester) async {
-      final fila = MemoriaFilaReportes();
-      await fila.guardar(descricao: 'Fuga na garagem', idempotencyKey: 'chave-1');
+      final fila = MemoriaFilaLocal();
+      await fila.guardar(
+        TipoFila.reporte,
+        autor: SessaoEnvio(credencial: sessaoMarta.credencial, administrador: false).autor,
+        dados: {'descricao': 'Fuga na garagem', 'idempotency_key': 'chave-1', 'mostrar_nome': false},
+      );
       await tester.pumpWidget(MaterialApp(
         home: HomeScreen(
           api: removida(),
@@ -376,7 +381,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('O seu acesso foi removido'), findsOneWidget);
-      expect(await fila.pendentes(), hasLength(1));
+      // US-18: o item fica no telemóvel, recusado, e não é enviado.
+      final item = (await fila.itens()).single;
+      expect(item.estado, EstadoItem.recusado);
+      expect(item.motivo, kMotivoAcessoRemovido);
     });
 
     testWidgets('o administrador com 401 não vê o ecrã de residente removido', (tester) async {

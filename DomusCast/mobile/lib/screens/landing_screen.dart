@@ -14,7 +14,7 @@ class LandingScreen extends StatefulWidget {
   final SessaoAdminStore? store;
   final SessaoResidenteStore? storeResidente;
   final ApiService? api;
-  final FilaReportes? fila;
+  final FilaLocal? fila;
 
   /// Links `domuscast://entrar?t=` que abrem a app (US-15).
   final Stream<Uri>? links;

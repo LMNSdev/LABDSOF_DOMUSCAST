@@ -1,6 +1,8 @@
 // US-13: agendar reunião (administrador) e lista das reuniões.
 import 'dart:convert';
 
+import 'package:domuscast/local/envio_fila.dart';
+import 'package:domuscast/local/queue_db.dart';
 import 'package:domuscast/screens/nova_reuniao_screen.dart';
 import 'package:domuscast/screens/reunioes_screen.dart';
 import 'package:domuscast/services/api_service.dart';
@@ -34,13 +36,14 @@ Widget _lista(ApiService api) =>
 
 /// Abre o formulário por cima de outro ecrã, como na app, para poder fechar.
 Future<void> _abrirForm(WidgetTester tester, ApiService api,
-    {DateTime? dia, TimeOfDay? hora, bool seletores = true}) async {
+    {DateTime? dia, TimeOfDay? hora, bool seletores = true, FilaLocal? fila}) async {
   final nav = GlobalKey<NavigatorState>();
   await tester.pumpWidget(MaterialApp(navigatorKey: nav, home: const Scaffold()));
   nav.currentState!.push(MaterialPageRoute<bool>(
     builder: (_) => NovaReuniaoScreen(
       api: api,
       credencial: 'cred-123',
+      fila: fila ?? MemoriaFilaLocal(),
       escolherData: seletores ? (_, __) async => dia ?? _dia : null,
       escolherHora: seletores ? (_, __) async => hora ?? _hora : null,
     ),
@@ -157,6 +160,8 @@ void main() {
       final api = ApiService(client: MockClient((req) async {
         enviado = jsonDecode(req.body) as Map<String, dynamic>;
         expect(req.headers['authorization'], 'Bearer cred-123');
+        // US-18: a chave permite reenviar sem criar outra reunião.
+        expect(req.headers['Idempotency-Key'], hasLength(32));
         return _json(_reuniao(1, DateTime(2030, 11, 25, 19)), 201);
       }));
       await _abrirForm(tester, api);
@@ -180,7 +185,7 @@ void main() {
         return _json({}, 500);
       }));
       await tester.pumpWidget(MaterialApp(
-        home: NovaReuniaoScreen(api: api, credencial: 'cred-123'),
+        home: NovaReuniaoScreen(api: api, credencial: 'cred-123', fila: MemoriaFilaLocal()),
       ));
       await _submeter(tester);
 
@@ -205,24 +210,45 @@ void main() {
       expect(pedidos, 0);
     });
 
-    testWidgets('4. sem ligação não diz que guardou e Tentar novamente reenvia', (tester) async {
-      var pedidos = 0;
-      final api = ApiService(client: MockClient((_) async {
-        pedidos++;
-        if (pedidos == 1) throw http.ClientException('sem rede');
-        return _json(_reuniao(1, DateTime(2030, 11, 25, 19)), 201);
+    testWidgets('4. sem ligação guarda a reunião na fila com a chave do pedido e fecha', (tester) async {
+      final chaves = <String?>[];
+      final api = ApiService(client: MockClient((req) async {
+        chaves.add(req.headers['Idempotency-Key']);
+        throw http.ClientException('sem rede');
       }));
-      await _abrirForm(tester, api);
+      final fila = MemoriaFilaLocal();
+      await _abrirForm(tester, api, fila: fila);
       await _preencher(tester);
       await _submeter(tester);
 
-      expect(find.text('Não foi possível guardar a reunião. Verifique a ligação.'), findsOneWidget);
-      expect(find.textContaining('fila'), findsNothing);
-      expect(find.byType(NovaReuniaoScreen), findsOneWidget);
-
-      await _submeter(tester, 'Tentar novamente');
-      expect(pedidos, 2);
+      final item = (await fila.itens()).single;
+      expect(item.tipo, TipoFila.reuniao);
+      expect(item.autor, const SessaoEnvio(credencial: 'cred-123', administrador: true).autor);
+      expect(item.dados, {
+        'data_hora': DateTime(2030, 11, 25, 19).toUtc().toIso8601String(),
+        'local': 'Sala do condomínio',
+        // A mesma chave: se o pedido chegou à API, o reenvio não cria outra reunião.
+        'idempotency_key': chaves.single,
+      });
+      expect(find.text(kSemLigacaoReuniaoGuardada), findsOneWidget);
       expect(find.byType(NovaReuniaoScreen), findsNothing);
+    });
+
+    testWidgets('agendar de novo abre o formulário com a data, a hora e o local', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: NovaReuniaoScreen(
+          api: ApiService(client: MockClient((_) async => _json({}, 500))),
+          credencial: 'cred-123',
+          fila: MemoriaFilaLocal(),
+          dataHoraInicial: DateTime(2030, 11, 25, 19),
+          localInicial: 'Garagem',
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('25/11/2030'), findsOneWidget);
+      expect(find.text('19:00'), findsOneWidget);
+      expect(find.text('Garagem'), findsOneWidget);
     });
 
     for (final (status, mensagem) in [
