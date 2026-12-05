@@ -16,15 +16,15 @@ Aqui ficam as sessões de refinamento do Sprint C. Em cada uma, a equipa prepara
 
 **Compromisso:** 22 SP (Should e itens técnicos; eram 23 até à revisão de 2026-11-27), com as Could (7 SP) como esforço adicional por prioridade, como no Sprint B. Se uma história do Sprint B não cumprir a DoD a 2026-12-06, entra no topo do Sprint C e é revista no refinamento seguinte.
 
-**Distribuição end-to-end:** os itens que dependem uns dos outros ficam com a mesma pessoa, que continua o trabalho do Sprint B na mesma área:
+**Distribuição end-to-end:** os itens que dependem uns dos outros ficam com a mesma pessoa, que continua o trabalho do Sprint B na mesma área. A tabela mostra a distribuição em vigor, revista a [2026-11-29](#2026-11-29) e a [2026-12-03](#2026-12-03):
 
 | Pessoa | Itens | SP | Porquê |
 |---|---|---|---|
-| Pedro Costa | US-06, US-14, US-32, US-34 | 6 | Avisos e ações do administrador sobre reportes; continua a US-05 e a US-22, que a US-14 e a US-32 reutilizam |
-| Luis Santos | US-19, US-30, US-33, US-12, US-21 | 5 | Administradores, papéis e identidade; continua a US-01, a US-20 e a US-23 |
-| Marco Garcia | US-11, US-17, US-08 | 5 | Notificações, seguir e acessibilidade, quase tudo na app |
-| Leonardo Costa | US-26, T-01, T-02 | 6 | Atas e avaliação da IA; continua a US-10 |
-| Pedro Soares | T-03, T-04, T-05, US-16 | 7 | Operação: resiliência, carga e dashboard; continua o Worker e o simulador da US-28. A US-16 passou para aqui a 2026-11-29 (ver abaixo) |
+| Pedro Costa | US-32, US-06, US-14 | 5 | Avisos e ações do administrador sobre reportes; continua a US-05 e a US-22, que a US-14 e a US-32 reutilizam. A US-32 vem primeiro porque a US-16 depende dela |
+| Luis Santos | US-19, US-30, US-08 | 5 | Administradores e acessibilidade; continua a US-01, a US-20 e a US-23 |
+| Marco Garcia | US-26, US-11, US-17, US-34, US-21 | 5.5 | Atas para o residente, notificações, seguir e ecrã Definições; continua a US-24 e a US-25, de que a US-26 depende |
+| Leonardo Costa | T-01, T-02, US-33, US-12 | 6.5 | Avaliação da IA e papel de comissão; continua a US-10 |
+| Pedro Soares | T-05, T-04, US-16, T-03 | 7 | Operação: resiliência, carga e dashboard; continua o Worker e o simulador da US-28. A US-16 passou para aqui a 2026-11-29 |
 
 **Wireframes:** os 13 wireframes abaixo, em `design/`, foram revistos e aprovados na sessão. Seguem o estilo dos do Sprint B. A US-08 e os itens técnicos não criam ecrãs.
 
@@ -200,5 +200,38 @@ Sem wireframe: a história não cria ecrãs, corrige os da US-02 e da US-03.
 - **Troca:** a US-16 (Indicador de progresso do prédio, 1 SP, Could) passa do Marco Garcia para o Pedro Soares. É independente das outras histórias do Marco (só partilha o ecrã Definições da US-11), por isso não parte nenhum grupo de dependências.
 - **Carga:** Marco Garcia fica com 5 SP (US-11, US-17, US-08) e Pedro Soares com 7 SP (T-03, T-04, T-05, US-16). O compromisso do sprint não muda, porque a US-16 é Could.
 - **DoR:** não muda; o contrato, o wireframe e a validação planeada da US-16 continuam os de 2026-11-26.
+
+**Decisão:** Pedro Soares (Scrum Master).
+
+## 2026-12-03
+
+### Distribuição revista para reduzir bloqueios
+
+- **Porquê:** a distribuição de 2026-11-26 tinha 7 dependências entre pessoas diferentes. A US-34 (Pedro Costa) esperava pela US-11 (Marco Garcia) e pela US-26 (Leonardo Costa). A US-26 esperava pela US-24 e pela US-25 (Marco Garcia, Sprint B, ainda por integrar). A US-21 (Luis Santos) partilhava o ecrã Definições com a US-11 (Marco Garcia). A US-16 (Pedro Soares) esperava pela US-32 (Pedro Costa). O T-02 e o T-03 esperam por histórias do Sprint B de outras pessoas.
+- **Regra:** um item que depende de outro do Sprint C fica com a mesma pessoa. Um item que depende de uma história do Sprint B ainda aberta fica com o responsável dessa história. Cada pessoa mantém pelo menos uma user story, para a apresentar na review.
+- **Mudanças:**
+  - US-26: do Leonardo Costa para o Marco Garcia, responsável pela US-24 e pela US-25.
+  - US-34: do Pedro Costa para o Marco Garcia. Usa a mesma tarefa de sincronização da US-11 e mostra a ata da US-26.
+  - US-21: do Luis Santos para o Marco Garcia. O ecrã Definições fica só com uma pessoa (US-11, US-34 e US-21).
+  - US-08: do Marco Garcia para o Luis Santos. Não tem dependências no Sprint C.
+  - US-33 e US-12: do Luis Santos para o Leonardo Costa, que deixa de ter a US-26 e precisa de uma user story para a review. Dependem só uma da outra e de histórias já integradas (US-05 e US-23).
+  - US-32: passa a ser o primeiro item do Pedro Costa, porque a US-16 depende dela. A US-16 passa para o fim do Pedro Soares, antes do T-03.
+- **Carga:**
+
+| Pessoa | Itens, pela ordem de trabalho | SP | Dos quais no compromisso (Should e técnicos) |
+|---|---|---|---|
+| Pedro Costa | US-32, US-06, US-14 | 5 | 5 |
+| Luis Santos | US-19, US-30, US-08 | 5 | 5 |
+| Marco Garcia | US-26, US-11, US-17, US-34, US-21 | 5.5 | 1 |
+| Leonardo Costa | T-01, T-02, US-33, US-12 | 6.5 | 5 |
+| Pedro Soares | T-05, T-04, US-16, T-03 | 7 | 6 |
+
+- **Compromisso:** continua 22 SP. O Marco Garcia fica com pouco compromisso porque ainda integra a US-24, a US-25 e a US-29 do Sprint B. Se alguma não cumprir a DoD a 2026-12-06, entra no topo do Sprint C, com ele.
+- **Dependências entre pessoas que ficam (4):**
+  - US-34 (Marco Garcia) depende da US-06 (Pedro Costa). A US-06 é Should e o segundo item do Pedro Costa; a US-34 é Could.
+  - US-16 (Pedro Soares) depende da US-32 (Pedro Costa), o primeiro item do Pedro Costa.
+  - T-02 (Leonardo Costa) depende da US-24 (Marco Garcia, Sprint B). Até lá, o Leonardo Costa faz o T-01 e a US-33.
+  - T-03 (Pedro Soares) depende da US-18, da US-25, da US-29 e da US-31 (Sprint B). Fica para o fim.
+- **DoR:** não muda; os contratos, os wireframes e a validação planeada continuam os de 2026-11-26.
 
 **Decisão:** Pedro Soares (Scrum Master).
