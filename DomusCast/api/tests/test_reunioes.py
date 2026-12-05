@@ -330,3 +330,35 @@ def test_dois_pedidos_simultaneos_com_a_mesma_chave_criam_uma_so_reuniao(client,
     assert segunda.json()["id"] == primeira.json()["id"]
     assert db.query(models.Reuniao).filter_by(condominio_id=admin.condominio_id).count() == 1
     assert _jobs(db, primeira.json()["id"]) == 1
+
+
+@pytest.mark.parametrize(
+    "alteracao",
+    [{"data_hora": _futuro(dias=8)}, {"local": "Garagem"}],
+    ids=["outra_data", "outro_local"],
+)
+def test_a_mesma_chave_com_outros_dados_devolve_422_sem_mudar_a_reuniao(client, db, alteracao):
+    admin, token = _admin(db)
+    quando = _futuro()
+    primeira = _agendar(client, token, quando, chave="chave-4")
+
+    dados = {"data_hora": quando, "local": LOCAL, **alteracao}
+    segunda = _agendar(client, token, dados["data_hora"], dados["local"], chave="chave-4")
+
+    assert segunda.status_code == 422
+    assert segunda.json()["codigo"] == "idempotency_key_reutilizada"
+    reuniao = db.get(models.Reuniao, primeira.json()["id"])
+    db.refresh(reuniao)
+    assert reuniao.local == LOCAL
+    assert db.query(models.Reuniao).filter_by(condominio_id=admin.condominio_id).count() == 1
+
+
+def test_reenvio_com_o_local_com_espacos_conta_como_o_mesmo_pedido(client, db):
+    _, token = _admin(db)
+    quando = _futuro()
+    primeira = _agendar(client, token, quando, LOCAL, chave="chave-5")
+
+    segunda = _agendar(client, token, quando, f"  {LOCAL}  ", chave="chave-5")
+
+    assert segunda.status_code == 200
+    assert segunda.json()["id"] == primeira.json()["id"]

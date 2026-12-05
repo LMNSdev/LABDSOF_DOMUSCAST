@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..database import get_db
-from ..erros import indisponivel
+from ..erros import ErroApi, indisponivel
 from ..security import admin_do_pedido, condominio_de, utilizador_atual
 
 router = APIRouter()
@@ -37,11 +37,31 @@ def _por_chave(db: Session, condominio_id: int, chave: str) -> models.Reuniao | 
     )
 
 
+def _em_utc(valor: datetime) -> datetime:
+    # O SQLite dos testes devolve a data sem fuso; está guardada em UTC.
+    return valor.replace(tzinfo=timezone.utc) if valor.tzinfo is None else valor.astimezone(timezone.utc)
+
+
+def _reenvio(reuniao: models.Reuniao, dados: schemas.ReuniaoCreate, response: Response) -> models.Reuniao:
+    """A reunião já criada com esta chave, se o pedido for o mesmo (200)."""
+    if _em_utc(reuniao.data_hora) != _em_utc(dados.data_hora) or reuniao.local != dados.local:
+        raise ErroApi(
+            422,
+            "idempotency_key_reutilizada",
+            "Esta Idempotency-Key já foi usada noutra reunião, com outra data ou outro local.",
+        )
+    response.status_code = 200
+    return reuniao
+
+
 @router.post(
     "",
     response_model=schemas.ReuniaoOut,
     status_code=201,
-    responses={200: {"description": "Reenvio com a mesma Idempotency-Key: a reunião já criada."}},
+    responses={
+        200: {"description": "Reenvio com a mesma Idempotency-Key: a reunião já criada."},
+        422: {"description": "Dados inválidos, ou `idempotency_key_reutilizada` com outros dados."},
+    },
 )
 def criar_reuniao(
     dados: schemas.ReuniaoCreate,
@@ -55,15 +75,15 @@ def criar_reuniao(
     """US-13: agenda uma reunião no futuro, com a publicação no calendário pendente.
 
     US-18: 201 com a reunião nova; 200 com a mesma reunião num reenvio com a mesma
-    `Idempotency-Key` no mesmo condomínio, sem outra reunião nem outro job.
+    `Idempotency-Key` no mesmo condomínio, sem outra reunião nem outro job; 422
+    `idempotency_key_reutilizada` se a chave já foi usada com outra data ou outro local.
     """
     try:
         existente = _por_chave(db, admin.condominio_id, idempotency_key)
     except OperationalError as exc:
         raise indisponivel() from exc
     if existente is not None:
-        response.status_code = 200
-        return existente
+        return _reenvio(existente, dados, response)
     reuniao = models.Reuniao(
         condominio_id=admin.condominio_id,
         data_hora=dados.data_hora,
@@ -88,8 +108,7 @@ def criar_reuniao(
         existente = _por_chave(db, admin.condominio_id, idempotency_key)
         if existente is None:
             raise
-        response.status_code = 200
-        return existente
+        return _reenvio(existente, dados, response)
     except OperationalError as exc:
         db.rollback()
         raise indisponivel() from exc
