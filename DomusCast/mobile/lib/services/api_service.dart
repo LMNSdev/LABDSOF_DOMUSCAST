@@ -417,13 +417,17 @@ class ApiService {
     return _corpo(r, 202) as Map<String, dynamic>;
   }
 
-  // --- US-24: rever e aprovar a ata ------------------------------------------
+  // --- US-24 e US-25: escrever, rever e aprovar a ata ------------------------
 
-  /// Guarda o rascunho editado, sem o publicar. Devolve a ata atualizada.
-  /// [anterior] é o rascunho tal como a API o devolveu antes desta edição: se
-  /// outro administrador tiver guardado entretanto, a API recusa (`ata_alterada`).
-  /// Erros: 404 sem ata, 409 `ata_alterada`, `ata_ja_aprovada`, `ata_em_processamento`
-  /// ou `ata_sem_rascunho`, 422 texto vazio ou acima do limite, 503 base de dados.
+  /// Guarda o rascunho, sem o publicar. Devolve a ata atualizada.
+  /// Sem ata, ou com a transcrição falhada, cria ou converte a ata em manual
+  /// (`origem: manual`, US-25).
+  /// [anterior] é o rascunho tal como a API o devolveu antes desta edição (vazio
+  /// se não havia ata): se outro administrador tiver guardado entretanto, a API
+  /// recusa (`ata_alterada`, US-24).
+  /// Erros: 404 reunião inexistente, 409 `ata_alterada`, `ata_ja_aprovada`,
+  /// `ata_em_processamento` ou `reuniao_futura`, 422 texto vazio ou acima do
+  /// limite, 503 base de dados.
   Future<Map<String, dynamic>> guardarRascunhoAta(
       int reuniaoId, String credencial, String rascunho,
       {required String anterior}) async {

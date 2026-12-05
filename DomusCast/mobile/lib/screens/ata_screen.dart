@@ -40,6 +40,9 @@ Future<AudioAta?> escolherAudioAta() async {
 /// US-24 (wireframe `docs/sprintB/design/us-24.html`): rever o rascunho com a
 /// transcrição, editá-lo ("Guardar rascunho" e "Aprovar ata" são ações distintas),
 /// confirmar antes de publicar e, depois, ver só o texto aprovado.
+/// US-25 (wireframe `docs/sprintB/design/us-25.html`): sem ata, ou com a
+/// transcrição falhada, o administrador escreve uma ata manual, que segue a mesma
+/// aprovação e fica identificada como manual.
 class AtaScreen extends StatefulWidget {
   final ApiService api;
   final String credencial;
@@ -84,6 +87,17 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
   int get _reuniaoId => widget.reuniao['id'] as int;
   bool get _temAlteracoes => _texto.text.trim() != _guardado.trim();
   bool get _excedeLimite => tamanhoTextoAta(_texto.text) > kMaxTextoAta;
+
+  /// A ata é (ou vai ser) manual: já é manual, ainda não existe, ou a transcrição
+  /// falhou. Nos dois últimos casos, guardar cria ou converte a ata em manual (US-25).
+  bool get _manual =>
+      _ata == null ||
+      _ata!['origem'] == 'manual' ||
+      _ata!['estado'] == 'falhou_transcricao';
+
+  /// A ata só existe depois da assembleia (a API responde `409 reuniao_futura`).
+  bool get _reuniaoFutura =>
+      DateTime.parse(widget.reuniao['data_hora'] as String).isAfter(DateTime.now());
 
   String _motivoFalha(String? codigo) => switch (codigo) {
         'duracao_audio_invalida' =>
@@ -145,8 +159,12 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
       final ata = await widget.api.getAta(_reuniaoId, widget.credencial);
       if (!mounted) return;
       // Aprovada entretanto (ex.: por outro administrador, enquanto a app estava em
-      // segundo plano): sai do editor e avisa, para o texto não se perder em silêncio.
-      final saiuDoEditor = _editando && ata['estado'] != 'pendente_revisao';
+      // segundo plano), ou com a transcrição a correr (outro administrador enviou o
+      // áudio enquanto este escrevia a ata manual): sai do editor e avisa, para o
+      // texto não se perder em silêncio. Uma ata manual por criar (sem ata ou com a
+      // transcrição falhada) continua no editor (US-25).
+      final saiuDoEditor = _editando &&
+          (ata['estado'] == 'aprovada' || ata['estado'] == 'a_transcrever');
       final textoDoEditor = _texto.text;
       setState(() {
         _ata = ata;
@@ -160,6 +178,9 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
       });
       if (saiuDoEditor && ata['estado'] == 'aprovada') {
         _avisarAprovadaEntretanto(textoDoEditor);
+      } else if (saiuDoEditor) {
+        _avisar('Entretanto foi enviado o áudio da reunião. '
+            'O texto da ata manual não foi guardado.');
       }
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -270,8 +291,10 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
     }
   }
 
-  // --- US-24: rever, editar e aprovar ----------------------------------------
+  // --- US-24 e US-25: escrever, rever, editar e aprovar ----------------------
 
+  /// Edita o rascunho guardado; sem ata, ou com a transcrição falhada, começa uma
+  /// ata manual com o editor vazio (US-25).
   void _editar() {
     _guardado = (_ata?['rascunho'] as String?) ?? '';
     _texto.text = _guardado;
@@ -417,6 +440,8 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
     final mensagem = switch (e) {
       ApiException(statusCode: 409, codigo: 'ata_em_processamento') =>
         'A transcrição ainda está em curso. Tente mais tarde.',
+      ApiException(statusCode: 409, codigo: 'reuniao_futura') =>
+        'A reunião ainda não aconteceu. Escreva a ata depois da assembleia.',
       ApiException(statusCode: 409) => 'Esta ata já não pode ser editada.',
       ApiException(statusCode: 422) =>
         'O texto da ata tem de ter entre 1 e $kMaxTextoAta caracteres.',
@@ -424,7 +449,8 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
         'A sessão expirou. Entre novamente na app.',
       ApiException(statusCode: 403) =>
         'Só o administrador pode rever e aprovar a ata.',
-      ApiException(statusCode: 404) => 'Esta ata já não existe.',
+      ApiException(statusCode: 404) =>
+        _ata == null ? 'Esta reunião já não existe.' : 'Esta ata já não existe.',
       http.ClientException() ||
       SocketException() ||
       TimeoutException() =>
@@ -447,7 +473,10 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
     await _consultar();
     if (!mounted) return;
     final ata = _ata;
-    if (_erro != null || ata == null || ata['estado'] != 'pendente_revisao') {
+    // Uma ata falhada continua editável: guardar passa-a a manual (US-25).
+    if (_erro != null ||
+        ata == null ||
+        !{'pendente_revisao', 'falhou_transcricao'}.contains(ata['estado'])) {
       // Sem ligação, ou a ata mudou de estado (ex.: aprovada): o ecrã mostra o estado atual.
       setState(() {
         _aGravar = false;
@@ -525,8 +554,9 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
             .contains(motivo);
     final podeEnviar = estado == null || podeSubstituir;
     final titulo = _editando
-        ? 'Editar ata'
+        ? (_manual ? 'Ata manual' : 'Editar ata')
         : switch (estado) {
+            'pendente_revisao' when _manual => 'Rever ata manual',
             'pendente_revisao' => 'Rever ata',
             'aprovada' => 'Ata aprovada',
             _ => 'Ata da reunião',
@@ -591,7 +621,21 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
                       if (_aEnviar)
                         const Center(child: CircularProgressIndicator()),
                     ],
-                    if (estado == 'pendente_revisao') ...[
+                    if (estado == 'falhou_transcricao') ...[
+                      const SizedBox(height: 16),
+                      const Text(
+                          'Sem esperar pela IA, pode escrever a ata manualmente.'),
+                    ],
+                    if (estado == 'pendente_revisao' && _manual) ...[
+                      const _Estado(
+                        texto: 'Ata manual. Ainda não publicada.',
+                        detalhe: 'Só os administradores a veem até ser aprovada.',
+                      ),
+                      const SizedBox(height: 12),
+                      _Texto(
+                          titulo: 'Texto da ata',
+                          texto: (_ata?['rascunho'] as String?) ?? ''),
+                    ] else if (estado == 'pendente_revisao') ...[
                       Semantics(
                           liveRegion: true,
                           child: const Text(
@@ -633,6 +677,11 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
                       if (_aEnviar)
                         const Center(child: CircularProgressIndicator()),
                     ],
+                    if (_podeEscreverManual(estado) && estado == null) ...[
+                      const SizedBox(height: 20),
+                      const Text(
+                          'Sem usar a IA, pode escrever a ata manualmente.'),
+                    ],
                   ],
                 ),
               ),
@@ -645,15 +694,23 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
     final aprovadaEm = _ata?['aprovada_em'] as String?;
     // O Worker apaga o áudio na volta seguinte à aprovação (US-10).
     final audioPorApagar = _ata?['audio_guardado'] == true;
+    final manual = _ata?['origem'] == 'manual';
     return [
       _Estado(
-        texto: 'Ata aprovada e publicada aos residentes.',
+        texto: manual
+            ? 'Ata manual aprovada e publicada aos residentes.'
+            : 'Ata aprovada e publicada aos residentes.',
         detalhe: [
           if (aprovadaEm != null)
             'Aprovada pelo administrador em ${formatarReuniao(aprovadaEm)}.',
-          audioPorApagar
-              ? 'A transcrição e o rascunho foram eliminados; o áudio é eliminado em breve.'
-              : 'O áudio, a transcrição e o rascunho foram eliminados.',
+          // Uma ata manual não tem transcrição; só tem áudio se a transcrição
+          // tiver falhado antes (US-25).
+          if (manual && audioPorApagar)
+            'O áudio da gravação é eliminado em breve.'
+          else if (!manual)
+            audioPorApagar
+                ? 'A transcrição e o rascunho foram eliminados; o áudio é eliminado em breve.'
+                : 'O áudio, a transcrição e o rascunho foram eliminados.',
         ].join(' '),
         aprovada: true,
       ),
@@ -687,7 +744,13 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 12),
         ],
-        if (transcricao != null) ...[
+        if (_manual) ...[
+          const _Estado(
+              texto: 'Sem rascunho de IA. A ata será identificada como manual.'),
+          const SizedBox(height: 12),
+        ],
+        // Na ata manual não se mostra conteúdo da IA (wireframe da US-25).
+        if (transcricao != null && !_manual) ...[
           _Transcricao(texto: transcricao),
           const SizedBox(height: 12),
         ],
@@ -701,6 +764,8 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
           keyboardType: TextInputType.multiline,
           decoration: InputDecoration(
             labelText: 'Texto da ata',
+            hintText:
+                _manual ? 'Escreva as decisões confirmadas na assembleia.' : null,
             alignLabelWithHint: true,
             border: const OutlineInputBorder(),
             filled: true,
@@ -723,6 +788,12 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
       ],
     );
   }
+
+  /// US-25: sem ata (numa reunião que já aconteceu) ou com a transcrição falhada.
+  bool _podeEscreverManual(String? estado) =>
+      !_aCarregar &&
+      ((estado == null && _erro == null && !_reuniaoFutura) ||
+          estado == 'falhou_transcricao');
 
   Widget? _botoes(String? estado) {
     final Widget conteudo;
@@ -757,8 +828,18 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
       conteudo = FilledButton.icon(
         onPressed: _editar,
         icon: const Icon(Icons.edit_outlined),
-        label: const Text('Editar rascunho'),
+        label: Text(_manual ? 'Editar ata' : 'Editar rascunho'),
         style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 14)),
+      );
+    } else if (_podeEscreverManual(estado)) {
+      // US-25: a alternativa à IA. Contornado, para não competir com o envio do
+      // áudio nem com "Tentar transcrição novamente" (US-10).
+      conteudo = OutlinedButton.icon(
+        onPressed: _aEnviar ? null : _editar,
+        icon: const Icon(Icons.edit_note_outlined),
+        label: const Text('Escrever ata manual'),
+        style: OutlinedButton.styleFrom(
             padding: const EdgeInsets.symmetric(vertical: 14)),
       );
     } else {

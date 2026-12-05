@@ -292,9 +292,13 @@ class AtaAprovarIn(BaseModel):
 
 
 class AtaPublicaOut(BaseModel):
-    """Vista do residente (US-24): só a ata aprovada, sem transcrição, rascunho nem quem aprovou."""
+    """Vista do residente (US-24): só a ata aprovada, sem transcrição, rascunho nem quem aprovou.
+
+    Inclui a origem, para a app indicar que uma ata é manual e não gerada por IA (US-25).
+    """
 
     reuniao_id: int
+    origem: OrigemAta
     texto_aprovado: str
     aprovada_em: datetime
 
