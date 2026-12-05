@@ -132,7 +132,7 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 - **Edição e aprovação:** só o administrador edita o rascunho e consulta a transcrição. Aprovar publica o texto confirmado; não há publicação intermédia.
 - **Integridade:** o Worker não atualiza uma ata em estado `aprovada`. `aprovada_por` guarda o administrador que aprovou; o áudio, a transcrição e o rascunho são apagados após a aprovação, ficando `texto_aprovado`.
 - **Modelo de dados:** acrescentada a proposta `ata.aprovada_por` à tabela em [8.3](../sprintA/sprintA.md#83-modelo-de-dados), porque `aprovada_em` sozinho não identifica quem decidiu.
-- **Pontos por decidir:** o limite de caracteres do texto editado não consta da arquitetura nem do backlog; definir antes de aprovar a DoR. `409` distingue ata já aprovada e ata sem rascunho.
+- **Pontos por decidir:** o limite de caracteres do texto editado não consta da arquitetura nem do backlog; definir antes de aprovar a DoR. `409` distingue ata já aprovada e ata sem rascunho. Decidido a 2026-12-05: 20 000 caracteres ([sessão de 2026-12-05](#2026-12-05-revisão-do-pr-170-us-24)).
 - **Validação:** confirmar que nenhum rascunho é publicado, que o autor da aprovação fica registado, que uma resposta tardia não sobrescreve texto e que residentes recebem apenas ata aprovada. Validar o diálogo de confirmação e TalkBack.
 
 ### US-25: Ata manual (fallback não-IA)
@@ -142,7 +142,7 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 - **Fallback:** o administrador pode escrever uma ata quando a IA está indisponível ou a transcrição falhou. Não depende da disponibilidade da OpenAI.
 - **Aprovação comum:** reutiliza o fluxo de US-24; guardar um rascunho manual não o publica. Depois de aprovar, a app indica que a ata é manual.
 - **Modelo de dados:** acrescentada a proposta `ata.origem` com `ia` ou `manual` em [8.3](../sprintA/sprintA.md#83-modelo-de-dados), para conservar a origem da ata depois da publicação.
-- **Conflitos:** `409 ata_em_processamento` se ainda houver um processamento ativo e `409 ata_ja_aprovada` se a reunião já tiver uma ata publicada. O limite de texto é o mesmo ponto pendente da US-24.
+- **Conflitos:** `409 ata_em_processamento` se ainda houver um processamento ativo e `409 ata_ja_aprovada` se a reunião já tiver uma ata publicada. O limite de texto é o mesmo ponto pendente da US-24. Decidido a 2026-12-05: 20 000 caracteres, como na US-24 ([sessão de 2026-12-05](#2026-12-05-revisão-do-pr-170-us-24)).
 - **Validação:** ata manual criada e publicada sem rascunho de IA, origem indicada ao residente, falha de rede sem perda do texto, IA indisponível e rejeição de alteração após aprovação. Validar TalkBack.
 
 ### US-28: Publicar reunião no calendário externo
@@ -337,3 +337,21 @@ A escuta dos dois anúncios do TalkBack em PT-PT foi confirmada separadamente po
 - **Em aberto para a equipa:** a antecedência fixa de 24 horas; o lembrete também para o administrador (a mesma rotina, ativada na sessão de administrador); e a reunião a menos de 24 horas sem lembrete, em vez de um lembrete imediato quando ainda falta mais de 1 hora.
 - **Estimativa:** mantém-se em 2 SP. A lista e a lista guardada reutilizam o código da US-28; o trabalho novo é o lembrete, a autorização e a configuração Android.
 - **Validação:** testes da app com os lembretes em memória, com uma interface como a `CacheReunioes`: um lembrete por reunião futura, 24 horas antes e com o id da reunião; a mesma lista agendada duas vezes não duplica; uma reunião que sai da lista perde o lembrete; nenhum lembrete a menos de 24 horas; com a autorização recusada, nenhum lembrete e o aviso "Lembretes desligados"; um 401 cancela todos e apaga a lista guardada; cartão sem o estado da publicação; lista guardada mostrada sem ligação, com 5xx, timeout, erro de TLS e resposta que não é JSON, sem as reuniões de dias anteriores; lista vazia e erro sem lista guardada; o separador do administrador não muda. Emulador (Android 15): reunião agendada para daqui a 24 horas e 3 minutos; com a app fechada e o telemóvel em modo de avião, o lembrete aparece; o mesmo depois de `adb reboot` antes da hora; tocar na notificação abre o separador Reuniões; screenshots da lista, do pedido de autorização, de "Lembretes desligados", da lista guardada e da notificação. App: TalkBack em PT-PT (cartões lidos com data, hora, local e lembrete; avisos de lembretes desligados e de lista guardada anunciados ao aparecer; ativação de "Ativar lembretes").
+
+## 2026-12-05: revisão do PR #170 (US-24)
+
+**Participantes:** Pedro Costa, na revisão do PR #170 (Marco Garcia).
+
+**Objetivo:** fechar o ponto que a sessão de 2026-11-19 deixou por decidir na US-24, o limite do texto, e aprovar o que a implementação acrescentou ao contrato e as diferenças face ao wireframe.
+
+### US-24: Rever e aprovar a ata
+
+- **Limite do texto:** aprovado 20 000 caracteres, contados como a API os conta: sem espaços nas pontas e em code points. Vazio, só espaços ou acima do limite dá `422`. O Worker da US-10 não deixa para revisão um rascunho da IA acima do limite: a ata fica `falhou_transcricao` com `rascunho_demasiado_longo`, sem cortar o texto, e o administrador pode pedir outra tentativa. O mesmo limite vale para a ata manual da US-25.
+- **Texto revisto em cada pedido:** aprovado. `PUT /reunioes/{id}/ata` recebe `rascunho` e `rascunho_anterior`, e `POST .../ata/aprovar` recebe o `rascunho` revisto. A API só grava ou publica se o rascunho guardado for o revisto (comparação exata, sem `strip`); senão, `409 ata_alterada`. Assim, com dois administradores (US-19), ninguém publica nem apaga um texto que não viu. O texto revisto não tem limite de tamanho, porque só serve para comparar: um rascunho guardado acima do limite antes de o Worker o aplicar pode ser encurtado (alteração da revisão). O corpo do pedido continua limitado a 10 MiB.
+- **Conflitos:** aprovados `409 ata_ja_aprovada`, `409 ata_em_processamento` (ata ainda `a_transcrever`, o mesmo código da US-25), `409 ata_sem_rascunho` e `409 ata_alterada`; reunião sem ata ou de outro condomínio dá `404 nao_encontrado`, como na US-10.
+- **Residente:** aprovado que `GET /reunioes/{id}/ata` devolva ao residente só a ata `aprovada` (`reuniao_id`, `texto_aprovado`, `aprovada_em`) e `404` em qualquer outro caso, para não revelar que há uma ata por aprovar. Na US-10 este pedido dava `403`.
+- **Efeitos da aprovação:** aprovado que aprovar avance `reuniao.atualizado_em`, como pede 8.4, mesmo que o feed iCal da US-29 passe a mostrar a reunião como alterada. A transcrição e o rascunho são limpos na aprovação; o áudio é apagado pelo Worker logo a seguir.
+- **Ata aprovada com o editor aberto:** se outro administrador aprovar enquanto a app está em segundo plano, ao voltar a app sai do editor e avisa "Esta ata já tinha sido aprovada. As alterações não foram publicadas." (alteração da revisão).
+- **Diferenças ao wireframe:** aprovadas as que estão em [us-24.md](us-24.md#desenho-da-interface): título por passo, transcrição fechada no editor, texto sem `SelectableText`, erros num cartão por cima do editor e o tratamento de `409 ata_alterada`.
+
+**Resultado:** DoR da US-24 cumprida, aprovada por Pedro Costa na revisão do PR #170. Foi registada depois da implementação, que já seguia estas propostas. O limite de 20 000 caracteres fica também decidido para a US-25, cuja DoR continua por aprovar.

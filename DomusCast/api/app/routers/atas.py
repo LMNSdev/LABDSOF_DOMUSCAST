@@ -1,4 +1,16 @@
-"""US-10: áudio e rascunho de ata, privados aos administradores."""
+"""Ata da reunião.
+
+US-10: áudio, transcrição e rascunho, privados aos administradores.
+US-24: o administrador edita o rascunho (`PUT /reunioes/{id}/ata`) e aprova-o
+(`POST /reunioes/{id}/ata/aprovar`); o residente só lê a ata aprovada.
+
+Só uma ata `pendente_revisao` pode ser editada ou aprovada. As escritas da US-24
+são UPDATEs condicionais ao estado: dois pedidos em simultâneo (ex.: guardar e
+aprovar) nunca deixam a ata num estado misto, e o Worker não escreve numa ata que
+já não está `a_transcrever` (ver `worker/processor.py`). São também condicionais
+ao rascunho que o administrador reviu: com dois administradores (US-19), nenhum
+publica nem apaga um texto do outro que não viu (`409 ata_alterada`).
+"""
 
 import hashlib
 import json
@@ -11,13 +23,14 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
+from sqlalchemy import func
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..database import get_db
 from ..erros import ErroApi
-from ..security import admin_do_pedido
+from ..security import admin_do_pedido, condominio_de, utilizador_atual
 
 router = APIRouter()
 MEDIA_ROOT = Path(os.getenv("MEDIA_ROOT", "media"))
@@ -116,6 +129,8 @@ def _resposta(ata: models.Ata, db: Session) -> dict:
         "transcricao": ata.transcricao,
         "rascunho": ata.rascunho,
         "texto_aprovado": ata.texto_aprovado,
+        "aprovada_em": ata.aprovada_em,
+        "aprovada_por": ata.aprovada_por,
     }
 
 
@@ -258,24 +273,160 @@ def repetir_transcricao(
         raise _indisponivel() from exc
 
 
-@router.get("/{reuniao_id}/ata", response_model=schemas.AtaOut)
+def _ata_da_reuniao(db: Session, condominio_id: int, reuniao_id: int) -> models.Ata | None:
+    """A ata da reunião, se a reunião for deste condomínio; senão None."""
+    return db.query(models.Ata).join(models.Reuniao).filter(
+        models.Ata.reuniao_id == reuniao_id,
+        models.Reuniao.condominio_id == condominio_id,
+    ).first()
+
+
+@router.get("/{reuniao_id}/ata", response_model=schemas.AtaOut | schemas.AtaPublicaOut)
 def consultar_ata(
     reuniao_id: int,
+    response: Response,
+    quem: Annotated[models.Administrador | models.Identidade, Depends(utilizador_atual)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Administrador: a ata em qualquer estado. Residente: só a ata aprovada (US-24)."""
+    try:
+        ata = _ata_da_reuniao(db, condominio_de(quem), reuniao_id)
+    except OperationalError as exc:
+        raise _indisponivel() from exc
+    response.headers["Cache-Control"] = "private, no-store"
+    if isinstance(quem, models.Administrador):
+        if ata is None:
+            raise HTTPException(status_code=404, detail="Ata não encontrada.")
+        return _resposta(ata, db)
+    # Ao residente, uma ata por aprovar é igual a não haver ata: não revela que existe.
+    if ata is None or ata.estado != models.EstadoAta.aprovada:
+        raise HTTPException(status_code=404, detail="Ata não encontrada.")
+    return schemas.AtaPublicaOut.model_validate(ata)
+
+
+def _ata_do_admin(db: Session, admin: models.Administrador, reuniao_id: int) -> models.Ata:
+    """404 se a reunião não existir, for de outro condomínio ou ainda não tiver ata."""
+    ata = _ata_da_reuniao(db, admin.condominio_id, reuniao_id)
+    if ata is None:
+        raise HTTPException(status_code=404, detail="Ata não encontrada.")
+    return ata
+
+
+def _rascunho_e(revisto: str):
+    """Condição do UPDATE: o rascunho guardado é o que o administrador reviu (US-24).
+
+    Comparação exata, sem strip; uma ata sem rascunho conta como texto vazio.
+    """
+    return func.coalesce(models.Ata.rascunho, "") == revisto
+
+
+def _conflito(ata: models.Ata) -> ErroApi:
+    """409 para uma ata que não pode ser editada nem aprovada (US-24), lida depois do UPDATE.
+
+    Uma ata pendente com texto só falha se o rascunho não for o revisto: `ata_alterada`
+    (outro administrador guardou depois de este o ler). `falhou_transcricao` e uma ata
+    pendente sem texto dão `ata_sem_rascunho`.
+    """
+    if ata.estado == models.EstadoAta.aprovada:
+        return ErroApi(409, "ata_ja_aprovada", "A ata já foi aprovada.")
+    if ata.estado == models.EstadoAta.a_transcrever:
+        return ErroApi(409, "ata_em_processamento", "A transcrição ainda está em curso. Tente mais tarde.")
+    if ata.estado == models.EstadoAta.pendente_revisao and (ata.rascunho or "").strip():
+        return ErroApi(
+            409, "ata_alterada", "O rascunho foi alterado por outro administrador. Reveja o texto atual."
+        )
+    return ErroApi(409, "ata_sem_rascunho", "Esta ata não tem rascunho para rever.")
+
+
+@router.put("/{reuniao_id}/ata", response_model=schemas.AtaOut)
+def guardar_rascunho(
+    reuniao_id: int,
+    dados: schemas.AtaRascunhoIn,
     response: Response,
     admin: Annotated[models.Administrador, Depends(admin_do_pedido)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    try:
-        ata = db.query(models.Ata).join(models.Reuniao).filter(
-            models.Ata.reuniao_id == reuniao_id,
-            models.Reuniao.condominio_id == admin.condominio_id,
-        ).first()
-    except OperationalError as exc:
-        raise _indisponivel() from exc
-    if ata is None:
-        raise HTTPException(status_code=404, detail="Ata não encontrada.")
+    """US-24: guarda o rascunho editado, sem o publicar; a ata continua `pendente_revisao`.
+
+    Só grava se o rascunho guardado ainda for `rascunho_anterior`: senão, outro
+    administrador gravou entretanto e o texto dele não é apagado (`409 ata_alterada`).
+    """
     response.headers["Cache-Control"] = "private, no-store"
-    return _resposta(ata, db)
+    try:
+        ata = _ata_do_admin(db, admin, reuniao_id)
+        alteradas = db.query(models.Ata).filter(
+            models.Ata.id == ata.id,
+            models.Ata.estado == models.EstadoAta.pendente_revisao,
+            _rascunho_e(dados.rascunho_anterior),
+        ).update({"rascunho": dados.rascunho}, synchronize_session=False)
+        if alteradas == 0:
+            db.rollback()
+            db.refresh(ata)
+            raise _conflito(ata)
+        db.commit()
+        db.refresh(ata)
+        return _resposta(ata, db)
+    except OperationalError as exc:
+        db.rollback()
+        raise _indisponivel() from exc
+
+
+@router.post("/{reuniao_id}/ata/aprovar", response_model=schemas.AtaOut)
+def aprovar_ata(
+    reuniao_id: int,
+    dados: schemas.AtaAprovarIn,
+    response: Response,
+    admin: Annotated[models.Administrador, Depends(admin_do_pedido)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """US-24: publica o rascunho guardado e regista quem aprovou.
+
+    Só publica se o rascunho guardado for o que o administrador reviu (`dados.rascunho`):
+    se outro administrador o alterou entretanto, devolve `409 ata_alterada`.
+
+    No mesmo UPDATE, `texto_aprovado` recebe o rascunho e são limpos o rascunho e
+    a transcrição. O `audio_path` fica: o Worker apaga o ficheiro e só depois limpa
+    a coluna (`limpar_audios_aprovados`), o que retoma a limpeza depois de um crash.
+    Na mesma transação, `reuniao.atualizado_em` avança (relógio da base de dados,
+    como nas outras escritas), para a app ver a mudança com `GET /reunioes?desde=`
+    (8.4). Também muda o DTSTAMP do evento no feed iCal (decisão no `us-24.md`).
+    """
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        ata = _ata_do_admin(db, admin, reuniao_id)
+        agora = datetime.now(timezone.utc)
+        alteradas = db.query(models.Ata).filter(
+            models.Ata.id == ata.id,
+            models.Ata.estado == models.EstadoAta.pendente_revisao,
+            models.Ata.rascunho.is_not(None),
+            func.trim(models.Ata.rascunho) != "",
+            _rascunho_e(dados.rascunho),
+        ).update(
+            {
+                # O lado direito usa o valor antes do UPDATE (PostgreSQL e SQLite).
+                "texto_aprovado": models.Ata.rascunho,
+                "rascunho": None,
+                "transcricao": None,
+                "estado": models.EstadoAta.aprovada,
+                "aprovada_em": agora,
+                "aprovada_por": admin.id,
+            },
+            synchronize_session=False,
+        )
+        if alteradas == 0:
+            db.rollback()
+            db.refresh(ata)
+            # Pendente mas sem rascunho (ou só espaços) também dá `ata_sem_rascunho`.
+            raise _conflito(ata)
+        db.query(models.Reuniao).filter(models.Reuniao.id == ata.reuniao_id).update(
+            {"atualizado_em": func.now()}, synchronize_session=False
+        )
+        db.commit()
+        db.refresh(ata)
+        return _resposta(ata, db)
+    except OperationalError as exc:
+        db.rollback()
+        raise _indisponivel() from exc
 
 
 @router.get("/{reuniao_id}/ata/audio")
@@ -286,10 +437,7 @@ def consultar_audio(
 ):
     """Áudio original para o administrador confirmar passagens da transcrição."""
     try:
-        ata = db.query(models.Ata).join(models.Reuniao).filter(
-            models.Ata.reuniao_id == reuniao_id,
-            models.Reuniao.condominio_id == admin.condominio_id,
-        ).first()
+        ata = _ata_da_reuniao(db, admin.condominio_id, reuniao_id)
     except OperationalError as exc:
         raise _indisponivel() from exc
     if ata is None or ata.audio_path is None or ata.estado == models.EstadoAta.aprovada:

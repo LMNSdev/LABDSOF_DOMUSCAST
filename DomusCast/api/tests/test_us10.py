@@ -232,7 +232,7 @@ def test_apenas_admin_do_condominio_consulta_e_carrega(client, db, tmp_path, mon
     assert _enviar(client, reuniao_id, residente).status_code == 403
     assert _enviar(client, reuniao_id, outro_admin).status_code == 404
     assert _enviar(client, reuniao_id, token).status_code == 202
-    assert client.get(f"/reunioes/{reuniao_id}/ata", headers=_auth(residente)).status_code == 403
+    assert client.get(f"/reunioes/{reuniao_id}/ata", headers=_auth(residente)).status_code == 404  # US-24: só a ata aprovada
     assert client.get(f"/reunioes/{reuniao_id}/ata", headers=_auth(outro_admin)).status_code == 404
     assert client.get(f"/reunioes/{reuniao_id}/ata").status_code == 401
     assert client.get("/reunioes/999999/ata", headers=_auth(token)).status_code == 404
