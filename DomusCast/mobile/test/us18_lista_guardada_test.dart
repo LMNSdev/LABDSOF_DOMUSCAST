@@ -6,6 +6,7 @@ import 'package:domuscast/local/envio_fila.dart';
 import 'package:domuscast/local/queue_db.dart';
 import 'package:domuscast/local/reportes_cache.dart';
 import 'package:domuscast/screens/home_screen.dart';
+import 'package:domuscast/screens/reporte_detalhe_screen.dart';
 import 'package:domuscast/screens/reportes_list_screen.dart';
 import 'package:domuscast/services/api_service.dart';
 import 'package:domuscast/services/sessao_residente.dart';
@@ -152,6 +153,108 @@ void main() {
       expect(find.text('O seu acesso foi removido'), findsOneWidget);
       expect(await cache.ler(_marta, 'todos', null), isNull);
       expect(await cache.ler('residente:outra', 'todos', null), isNotNull);
+    });
+  });
+
+  group('Detalhe sem ligação', () {
+    Map<String, dynamic> comFoto() => {..._reporte(1, 'Portão da garagem não fecha'), 'foto_url': '/reportes/1/foto'};
+
+    testWidgets('mostra os dados da lista e diz que o histórico precisa de ligação', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: ReporteDetalheScreen(
+          api: ApiService(client: MockClient((_) async => throw http.ClientException('sem rede'))),
+          credencial: 'cred-admin',
+          reporteId: 1,
+          reporteGuardado: comFoto(),
+          podeMudarEstado: true,
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Portão da garagem não fecha'), findsOneWidget);
+      expect(find.text('O histórico precisa de ligação.'), findsOneWidget);
+      expect(find.text('Foto disponível com ligação.'), findsOneWidget);
+      expect(find.text('Tentar novamente'), findsNothing);
+      // As ações do administrador precisam da API.
+      expect(find.text('Mudar estado'), findsNothing);
+      expect(find.text('Marcar como duplicado'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('o aviso do histórico é anunciado pelo leitor de ecrã', (tester) async {
+      final semantica = tester.ensureSemantics();
+      await tester.pumpWidget(MaterialApp(
+        home: ReporteDetalheScreen(
+          api: ApiService(client: MockClient((_) async => _json({'codigo': 'x'}, 503))),
+          reporteId: 1,
+          reporteGuardado: _reporte(1, 'Portão da garagem não fecha'),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      final nodo = tester.getSemantics(find.text('O histórico precisa de ligação.'));
+      expect(nodo.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      semantica.dispose();
+    });
+
+    testWidgets('quando a ligação volta, mostra o histórico', (tester) async {
+      var semRede = true;
+      await tester.pumpWidget(MaterialApp(
+        home: ReporteDetalheScreen(
+          api: ApiService(client: MockClient((_) async {
+            if (semRede) throw http.ClientException('sem rede');
+            return _json({
+              ..._reporte(1, 'Portão da garagem não fecha'),
+              'historico': [
+                {'estado_anterior': null, 'estado_novo': 'aberto', 'autor_tipo': 'sistema',
+                 'criado_em': '2026-11-20T10:00:00Z'},
+              ],
+            }, 200);
+          })),
+          reporteId: 1,
+          reporteGuardado: _reporte(1, 'Portão da garagem não fecha'),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('O histórico precisa de ligação.'), findsOneWidget);
+
+      semRede = false;
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+
+      expect(find.text('O histórico precisa de ligação.'), findsNothing);
+      expect(find.textContaining('estado inicial'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('um 404 não usa os dados da lista', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: ReporteDetalheScreen(
+          api: ApiService(client: MockClient((_) async => _json({'codigo': 'x'}, 404))),
+          reporteId: 1,
+          reporteGuardado: _reporte(1, 'Portão da garagem não fecha'),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Reporte não encontrado.'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('a partir da lista guardada, abrir um reporte mostra os seus dados', (tester) async {
+      final cache = MemoriaCacheReportes();
+      await cache.guardar(_marta, 'todos', null, [_reporte(1, 'Portão da garagem não fecha')], _recebida);
+      await tester.pumpWidget(_lista(
+          ApiService(client: MockClient((_) async => throw http.ClientException('sem rede'))), cache));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Portão da garagem não fecha'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ReporteDetalheScreen), findsOneWidget);
+      expect(find.text('O histórico precisa de ligação.'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
     });
   });
 

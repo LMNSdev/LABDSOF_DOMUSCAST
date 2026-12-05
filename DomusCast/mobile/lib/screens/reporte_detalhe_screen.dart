@@ -17,6 +17,10 @@ class ReporteDetalheScreen extends StatefulWidget {
   /// US-05: só o administrador vê «Mudar estado».
   final bool podeMudarEstado;
 
+  /// US-18: o reporte tal como veio na lista (talvez a guardada). Sem ligação,
+  /// o detalhe mostra estes dados, sem o histórico, que não é guardado.
+  final Map<String, dynamic>? reporteGuardado;
+
   const ReporteDetalheScreen({
     super.key,
     required this.api,
@@ -24,6 +28,7 @@ class ReporteDetalheScreen extends StatefulWidget {
     this.credencial,
     this.onAcessoRemovido,
     this.podeMudarEstado = false,
+    this.reporteGuardado,
   });
 
   @override
@@ -47,6 +52,9 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
 
   /// «Atualizar reporte» está aberto por cima deste ecrã.
   bool _formularioAberto = false;
+
+  /// Os dados vêm da lista (US-18): sem histórico nem ações até a API responder.
+  bool _daLista = false;
 
   @override
   void initState() {
@@ -117,6 +125,7 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
           _fotoAltCarregado = reporte['foto_alt'] as String?;
         }
         _loading = false;
+        _daLista = false;
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -128,6 +137,7 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
         _avisarFalha();
         return;
       }
+      if (e.statusCode >= 500 && _usarDaLista()) return;
       setState(() {
         _erro = e.statusCode == 401
             ? 'A sua sessão já não é válida.'
@@ -139,9 +149,11 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
     } on Exception {
       if (!mounted) return;
       if (_reporte != null) {
-        _avisarFalha();
+        if (!_daLista) _avisarFalha();
+        setState(() => _loading = false);
         return;
       }
+      if (_usarDaLista()) return;
       setState(() {
         _erro = 'Não foi possível carregar o reporte. Verifique a ligação.';
         _loading = false;
@@ -216,6 +228,19 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
   String _coReporter(Map<String, dynamic> c) => c['removido'] == true
       ? 'Residente removido, fração ${c['fracao']}'
       : '${c['nome']}, fração ${c['fracao']}';
+
+  /// Sem ligação (ou com a API em baixo) e sem o reporte carregado: mostra o
+  /// da lista, se houver. Um 4xx não o usa.
+  bool _usarDaLista() {
+    final guardado = widget.reporteGuardado;
+    if (guardado == null) return false;
+    setState(() {
+      _reporte = guardado;
+      _daLista = true;
+      _loading = false;
+    });
+    return true;
+  }
 
   void _avisarFalha() {
     setState(() => _loading = false);
@@ -322,7 +347,7 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
                     child: Image.memory(_foto!, fit: BoxFit.contain),
                   ),
                 ] else if (r['foto_url'] != null) ...[
-                  const Text('Foto indisponível.'),
+                  Text(_daLista ? 'Foto disponível com ligação.' : 'Foto indisponível.'),
                 ],
                 const SizedBox(height: 16),
                 Card(
@@ -382,6 +407,11 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
                   ),
                 ),
                 const SizedBox(height: 12),
+                if (_daLista)
+                  Semantics(
+                    liveRegion: true,
+                    child: const Text('O histórico precisa de ligação.', style: _secundario),
+                  ),
                 for (final item
                     in (r['historico'] as List<dynamic>? ?? []).reversed)
                   _EntradaHistorico(
@@ -401,6 +431,7 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
             ),
       bottomNavigationBar: r != null &&
               _erro == null &&
+              !_daLista &&
               widget.podeMudarEstado &&
               widget.credencial != null &&
               proximoEstado(r['estado'] as String?) != null

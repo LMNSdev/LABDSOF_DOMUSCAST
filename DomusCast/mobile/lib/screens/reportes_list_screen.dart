@@ -234,6 +234,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
           reporteId: reporte['id'] as int,
           onAcessoRemovido: widget.onAcessoRemovido,
           podeMudarEstado: widget.podeMudarEstado,
+          reporteGuardado: reporte,
         ),
       ),
     );
