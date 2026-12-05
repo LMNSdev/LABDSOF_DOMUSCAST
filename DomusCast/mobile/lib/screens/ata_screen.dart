@@ -144,13 +144,23 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
     try {
       final ata = await widget.api.getAta(_reuniaoId, widget.credencial);
       if (!mounted) return;
+      // Aprovada entretanto (ex.: por outro administrador, enquanto a app estava em
+      // segundo plano): sai do editor e avisa, para o texto não se perder em silêncio.
+      final saiuDoEditor = _editando && ata['estado'] != 'pendente_revisao';
+      final textoDoEditor = _texto.text;
       setState(() {
         _ata = ata;
         _erro = null;
         _aCarregar = false;
-        // Aprovada entretanto (ex.: por outro administrador): sai do editor.
-        if (ata['estado'] != 'pendente_revisao') _editando = false;
+        if (saiuDoEditor) {
+          _editando = false;
+          _aGravar = false;
+          _erroEdicao = null;
+        }
       });
+      if (saiuDoEditor && ata['estado'] == 'aprovada') {
+        _avisarAprovadaEntretanto(textoDoEditor);
+      }
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -391,18 +401,13 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
     if (e is ApiException &&
         e.statusCode == 409 &&
         e.codigo == 'ata_ja_aprovada') {
-      final texto = _texto.text.trim();
+      final texto = _texto.text;
       setState(() {
         _aGravar = false;
         _editando = false;
       });
       await _consultar();
-      // Uma aprovação deste administrador pode ter chegado ao servidor sem a
-      // resposta chegar à app (ex.: timeout): a nova tentativa dá este 409.
-      final publicada = (_ata?['texto_aprovado'] as String?)?.trim();
-      _avisar(publicada == texto
-          ? 'Ata aprovada e publicada aos residentes.'
-          : 'Esta ata já tinha sido aprovada. As alterações não foram publicadas.');
+      _avisarAprovadaEntretanto(texto);
       return;
     }
     if (e is ApiException && e.statusCode == 409 && e.codigo == 'ata_alterada') {
@@ -473,6 +478,16 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
     if (_erroEdicao == null) {
       _avisar('O rascunho já estava guardado com este texto.');
     }
+  }
+
+  /// A ata ficou aprovada enquanto este administrador tinha [texto] no editor.
+  /// Uma aprovação dele pode ter chegado ao servidor sem a resposta chegar à app
+  /// (ex.: timeout): se o texto publicado for o do editor, a aprovação foi a dele.
+  void _avisarAprovadaEntretanto(String texto) {
+    final publicada = (_ata?['texto_aprovado'] as String?)?.trim();
+    _avisar(publicada == texto.trim()
+        ? 'Ata aprovada e publicada aos residentes.'
+        : 'Esta ata já tinha sido aprovada. As alterações não foram publicadas.');
   }
 
   void _avisar(String mensagem) {
