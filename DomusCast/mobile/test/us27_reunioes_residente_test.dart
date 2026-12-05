@@ -221,6 +221,30 @@ void main() {
       expect(lembretes.agendados.keys, [4]);
     });
 
+    testWidgets('puxar para baixo mantém a lista enquanto atualiza', (tester) async {
+      final respostas = <Completer<http.Response>>[];
+      await tester.pumpWidget(_residente(_api((_) {
+        if (respostas.isEmpty) {
+          respostas.add(Completer()..complete(_json([_reuniao(3, _dia5)], 200)));
+        } else {
+          respostas.add(Completer());
+        }
+        return respostas.last.future;
+      })));
+      await tester.pumpAndSettle();
+
+      await tester.fling(find.text('Assembleia de condóminos'), const Offset(0, 300), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(respostas, hasLength(2));
+      // A lista continua visível durante o gesto, sem o indicador do ecrã inteiro.
+      expect(find.text('Assembleia de condóminos'), findsOneWidget);
+
+      respostas[1].complete(_json([_reuniao(3, _dia5), _reuniao(4, _dia18)], 200));
+      await tester.pumpAndSettle();
+      expect(find.text('Assembleia de condóminos'), findsNWidgets(2));
+    });
+
     testWidgets('JSON inesperado: mostra a lista guardada em vez de ficar a carregar',
         (tester) async {
       final cache = MemoriaCacheReunioes({
@@ -463,6 +487,35 @@ void main() {
       expect(find.text('Lembretes das assembleias'), findsOneWidget);
     });
 
+    testWidgets('abrir o separador Reuniões atualiza a lista', (tester) async {
+      var pedidosReunioes = 0;
+      final api = _api((r) async {
+        if (r.url.path != '/reunioes') return _json([], 200);
+        pedidosReunioes++;
+        // Uma reunião agendada depois do arranque aparece ao abrir o separador.
+        return _json([_reuniao(3, _dia5), if (pedidosReunioes > 1) _reuniao(4, _dia18)], 200);
+      });
+      final lembretes = MemoriaLembretes(autorizado: true);
+      await tester.pumpWidget(home(api, lembretes, MemoriaCacheReunioes()));
+      await tester.pumpAndSettle();
+      expect(pedidosReunioes, 1);
+
+      Future<void> abrir(String separador) async {
+        await tester.tap(find.descendant(
+            of: find.byType(NavigationBar), matching: find.text(separador)));
+        await tester.pumpAndSettle();
+      }
+
+      await abrir('Reuniões');
+      expect(pedidosReunioes, 2);
+      expect(find.text('Assembleia de condóminos'), findsNWidgets(2));
+      expect(lembretes.agendados.keys, unorderedEquals([3, 4]));
+
+      await abrir('Reportes');
+      await abrir('Reuniões');
+      expect(pedidosReunioes, 3);
+    });
+
     testWidgets('uma lista que chega com a explicação aberta não a abre outra vez', (tester) async {
       final lembretes = MemoriaLembretes(autorizado: false, concedeAoPedir: true);
       final pendentes = <Completer<http.Response>>[];
@@ -470,7 +523,7 @@ void main() {
       final api = _api((r) {
         if (r.url.path != '/reunioes') return Future.value(_json([], 200));
         pedidosReunioes++;
-        // O primeiro pedido responde logo; o seguinte (ao voltar à app) fica à espera.
+        // O primeiro pedido responde logo; o seguinte (ao abrir o separador) fica à espera.
         if (pedidosReunioes == 1) return Future.value(_json([_reuniao(3, _dia5)], 200));
         final c = Completer<http.Response>();
         pendentes.add(c);
@@ -479,9 +532,6 @@ void main() {
       await tester.pumpWidget(home(api, lembretes, MemoriaCacheReunioes()));
       await tester.pumpAndSettle();
 
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await tester.pump();
       await tester.tap(find.descendant(
           of: find.byType(NavigationBar), matching: find.text('Reuniões')));
       await tester.pumpAndSettle();

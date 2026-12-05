@@ -524,11 +524,15 @@ class _ReunioesResidenteState extends State<_ReunioesResidente> with WidgetsBind
     super.dispose();
   }
 
+  /// Abrir o separador atualiza a lista: o ecrã principal constrói-o ao
+  /// arrancar, e uma reunião agendada entretanto não aparecia nem tinha lembrete.
   void _mudouVisibilidade() {
-    if (_visivel && _explicacaoPendente) {
+    if (!_visivel) return;
+    if (_explicacaoPendente) {
       _explicacaoPendente = false;
       _tratarLembretes(_reunioes, agendar: !_guardadas);
     }
+    _carregar(silencioso: true);
   }
 
   @override
@@ -785,7 +789,8 @@ class _ReunioesResidenteState extends State<_ReunioesResidente> with WidgetsBind
     } else {
       final desligados = _autorizados == false && _lembretes.isNotEmpty;
       corpo = RefreshIndicator(
-        onRefresh: _carregar,
+        // Silencioso: a lista fica visível com o indicador do gesto.
+        onRefresh: () => _carregar(silencioso: true),
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
