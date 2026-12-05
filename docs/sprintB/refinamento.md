@@ -18,7 +18,7 @@ Sessões de refinamento do Sprint B: a equipa prepara as user stories até cumpr
 - **QR code gerado a pedido:** o servidor só guarda o hash do token (10.5), por isso um QR code não pode ser mostrado outra vez; o administrador gera um sempre que precisa.
 - **QR codes anteriores continuam válidos:** gerar um novo não revoga os outros, para não invalidar um QR code enviado e ainda por ler. A revogação é a US-20.
 
-As decisões tomadas já durante a implementação (partilha por imagem e link, letras das frações, credencial no armazenamento seguro) estão nas [evidências da US-01](us-01.md#decisões-tomadas-na-implementação).
+As decisões tomadas já durante a implementação (partilha por imagem e link, letras das frações, credencial no armazenamento seguro) estão nas [evidências da US-01](us/us-01.md#decisões-tomadas-na-implementação).
 
 ### US-15: Identificar residente pelo nome
 
@@ -132,7 +132,7 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 - **Edição e aprovação:** só o administrador edita o rascunho e consulta a transcrição. Aprovar publica o texto confirmado; não há publicação intermédia.
 - **Integridade:** o Worker não atualiza uma ata em estado `aprovada`. `aprovada_por` guarda o administrador que aprovou; o áudio, a transcrição e o rascunho são apagados após a aprovação, ficando `texto_aprovado`.
 - **Modelo de dados:** acrescentada a proposta `ata.aprovada_por` à tabela em [8.3](../sprintA/sprintA.md#83-modelo-de-dados), porque `aprovada_em` sozinho não identifica quem decidiu.
-- **Pontos por decidir:** o limite de caracteres do texto editado não consta da arquitetura nem do backlog; definir antes de aprovar a DoR. `409` distingue ata já aprovada e ata sem rascunho. Decidido a 2026-12-05: 20 000 caracteres ([sessão de 2026-12-05](#2026-12-05-revisão-do-pr-170-us-24)).
+- **Pontos por decidir:** o limite de caracteres do texto editado não consta da arquitetura nem do backlog; definir antes de aprovar a DoR. `409` distingue ata já aprovada e ata sem rascunho. Decidido a 2026-12-05: 20 000 caracteres ([sessão de 2026-12-05](#2026-12-05)).
 - **Validação:** confirmar que nenhum rascunho é publicado, que o autor da aprovação fica registado, que uma resposta tardia não sobrescreve texto e que residentes recebem apenas ata aprovada. Validar o diálogo de confirmação e TalkBack.
 
 ### US-25: Ata manual (fallback não-IA)
@@ -142,7 +142,7 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 - **Fallback:** o administrador pode escrever uma ata quando a IA está indisponível ou a transcrição falhou. Não depende da disponibilidade da OpenAI.
 - **Aprovação comum:** reutiliza o fluxo de US-24; guardar um rascunho manual não o publica. Depois de aprovar, a app indica que a ata é manual.
 - **Modelo de dados:** acrescentada a proposta `ata.origem` com `ia` ou `manual` em [8.3](../sprintA/sprintA.md#83-modelo-de-dados), para conservar a origem da ata depois da publicação.
-- **Conflitos:** `409 ata_em_processamento` se ainda houver um processamento ativo e `409 ata_ja_aprovada` se a reunião já tiver uma ata publicada. O limite de texto é o mesmo ponto pendente da US-24. Decidido a 2026-12-05: 20 000 caracteres, como na US-24 ([sessão de 2026-12-05](#2026-12-05-revisão-do-pr-170-us-24)).
+- **Conflitos:** `409 ata_em_processamento` se ainda houver um processamento ativo e `409 ata_ja_aprovada` se a reunião já tiver uma ata publicada. O limite de texto é o mesmo ponto pendente da US-24. Decidido a 2026-12-05: 20 000 caracteres, como na US-24 ([sessão de 2026-12-05](#2026-12-05)).
 - **Validação:** ata manual criada e publicada sem rascunho de IA, origem indicada ao residente, falha de rede sem perda do texto, IA indisponível e rejeição de alteração após aprovação. Validar TalkBack.
 
 ### US-28: Publicar reunião no calendário externo
@@ -185,7 +185,7 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 - **Transições:** aprovado só Aberto -> Em curso -> Resolvido, sem recuar, repetir nem reabrir; `409` `transicao_invalida` ou `reporte_resolvido`.
 - **Nota:** aprovada como obrigatória, com 1 a 500 caracteres.
 - **Sem confirmação, sem sucesso:** sem fila offline; sem resposta em 15 segundos ou com outra falha, a app não diz que guardou nem reenvia o pedido.
-- **Diferenças ao wireframe:** aprovadas as que estão em [us-05.md](us-05.md#desenho-da-interface), como as cores do estado iguais às da lista e o botão «Mudar estado» fixo no fundo.
+- **Diferenças ao wireframe:** aprovadas as que estão em [us-05.md](us/us-05.md#desenho-da-interface), como as cores do estado iguais às da lista e o botão «Mudar estado» fixo no fundo.
 
 ### US-22: Marcar reporte como duplicado
 
@@ -213,7 +213,7 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 - **Subscrever no telemóvel:** a app do Google Calendar para Android não subscreve por URL, por isso a app não abre o `webcal://`: mostra o link com "Copiar" e "Partilhar" e instruções para Google Calendar, Apple Calendar e Outlook. O ecrã avisa que uma reunião nova pode demorar até um dia a aparecer, porque o Google Calendar pode demorar até um dia a atualizar um calendário subscrito.
 - **Validação:** feed válido (parse do `.ics`), um evento por reunião com `UID` estável, horas em UTC, só data, hora e local, reuniões `pendente` e `alternativo` incluídas, isolamento entre condomínios, 404 igual para token em falta, inválido, antigo ou de outro condomínio, 429 só para tokens inválidos, token válido sem 429, regenerar invalida o anterior, residente não regenera (403), 503 sem `SEGREDO_CALENDARIO` e token ausente do log do pedido ao feed. Sucesso: subscrito no Google Calendar ou Outlook com o URL público da VM. App: TalkBack em PT-PT (gestos, ativação e anúncio dos erros).
 
-**Resultado:** proposta preparada na aula PL de 2026-11-26 e registada no PR #132. DoR da US-29 cumprida a 2026-11-30, aprovada por Pedro Costa na revisão desse PR. Alterações posteriores, feitas na revisão do PR #166: ver [us-29.md](us-29.md#alterações-depois-da-revisão-do-pr-166).
+**Resultado:** proposta preparada na aula PL de 2026-11-26 e registada no PR #132. DoR da US-29 cumprida a 2026-11-30, aprovada por Pedro Costa na revisão desse PR. Alterações posteriores, feitas na revisão do PR #166: ver [us-29.md](us/us-29.md#alterações-depois-da-revisão-do-pr-166).
 
 ### US-18: Fila local sem Internet
 
@@ -305,7 +305,7 @@ As decisões tomadas já durante a implementação (partilha por imagem e link, 
 
 Leonardo Costa informou que a decisão sobre MP3/M4A/WAV, 200 MB, 3 horas, partes de até 15 minutos e 25 MB, 5 tentativas com 4 esperas (1, 2, 4 e 8 minutos) e as diferenças ao wireframe ocorreu em 2026-11-19, com Pedro Costa, Pedro Soares, Luis Santos, Marco Garcia e Leonardo Costa. O registo original de 2026-11-19, preservado acima, lista apenas os três primeiros e deixa os limites por decidir. Ainda faltam confirmações individuais de Pedro Costa, Pedro Soares, Luis Santos e Marco Garcia para corrigir essa ata e registar a aprovação da equipa. Até lá, a DoR da US-10 permanece pendente no [Sprint Backlog](backlog.md).
 
-A escuta dos dois anúncios do TalkBack em PT-PT foi confirmada separadamente por Leonardo Costa em 2026-11-26 nas [evidências da US-10](us-10.md#talkback).
+A escuta dos dois anúncios do TalkBack em PT-PT foi confirmada separadamente por Leonardo Costa em 2026-11-26 nas [evidências da US-10](us/us-10.md#talkback).
 
 ## 2026-12-01
 
@@ -338,11 +338,28 @@ A escuta dos dois anúncios do TalkBack em PT-PT foi confirmada separadamente po
 - **Estimativa:** mantém-se em 2 SP. A lista e a lista guardada reutilizam o código da US-28; o trabalho novo é o lembrete, a autorização e a configuração Android.
 - **Validação:** testes da app com os lembretes em memória, com uma interface como a `CacheReunioes`: um lembrete por reunião futura, 24 horas antes e com o id da reunião; a mesma lista agendada duas vezes não duplica; uma reunião que sai da lista perde o lembrete; nenhum lembrete a menos de 24 horas; com a autorização recusada, nenhum lembrete e o aviso "Lembretes desligados"; um 401 cancela todos e apaga a lista guardada; cartão sem o estado da publicação; lista guardada mostrada sem ligação, com 5xx, timeout, erro de TLS e resposta que não é JSON, sem as reuniões de dias anteriores; lista vazia e erro sem lista guardada; o separador do administrador não muda. Emulador (Android 15): reunião agendada para daqui a 24 horas e 3 minutos; com a app fechada e o telemóvel em modo de avião, o lembrete aparece; o mesmo depois de `adb reboot` antes da hora; tocar na notificação abre o separador Reuniões; screenshots da lista, do pedido de autorização, de "Lembretes desligados", da lista guardada e da notificação. App: TalkBack em PT-PT (cartões lidos com data, hora, local e lembrete; avisos de lembretes desligados e de lista guardada anunciados ao aparecer; ativação de "Ativar lembretes").
 
-## 2026-12-05: revisão do PR #170 (US-24)
+## 2026-12-05
 
-**Participantes:** Pedro Costa, na revisão do PR #170 (Marco Garcia).
+**Participantes:** Pedro Costa, Pedro Soares, Luis Santos, Marco Garcia e Leonardo Costa. A US-24 e a US-25 foram aprovadas por Pedro Costa na revisão do PR #170 e do PR #175 (Marco Garcia).
 
-**Objetivo:** fechar o ponto que a sessão de 2026-11-19 deixou por decidir na US-24, o limite do texto, e aprovar o que a implementação acrescentou ao contrato e as diferenças face ao wireframe.
+**Objetivo:** aprovar o que ficou pendente nas histórias já integradas (as diferenças face ao wireframe da US-03, da US-22 e da US-10, e os valores implementados na US-10), fechar a DoR da US-24 e da US-25, revistas no PR #170 e no PR #175 (o limite do texto, o que a implementação acrescentou ao contrato e as diferenças face ao wireframe), e a da US-31, e decidir em que sprint fica a US-31, a um dia do fim do Sprint B.
+
+### US-03: Consultar reportes
+
+- **Diferenças ao wireframe:** aprovadas as que estão em [us-03.md](us/us-03.md#desenho-da-interface): datas absolutas na lista e no detalhe, atualização periódica também no detalhe e falha de uma atualização numa SnackBar quando já há dados visíveis.
+
+### US-22: Marcar reporte como duplicado
+
+- **Diferenças ao wireframe:** aprovadas as que estão em [us-22.md](us/us-22.md#desenho-da-interface), como «Marcar como duplicado» fixo no fundo, por baixo de «Mudar estado», o aviso «Esta ação não pode ser desfeita.» e «Também reportado por» no detalhe do original, só para o administrador.
+
+### US-10: Transcrição de ata por IA
+
+- **Valores implementados:** aprovados como estão em [us-10.md](us/us-10.md#decisões-tomadas-na-implementação): MP3, M4A e WAV até 200 MB; até 3 horas de duração; partes de até 15 minutos e 25 MB enviadas à OpenAI; 5 tentativas, com esperas de 1, 2, 4 e 8 minutos.
+- **Diferenças ao wireframe:** aprovadas: o aviso de envio à OpenAI antes de escolher o ficheiro, a consulta de reuniões passadas, repetir a transcrição sem novo upload e substituir um áudio inválido.
+- **Decisão de 2026-11-19:** os cinco participantes confirmam a decisão descrita na [verificação documental de 2026-11-29](#2026-11-29-verificação-documental-da-us-10). A confirmação fica registada aqui; o registo original de 2026-11-19 não é alterado.
+- **Fica por fechar:** a chamada real à OpenAI devolveu `credit_balance_exhausted`, por isso o processamento só foi validado com respostas simuladas. Apagar o áudio depois da aprovação só se valida de ponta a ponta com a US-24.
+
+**Resultado:** DoR da US-10 cumprida, aprovada por toda a equipa. Na DoD, a US-03, a US-22 e a US-10 passam a cumprir o critério "Interface validada"; a US-10 mantém a reserva da chamada real à OpenAI.
 
 ### US-24: Rever e aprovar a ata
 
@@ -352,6 +369,28 @@ A escuta dos dois anúncios do TalkBack em PT-PT foi confirmada separadamente po
 - **Residente:** aprovado que `GET /reunioes/{id}/ata` devolva ao residente só a ata `aprovada` (`reuniao_id`, `texto_aprovado`, `aprovada_em`) e `404` em qualquer outro caso, para não revelar que há uma ata por aprovar. Na US-10 este pedido dava `403`.
 - **Efeitos da aprovação:** aprovado que aprovar avance `reuniao.atualizado_em`, como pede 8.4, mesmo que o feed iCal da US-29 passe a mostrar a reunião como alterada. A transcrição e o rascunho são limpos na aprovação; o áudio é apagado pelo Worker logo a seguir.
 - **Ata aprovada com o editor aberto:** se outro administrador aprovar enquanto a app está em segundo plano, ao voltar a app sai do editor e avisa "Esta ata já tinha sido aprovada. As alterações não foram publicadas." (alteração da revisão).
-- **Diferenças ao wireframe:** aprovadas as que estão em [us-24.md](us-24.md#desenho-da-interface): título por passo, transcrição fechada no editor, texto sem `SelectableText`, erros num cartão por cima do editor e o tratamento de `409 ata_alterada`.
+- **Diferenças ao wireframe:** aprovadas as que estão em [us-24.md](us/us-24.md#desenho-da-interface): título por passo, transcrição fechada no editor, texto sem `SelectableText`, erros num cartão por cima do editor e o tratamento de `409 ata_alterada`.
 
-**Resultado:** DoR da US-24 cumprida, aprovada por Pedro Costa na revisão do PR #170. Foi registada depois da implementação, que já seguia estas propostas. O limite de 20 000 caracteres fica também decidido para a US-25, cuja DoR continua por aprovar.
+**Resultado:** DoR da US-24 cumprida, aprovada por Pedro Costa na revisão do PR #170, registada depois da implementação, que já seguia estas propostas. O limite de 20 000 caracteres fica também decidido para a US-25.
+
+### US-25: Ata manual (fallback não-IA)
+
+- **Criar a ata no `PUT`:** aprovado. Sem rotas novas: numa reunião sem ata, `PUT /reunioes/{id}/ata` da US-24 cria uma ata `pendente_revisao` com `origem = manual`, sem transcrição nem áudio, e a aprovação é a da US-24, sem diferenças. Criar a ata não compara o `rascunho_anterior`, porque não há texto a apagar (a app envia-o vazio). Numa reunião que ainda não aconteceu dá `409 reuniao_futura`, a mesma regra do upload da US-10.
+- **Transcrição falhada:** aprovado que guardar uma ata `falhou_transcricao` a converta em manual: fica `pendente_revisao`, com `origem = manual`, e a transcrição é apagada, porque a ata manual não mostra conteúdo da IA. O áudio fica até à aprovação, e o Worker da US-10 apaga-o depois, como numa ata da IA. Uma ata manual já não volta a transcrever (`409 ata_nao_falhou`), e um áudio diferente para uma reunião com ata manual dá `409 audio_diferente`.
+- **Conflitos e concorrência:** aprovados os códigos da US-24 (`409 ata_em_processamento`, `409 ata_ja_aprovada` e `409 ata_alterada`, este também quando outro administrador cria ou converte a ata primeiro) e `404 nao_encontrado` para uma reunião de outro condomínio ou que já não existe. Criar a ata trava a linha da reunião, como o upload da US-10, e a unicidade de `ata.reuniao_id` cobre o resto: um áudio e uma ata manual ao mesmo tempo nunca criam duas atas.
+- **Origem (critério 3):** aprovado que `origem` venha na vista do administrador e na do residente, que passa a ter `reuniao_id`, `origem`, `texto_aprovado` e `aprovada_em`. A app mostra "Ata manual" no editor, na revisão e na ata publicada.
+- **Limite do texto:** 20 000 caracteres, decidido na US-24.
+- **Diferenças ao wireframe:** aprovadas as que estão no [us-25.md do PR #175](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/175): "Escrever ata manual" como botão com contorno no fundo, sem competir com o envio do áudio; "Guardar rascunho" e "Aprovar ata" lado a lado no editor, como na US-24; "Editar ata" na revisão, com a aprovação a partir do editor; sem ata manual numa reunião futura; e uma mensagem própria para cada erro.
+
+**Resultado:** DoR da US-25 cumprida, aprovada por Pedro Costa na revisão do PR #175, registada depois da implementação, que já seguia estas propostas.
+
+### US-31: Modo degradado visível
+
+- **Propostas de 2026-11-26:** aprovadas como estão na [proposta da US-31](#us-31-modo-degradado-da-app), com o [wireframe](design/us-31.html) ([PNG](design/us-31.png)).
+- **Pontos que estavam em aberto:** o Worker do calendário volta a tentar de hora a hora, uma só tentativa por ciclo e só para reuniões futuras, sem outro limite.
+- **Critério 4:** aprovada a nova redação, já no [Product Backlog](../backlog.md#1-product-backlog): "Antes de degradar, o sistema usa a alternativa que existe: no calendário, a reunião continua no feed iCal (US-29) e, sem acesso à API, nos dados locais; na IA, a ata manual (US-25)."
+- **Estimativa:** 3 SP, em vez de 2.
+- **Sprint:** passa para o Sprint C. Está por começar a um dia do fim do Sprint B e depende da US-25, ainda por integrar. Entra no [Sprint C Backlog](../sprintC/backlog.md) como Should, dentro do compromisso, com o Pedro Costa como responsável.
+- **Dependências:** a US-25 (Marco Garcia), que entra no topo do Sprint C se não cumprir a DoD a 2026-12-06. O T-03 (Pedro Soares) já dependia da US-31 e passa a depender dela no mesmo sprint.
+
+**Resultado:** DoR da US-31 cumprida, aprovada por toda a equipa. Sai do Sprint B Backlog, que fica com 38 SP, e entra no Sprint C Backlog, que passa a 32 SP, com um compromisso de 25 SP.

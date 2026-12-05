@@ -235,3 +235,14 @@ Sem wireframe: a história não cria ecrãs, corrige os da US-02 e da US-03.
 - **DoR:** não muda; os contratos, os wireframes e a validação planeada continuam os de 2026-11-26.
 
 **Decisão:** Pedro Soares (Scrum Master).
+
+## 2026-12-05
+
+### US-31: passa do Sprint B
+
+- **Decisão:** a US-31 (Modo degradado visível) passa do Sprint B para este backlog, como Should, com 3 SP e a DoR cumprida. As decisões estão no [refinamento do Sprint B de 2026-12-05](../sprintB/refinamento.md#2026-12-05).
+- **Responsável:** Pedro Costa, que passa de 5 para 8 SP, todos no compromisso.
+- **Compromisso:** de 22 para 25 SP; o total do sprint passa de 29 para 32 SP.
+- **Dependências entre pessoas:** a US-31 depende da US-25 (Marco Garcia, Sprint B). O T-03 (Pedro Soares) já dependia da US-31, que agora fica no mesmo sprint, com o Pedro Costa.
+
+**Decisão:** toda a equipa.
