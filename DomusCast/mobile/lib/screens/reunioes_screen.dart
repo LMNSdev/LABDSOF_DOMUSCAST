@@ -95,8 +95,7 @@ class ReunioesScreen extends StatelessWidget {
 /// "25/11/2026 às 19:00", na hora local.
 String formatarReuniao(String iso) {
   final d = DateTime.parse(iso).toLocal();
-  String dois(int v) => v.toString().padLeft(2, '0');
-  return '${formatarData(d)} às ${dois(d.hour)}:${dois(d.minute)}';
+  return '${formatarData(d)} às ${_dois(d.hour)}:${_dois(d.minute)}';
 }
 
 /// Estado da publicação no calendário externo (US-28), visível ao administrador.
@@ -500,6 +499,13 @@ class _ReunioesResidenteState extends State<_ReunioesResidente> with WidgetsBind
   /// constrói todos os separadores ao arrancar.
   bool _explicacaoPendente = false;
 
+  /// A explicação está aberta: outra lista que chegue entretanto não a repete.
+  bool _aExplicar = false;
+
+  /// Número do último pedido: ao voltar à app e puxar para atualizar, uma
+  /// resposta mais lenta de um pedido anterior é ignorada (como no administrador).
+  int _pedido = 0;
+
   bool get _visivel => widget.ativo?.value ?? true;
 
   @override
@@ -539,6 +545,8 @@ class _ReunioesResidenteState extends State<_ReunioesResidente> with WidgetsBind
 
   Future<void> _carregar({bool silencioso = false}) async {
     _atualizacao?.cancel();
+    final pedido = ++_pedido;
+    bool atual() => mounted && pedido == _pedido;
     if (!silencioso) {
       setState(() {
         _aCarregar = true;
@@ -547,7 +555,7 @@ class _ReunioesResidenteState extends State<_ReunioesResidente> with WidgetsBind
     }
     try {
       final reunioes = await widget.api.getReunioes(widget.credencial);
-      if (!mounted) return;
+      if (!atual()) return;
       setState(() {
         _reunioes = reunioes;
         _guardadas = false;
@@ -555,6 +563,7 @@ class _ReunioesResidenteState extends State<_ReunioesResidente> with WidgetsBind
         _aCarregar = false;
       });
       await _cache.guardar(kListaResidente, reunioes);
+      if (!atual()) return;
       await _tratarLembretes(reunioes, agendar: true);
     } on ApiException catch (e) {
       final aoRemover = widget.onAcessoRemovido;
@@ -564,21 +573,27 @@ class _ReunioesResidenteState extends State<_ReunioesResidente> with WidgetsBind
         aoRemover();
         return;
       }
+      if (!atual()) return;
       if (_semRespostaDaApi(e)) {
-        await _semApi();
+        await _semApi(atual);
       } else {
         _mostrarErro();
       }
     } catch (e) {
-      if (!_semRespostaDaApi(e)) rethrow;
-      await _semApi();
+      if (!atual()) return;
+      if (!_semRespostaDaApi(e)) {
+        // Ex.: um proxy responde 200 com JSON que não é a lista. Sem isto, o
+        // erro escapava e o separador ficava a carregar para sempre.
+        debugPrint('US-27: resposta inesperada de GET /reunioes (${e.runtimeType})');
+      }
+      await _semApi(atual);
     }
-    if (mounted && !_pausada && _guardadas) {
+    if (atual() && !_pausada && _guardadas) {
       _atualizacao = Timer(intervaloAtualizacao, () => _carregar(silencioso: true));
     }
   }
 
-  Future<void> _semApi() async {
+  Future<void> _semApi(bool Function() atual) async {
     final guardadas = await _cache.ler(kListaResidente);
     // A lista guardada pode ter dias: só as reuniões de hoje em diante.
     final agora = DateTime.now();
@@ -586,7 +601,7 @@ class _ReunioesResidenteState extends State<_ReunioesResidente> with WidgetsBind
     final futuras = (guardadas ?? [])
         .where((r) => !DateTime.parse(r['data_hora'] as String).toLocal().isBefore(hoje))
         .toList();
-    if (!mounted) return;
+    if (!atual()) return;
     if (futuras.isEmpty) {
       _mostrarErro();
       return;
@@ -612,18 +627,26 @@ class _ReunioesResidenteState extends State<_ReunioesResidente> with WidgetsBind
   /// Com a lista da API ([agendar]), os lembretes passam a ser os desta lista.
   /// Na primeira vez sem autorização, explica antes de a pedir.
   Future<void> _tratarLembretes(List<Map<String, dynamic>> reunioes, {required bool agendar}) async {
-    final lembretes = lembretesDasReunioes(reunioes, agora: DateTime.now());
+    // Calculados de novo depois de cada espera: a explicação pode ficar aberta
+    // até depois da hora de um lembrete.
+    var lista = reunioes;
+    List<LembreteReuniao> lembretes() => lembretesDasReunioes(lista, agora: DateTime.now());
     bool? autorizados;
     try {
       autorizados = await widget.lembretes.autorizados();
-      if (!autorizados && agendar && lembretes.isNotEmpty && !await widget.lembretes.jaExplicado()) {
+      if (!autorizados && agendar && lembretes().isNotEmpty && !await widget.lembretes.jaExplicado()) {
+        // A explicação já está aberta (ex.: ao abrir o separador): quem a abriu
+        // trata da resposta.
+        if (_aExplicar) return;
         if (!_visivel) {
           _explicacaoPendente = true;
           return;
         }
         autorizados = await _explicarEPedir();
+        // Uma lista da API recebida com a explicação aberta substitui esta.
+        if (mounted && !_guardadas) lista = _reunioes;
       }
-      if (autorizados && agendar) await widget.lembretes.sincronizar(lembretes);
+      if (autorizados && agendar) await widget.lembretes.sincronizar(lembretes());
     } catch (_) {
       // Sem notificações neste telemóvel: a lista funciona na mesma.
       autorizados = null;
@@ -631,26 +654,31 @@ class _ReunioesResidenteState extends State<_ReunioesResidente> with WidgetsBind
     if (!mounted) return;
     setState(() {
       _autorizados = autorizados;
-      _lembretes = {for (final l in lembretes) l.id: l};
+      _lembretes = {for (final l in lembretes()) l.id: l};
     });
   }
 
   Future<bool> _explicarEPedir() async {
     if (!mounted) return false;
-    final continuar = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Lembretes das assembleias'),
-        content: const Text(kExplicacaoLembretes),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Agora não')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Continuar')),
-        ],
-      ),
-    );
-    await widget.lembretes.marcarExplicado();
-    if (continuar != true) return false;
-    return widget.lembretes.pedirAutorizacao();
+    _aExplicar = true;
+    try {
+      final continuar = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Lembretes das assembleias'),
+          content: const Text(kExplicacaoLembretes),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Agora não')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Continuar')),
+          ],
+        ),
+      );
+      await widget.lembretes.marcarExplicado();
+      if (continuar != true) return false;
+      return await widget.lembretes.pedirAutorizacao();
+    } finally {
+      _aExplicar = false;
+    }
   }
 
   /// "Ativar lembretes": volta a pedir. O plugin devolve false tanto numa recusa
@@ -672,8 +700,16 @@ class _ReunioesResidenteState extends State<_ReunioesResidente> with WidgetsBind
             View.of(context), kAnuncioPedidoRecusado, TextDirection.ltr));
         return;
       }
-      if (!_guardadas) await widget.lembretes.sincronizar(_lembretes.values.toList());
-      if (mounted) setState(() => _autorizados = true);
+      // Também com a lista guardada, que é a última que a API enviou: sem isto,
+      // os cartões diziam "Lembrete a ..." sem nada agendado no telemóvel.
+      final lembretes = lembretesDasReunioes(_reunioes, agora: DateTime.now());
+      await widget.lembretes.sincronizar(lembretes);
+      if (mounted) {
+        setState(() {
+          _autorizados = true;
+          _lembretes = {for (final l in lembretes) l.id: l};
+        });
+      }
     } catch (_) {
       return;
     }

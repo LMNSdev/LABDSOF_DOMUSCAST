@@ -34,17 +34,21 @@ String _dois(int v) => v.toString().padLeft(2, '0');
 
 /// Os lembretes das [reunioes] (como vêm de `GET /reunioes`). Sem lembrete para
 /// uma reunião a menos de 24 horas de [agora]: a convocatória é enviada com 10
-/// dias de antecedência, e um lembrete imediato seria confuso.
+/// dias de antecedência, e um lembrete imediato seria confuso. Uma reunião sem
+/// `id` ou com `data_hora` inválida fica sem lembrete, sem afetar as outras.
 List<LembreteReuniao> lembretesDasReunioes(List<Map<String, dynamic>> reunioes,
     {required DateTime agora}) {
   final lembretes = <LembreteReuniao>[];
   for (final r in reunioes) {
-    final dataHora = DateTime.parse(r['data_hora'] as String).toUtc();
+    final id = r['id'];
+    final texto = r['data_hora'];
+    final dataHora = texto is String ? DateTime.tryParse(texto)?.toUtc() : null;
+    if (id is! int || dataHora == null) continue;
     final quando = dataHora.subtract(antecedenciaLembrete);
     if (!quando.isAfter(agora)) continue;
     final local = dataHora.toLocal();
     lembretes.add(LembreteReuniao(
-      id: r['id'] as int,
+      id: id,
       quando: quando,
       // Só data, hora e local, como o feed iCal (TM-08).
       titulo: 'Assembleia de condóminos amanhã',
@@ -97,6 +101,11 @@ class PluginLembretes implements Lembretes {
   /// zona (ex.: noutro teste) nunca terminaria, e uma falha volta a ser tentada.
   static bool _iniciado = false;
 
+  /// O toque que abriu a app só se trata uma vez. Marcado antes de esperar: o
+  /// `main` e um ecrã podem chamar [iniciar] ao mesmo tempo, e a segunda chamada
+  /// voltava a pedir o separador Reuniões depois de o residente ter saído dele.
+  static bool _arranqueTratado = false;
+
   /// Prepara o plugin; tocar num lembrete pede para abrir o separador Reuniões,
   /// também quando o toque abriu a app.
   static Future<void> iniciar() async {
@@ -107,8 +116,11 @@ class PluginLembretes implements Lembretes {
       ),
       onDidReceiveNotificationResponse: (_) => abrirReunioesPedido.value = true,
     );
-    final arranque = await _plugin.getNotificationAppLaunchDetails();
-    if (arranque?.didNotificationLaunchApp ?? false) abrirReunioesPedido.value = true;
+    if (!_arranqueTratado) {
+      _arranqueTratado = true;
+      final arranque = await _plugin.getNotificationAppLaunchDetails();
+      if (arranque?.didNotificationLaunchApp ?? false) abrirReunioesPedido.value = true;
+    }
     _iniciado = true;
   }
 
@@ -136,11 +148,27 @@ class PluginLembretes implements Lembretes {
   @override
   Future<void> sincronizar(List<LembreteReuniao> lembretes) async {
     await iniciar();
-    final ids = {for (final l in lembretes) l.id};
+    // O `zonedSchedule` recusa uma data no passado, e a exceção deixava as
+    // reuniões seguintes sem lembrete (ex.: a explicação ficou aberta até depois
+    // da hora de um lembrete).
+    final agora = DateTime.now();
+    final futuros = [for (final l in lembretes) if (l.quando.isAfter(agora)) l];
+    final porId = {for (final l in futuros) l.id: l};
+    // Um lembrete já agendado com o mesmo texto e a mesma hora (no payload) fica
+    // como está: a sincronização corre a cada regresso à app.
+    final iguais = <int>{};
     for (final pendente in await _plugin.pendingNotificationRequests()) {
-      if (!ids.contains(pendente.id)) await _plugin.cancel(id: pendente.id);
+      final l = porId[pendente.id];
+      if (l == null) {
+        await _plugin.cancel(id: pendente.id);
+      } else if (pendente.title == l.titulo &&
+          pendente.body == l.corpo &&
+          pendente.payload == _payload(l)) {
+        iguais.add(l.id);
+      }
     }
-    for (final l in lembretes) {
+    for (final l in futuros) {
+      if (iguais.contains(l.id)) continue;
       await _plugin.zonedSchedule(
         id: l.id,
         scheduledDate: tz.TZDateTime.from(l.quando, tz.UTC),
@@ -150,9 +178,13 @@ class PluginLembretes implements Lembretes {
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         title: l.titulo,
         body: l.corpo,
+        payload: _payload(l),
       );
     }
   }
+
+  /// A hora do lembrete, para comparar com o que já está agendado.
+  static String _payload(LembreteReuniao l) => l.quando.toUtc().toIso8601String();
 
   @override
   Future<void> cancelarTodos() async {

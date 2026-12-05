@@ -1,4 +1,5 @@
 // US-27: o residente vê as reuniões e recebe um lembrete local 24 horas antes.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:domuscast/local/lembretes.dart';
@@ -83,6 +84,16 @@ void main() {
     test('sem lembrete para uma reunião a menos de 24 horas', () {
       final daquiA10Horas = agora.add(const Duration(hours: 10));
       expect(lembretesDasReunioes([_reuniao(3, daquiA10Horas)], agora: agora), isEmpty);
+    });
+
+    test('uma reunião sem id ou com data inválida não impede as outras', () {
+      final lembretes = lembretesDasReunioes([
+        {..._reuniao(1, _dia5), 'data_hora': 'amanhã'},
+        {..._reuniao(2, _dia5), 'id': null},
+        _reuniao(3, _dia18),
+      ], agora: agora);
+
+      expect(lembretes.map((l) => l.id), [3]);
     });
   });
 
@@ -180,6 +191,59 @@ void main() {
       expect(find.text('05/12/2030 às 19:00\nSala do condomínio'), findsOneWidget);
     });
 
+    testWidgets('uma resposta antiga que chega depois não substitui a lista mais recente',
+        (tester) async {
+      final respostas = <Completer<http.Response>>[];
+      final lembretes = MemoriaLembretes(autorizado: true);
+      await tester.pumpWidget(_residente(
+        _api((_) {
+          final c = Completer<http.Response>();
+          respostas.add(c);
+          return c.future;
+        }),
+        lembretes: lembretes,
+      ));
+      await tester.pump();
+
+      // Ao voltar à app, a lista é pedida de novo antes de chegar a primeira.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(respostas, hasLength(2));
+
+      respostas[1].complete(_json([_reuniao(4, _dia18, local: 'Garagem')], 200));
+      await tester.pumpAndSettle();
+      respostas[0].complete(_json([_reuniao(3, _dia5)], 200));
+      await tester.pumpAndSettle();
+
+      expect(find.text('18/12/2030 às 18:30\nGaragem'), findsOneWidget);
+      expect(find.textContaining('05/12/2030'), findsNothing);
+      expect(lembretes.agendados.keys, [4]);
+    });
+
+    testWidgets('JSON inesperado: mostra a lista guardada em vez de ficar a carregar',
+        (tester) async {
+      final cache = MemoriaCacheReunioes({
+        kListaResidente: [_reuniao(3, _dia5)],
+      });
+      await tester.pumpWidget(_residente(
+          _api((_) async => _json({'erro': 'proxy'}, 200)),
+          cache: cache));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text(_avisoGuardadas), findsOneWidget);
+    });
+
+    testWidgets('JSON inesperado e sem lista guardada: erro e Tentar novamente', (tester) async {
+      await tester.pumpWidget(_residente(_api((_) async => _json({'erro': 'proxy'}, 200))));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('Não foi possível carregar as reuniões.'), findsOneWidget);
+      expect(find.text('Tentar novamente'), findsOneWidget);
+    });
+
     testWidgets('acesso removido (401) avisa o ecrã principal', (tester) async {
       var removido = false;
       await tester.pumpWidget(_residente(
@@ -273,6 +337,27 @@ void main() {
       expect(lembretes.pedidos, 1);
       expect(lembretes.agendados.keys, [3]);
       expect(find.text(_avisoDesligados), findsNothing);
+    });
+
+    testWidgets('Ativar lembretes com a lista guardada também agenda', (tester) async {
+      final lembretes = MemoriaLembretes(autorizado: false, explicado: true, concedeAoPedir: true);
+      final cache = MemoriaCacheReunioes({
+        kListaResidente: [_reuniao(3, _dia5)],
+      });
+      await tester.pumpWidget(_residente(
+        _api((_) async => throw http.ClientException('sem rede')),
+        lembretes: lembretes,
+        cache: cache,
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text(_avisoGuardadas), findsOneWidget);
+
+      await tester.tap(find.text('Ativar lembretes'));
+      await tester.pumpAndSettle();
+
+      // O cartão só diz "Lembrete a ..." se o lembrete ficou mesmo agendado.
+      expect(lembretes.agendados.keys, [3]);
+      expect(find.text('Lembrete a 04/12 às 19:00'), findsOneWidget);
     });
 
     testWidgets('Ativar lembretes recusado: não abre as definições; o botão passa a Abrir definições',
@@ -376,6 +461,43 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Lembretes das assembleias'), findsOneWidget);
+    });
+
+    testWidgets('uma lista que chega com a explicação aberta não a abre outra vez', (tester) async {
+      final lembretes = MemoriaLembretes(autorizado: false, concedeAoPedir: true);
+      final pendentes = <Completer<http.Response>>[];
+      var pedidosReunioes = 0;
+      final api = _api((r) {
+        if (r.url.path != '/reunioes') return Future.value(_json([], 200));
+        pedidosReunioes++;
+        // O primeiro pedido responde logo; o seguinte (ao voltar à app) fica à espera.
+        if (pedidosReunioes == 1) return Future.value(_json([_reuniao(3, _dia5)], 200));
+        final c = Completer<http.Response>();
+        pendentes.add(c);
+        return c.future;
+      });
+      await tester.pumpWidget(home(api, lembretes, MemoriaCacheReunioes()));
+      await tester.pumpAndSettle();
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.tap(find.descendant(
+          of: find.byType(NavigationBar), matching: find.text('Reuniões')));
+      await tester.pumpAndSettle();
+      expect(find.text('Lembretes das assembleias'), findsOneWidget);
+
+      pendentes.single.complete(_json([_reuniao(3, _dia5), _reuniao(4, _dia18)], 200));
+      await tester.pumpAndSettle();
+      expect(find.text('Lembretes das assembleias'), findsOneWidget);
+
+      await tester.tap(find.text('Continuar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Lembretes das assembleias'), findsNothing);
+      expect(lembretes.pedidos, 1);
+      // Agenda a lista mais recente, que chegou com a explicação aberta.
+      expect(lembretes.agendados.keys, unorderedEquals([3, 4]));
     });
 
     testWidgets('acesso removido cancela os lembretes e apaga a lista guardada', (tester) async {
