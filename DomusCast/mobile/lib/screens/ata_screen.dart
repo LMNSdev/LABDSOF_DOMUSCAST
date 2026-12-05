@@ -465,7 +465,10 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
     await _consultar();
     if (!mounted) return;
     final ata = _ata;
-    if (_erro != null || ata == null || ata['estado'] != 'pendente_revisao') {
+    // Uma ata falhada continua editável: guardar passa-a a manual (US-25).
+    if (_erro != null ||
+        ata == null ||
+        !{'pendente_revisao', 'falhou_transcricao'}.contains(ata['estado'])) {
       // Sem ligação, ou a ata mudou de estado (ex.: aprovada): o ecrã mostra o estado atual.
       setState(() {
         _aGravar = false;

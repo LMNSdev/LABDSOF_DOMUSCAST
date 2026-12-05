@@ -573,10 +573,10 @@ def test_sem_ata_o_admin_cria_uma_ata_manual_por_publicar(client, db, cenario):
 
 def test_ata_manual_segue_o_fluxo_de_aprovacao_sem_rascunho_de_ia(client, db, cenario, media):
     """Critérios 1 e 2: escrever, editar e aprovar, como na US-24."""
-    _put(client, cenario.reuniao.id, cenario.token_admin, "Primeira versão")
-    assert _put(client, cenario.reuniao.id, cenario.token_admin).status_code == 200
+    _put(client, cenario.reuniao.id, cenario.token_admin, "Primeira versão", anterior="")
+    assert _put(client, cenario.reuniao.id, cenario.token_admin, anterior="Primeira versão").status_code == 200
 
-    resposta = _aprovar(client, cenario.reuniao.id, cenario.token_admin)
+    resposta = _aprovar(client, cenario.reuniao.id, cenario.token_admin, EDITADO)
 
     assert resposta.status_code == 200
     assert resposta.json()["origem"] == "manual"
@@ -604,7 +604,7 @@ def test_ata_manual_em_reuniao_futura_devolve_409(client, db, cenario):
 def test_transcricao_falhada_passa_a_ata_manual_e_guarda_o_audio(client, db, cenario, media):
     ata = _ata_falhada(db, cenario.reuniao)
 
-    resposta = _put(client, cenario.reuniao.id, cenario.token_admin)
+    resposta = _put(client, cenario.reuniao.id, cenario.token_admin, anterior="")
 
     assert resposta.status_code == 200
     assert resposta.json()["origem"] == "manual"
@@ -620,7 +620,7 @@ def test_transcricao_falhada_passa_a_ata_manual_e_guarda_o_audio(client, db, cen
 def test_ata_manual_de_transcricao_falhada_ja_nao_volta_a_transcrever(client, db, cenario, media):
     """Depois de passar a manual, "Tentar transcrição novamente" (US-10) é recusado."""
     _ata_falhada(db, cenario.reuniao)
-    _put(client, cenario.reuniao.id, cenario.token_admin)
+    _put(client, cenario.reuniao.id, cenario.token_admin, anterior="")
 
     resposta = client.post(
         f"/reunioes/{cenario.reuniao.id}/ata/repetir", headers=_auth(cenario.token_admin)
@@ -636,9 +636,9 @@ def test_aprovar_ata_manual_de_transcricao_falhada_e_o_worker_apaga_o_audio(
 ):
     """US-10: o áudio é apagado depois da aprovação, também quando a ata é manual."""
     ata = _ata_falhada(db, cenario.reuniao)
-    _put(client, cenario.reuniao.id, cenario.token_admin)
+    _put(client, cenario.reuniao.id, cenario.token_admin, anterior="")
 
-    resposta = _aprovar(client, cenario.reuniao.id, cenario.token_admin)
+    resposta = _aprovar(client, cenario.reuniao.id, cenario.token_admin, EDITADO)
     limpar_audios_aprovados(TestingSession, media)
 
     assert resposta.status_code == 200
@@ -678,7 +678,13 @@ def test_criar_ata_manual_noutro_condominio_devolve_404(client, db, cenario):
     assert db.query(models.Ata).filter_by(reuniao_id=reuniao_alheia.id).count() == 0
 
 
-@pytest.mark.parametrize("corpo", [{"rascunho": "   "}, {"rascunho": "x" * (LIMITE_TEXTO + 1)}])
+@pytest.mark.parametrize(
+    "corpo",
+    [
+        {"rascunho": "   ", "rascunho_anterior": ""},
+        {"rascunho": "x" * (LIMITE_TEXTO + 1), "rascunho_anterior": ""},
+    ],
+)
 def test_ata_manual_invalida_devolve_422_e_nao_cria_ata(client, db, cenario, corpo):
     resposta = client.put(
         f"/reunioes/{cenario.reuniao.id}/ata", headers=_auth(cenario.token_admin), json=corpo
@@ -704,19 +710,20 @@ def test_criar_ata_manual_com_base_de_dados_indisponivel_devolve_503(
 
 
 @pytest.mark.parametrize(
-    ("estado", "origem", "status", "codigo"),
+    ("estado", "origem", "rascunho", "codigo"),
     [
         # O upload da US-10 chegou primeiro: a transcrição está em curso.
-        (models.EstadoAta.a_transcrever, models.OrigemAta.ia, 409, "ata_em_processamento"),
-        # Outro administrador criou a ata manual primeiro: o texto é guardado nessa ata.
-        (models.EstadoAta.pendente_revisao, models.OrigemAta.manual, 200, None),
+        (models.EstadoAta.a_transcrever, models.OrigemAta.ia, None, "ata_em_processamento"),
+        # Outro administrador criou a ata manual primeiro: o texto dele não é apagado
+        # (US-24, `ata_alterada`); a app recarrega e mostra-o.
+        (models.EstadoAta.pendente_revisao, models.OrigemAta.manual, "Texto da Rita", "ata_alterada"),
     ],
 )
 def test_ata_criada_por_outro_pedido_antes_do_insert(
-    client, db, cenario, monkeypatch, estado, origem, status, codigo
+    client, db, cenario, monkeypatch, estado, origem, rascunho, codigo
 ):
     """Corrida: o PUT leu a reunião sem ata, mas outro pedido criou-a antes do INSERT."""
-    existente = _ata(db, cenario.reuniao, estado=estado, origem=origem, rascunho=None)
+    existente = _ata(db, cenario.reuniao, estado=estado, origem=origem, rascunho=rascunho)
     ler = atas_router._ata_da_reuniao
     leituras = []
 
@@ -727,15 +734,48 @@ def test_ata_criada_por_outro_pedido_antes_do_insert(
 
     monkeypatch.setattr(atas_router, "_ata_da_reuniao", primeira_leitura_sem_ata)
 
-    resposta = _put(client, cenario.reuniao.id, cenario.token_admin)
+    # A app não tinha ata: o texto anterior é vazio.
+    resposta = _put(client, cenario.reuniao.id, cenario.token_admin, anterior="")
 
-    assert resposta.status_code == status
-    if codigo:
-        assert resposta.json()["codigo"] == codigo
+    assert resposta.status_code == 409
+    assert resposta.json()["codigo"] == codigo
     assert db.query(models.Ata).filter_by(reuniao_id=cenario.reuniao.id).count() == 1
     gravada = _lida(db, existente)
     assert gravada.origem == origem
-    assert gravada.rascunho == (EDITADO if status == 200 else None)
+    assert gravada.rascunho == rascunho
+
+
+def test_dois_administradores_a_passar_a_mesma_ata_falhada_a_manual(client, db, cenario, media):
+    """A Rita converte primeiro; a Ana, que também leu a ata falhada, não apaga o texto dela."""
+    _, token_segundo = _admin(db, cenario.condominio, nome="Rita")
+    ata = _ata_falhada(db, cenario.reuniao)
+    assert _put(client, cenario.reuniao.id, token_segundo, "Texto da Rita", anterior="").status_code == 200
+
+    resposta = _put(client, cenario.reuniao.id, cenario.token_admin, "Texto da Ana", anterior="")
+
+    assert resposta.status_code == 409
+    assert resposta.json()["codigo"] == "ata_alterada"
+    gravada = _lida(db, ata)
+    assert gravada.rascunho == "Texto da Rita"
+    assert gravada.origem == models.OrigemAta.manual
+
+
+def test_ata_falhada_com_rascunho_antigo_compara_o_texto_anterior(client, db, cenario, media):
+    """Uma ata falhada pode ainda ter o rascunho de uma tentativa anterior (áudio reenviado):
+    a app envia-o como anterior, tal como o recebeu."""
+    ata = _ata(
+        db, cenario.reuniao, estado=models.EstadoAta.falhou_transcricao, transcricao=None
+    )
+
+    desatualizado = _put(client, cenario.reuniao.id, cenario.token_admin, anterior="")
+    certo = _put(client, cenario.reuniao.id, cenario.token_admin, anterior=RASCUNHO)
+
+    assert desatualizado.status_code == 409
+    assert desatualizado.json()["codigo"] == "ata_alterada"
+    assert certo.status_code == 200
+    gravada = _lida(db, ata)
+    assert gravada.rascunho == EDITADO
+    assert gravada.origem == models.OrigemAta.manual
 
 
 def test_audio_reenviado_entre_a_leitura_e_a_escrita_nao_passa_a_manual(

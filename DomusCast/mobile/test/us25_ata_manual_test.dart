@@ -55,6 +55,8 @@ Map<String, dynamic> _ata({
 Map<String, dynamic> _erro(String codigo) => {'codigo': codigo, 'mensagem': '', 'request_id': 'r'};
 
 /// Servidor falso com o comportamento da API das US-24 e US-25 para uma ata.
+/// Numa ata que já existe, guardar e aprovar comparam o texto que a app leu
+/// (`ata_alterada`, US-24); criar a ata manual não compara.
 class _Servidor {
   Map<String, dynamic>? ata;
   final pedidos = <http.Request>[];
@@ -65,8 +67,14 @@ class _Servidor {
   List<String> get rotas => [for (final p in pedidos) '${p.method} ${p.url.path}'];
 
   http.Response _guardar(http.Request req) {
-    final texto = (jsonDecode(req.body) as Map)['rascunho'].toString().trim();
+    final corpo = jsonDecode(req.body) as Map;
+    final texto = corpo['rascunho'].toString().trim();
     final atual = ata;
+    if (atual != null &&
+        {'pendente_revisao', 'falhou_transcricao'}.contains(atual['estado']) &&
+        corpo['rascunho_anterior'] != (atual['rascunho'] ?? '')) {
+      return _json(_erro('ata_alterada'), 409);
+    }
     if (atual == null) {
       ata = _ata(rascunho: texto);
     } else if (atual['estado'] == 'falhou_transcricao') {
@@ -92,6 +100,9 @@ class _Servidor {
         ata == null ? _json(_erro('nao_encontrado'), 404) : _json(ata!, 200),
       ('PUT', '/reunioes/7/ata') => _guardar(req),
       ('POST', '/reunioes/7/ata/aprovar') => () {
+          if ((jsonDecode(req.body) as Map)['rascunho'] != ata!['rascunho']) {
+            return _json(_erro('ata_alterada'), 409);
+          }
           ata = {
             ...ata!,
             'estado': 'aprovada',
@@ -168,7 +179,8 @@ void main() {
       await _tocar(tester, 'Guardar rascunho');
 
       expect(servidor.rotas, ['GET /reunioes/7/ata', 'PUT /reunioes/7/ata']);
-      expect(jsonDecode(servidor.pedidos.last.body), {'rascunho': _texto});
+      // Sem ata, o texto anterior é vazio.
+      expect(jsonDecode(servidor.pedidos.last.body), {'rascunho': _texto, 'rascunho_anterior': ''});
       expect(find.text('Rascunho guardado. Ainda não foi publicado.'), findsOneWidget);
       expect(servidor.ata!['origem'], 'manual');
       expect(servidor.ata!['estado'], 'pendente_revisao');
@@ -421,6 +433,41 @@ void main() {
       expect(_textoNoEditor(tester), _texto);
     });
 
+    testWidgets('outro administrador criou a ata manual primeiro: o texto dele não é apagado',
+        (tester) async {
+      final servidor = await _novaAtaManual(tester);
+      servidor.ata = _ata(rascunho: 'Texto da Rita');
+
+      await _tocar(tester, 'Guardar rascunho');
+
+      expect(servidor.ata!['rascunho'], 'Texto da Rita');
+      expect(_textoNoEditor(tester), _texto);
+      expect(find.textContaining('Outro administrador guardou entretanto outro texto.'),
+          findsOneWidget);
+      expect(find.text('Rascunho guardado. Ainda não foi publicado.'), findsNothing);
+
+      // Avisado, guardar de novo substitui o texto (já com o dela como anterior).
+      await _tocar(tester, 'Guardar rascunho');
+      expect(servidor.ata!['rascunho'], _texto);
+    });
+
+    testWidgets('outro administrador converteu a ata falhada primeiro: avisa e mantém o texto',
+        (tester) async {
+      final servidor = _Servidor(_ata(
+          estado: 'falhou_transcricao', origem: 'ia', transcricao: 'Parcial', rascunho: null));
+      await _abrirAta(tester, servidor);
+      await _tocar(tester, 'Escrever ata manual');
+      await _escrever(tester, _texto);
+      servidor.ata = _ata(rascunho: 'Texto da Rita');
+
+      await _tocar(tester, 'Guardar rascunho');
+
+      expect(servidor.ata!['rascunho'], 'Texto da Rita');
+      expect(_textoNoEditor(tester), _texto);
+      expect(find.textContaining('Outro administrador guardou entretanto outro texto.'),
+          findsOneWidget);
+    });
+
     testWidgets('reunião apagada entretanto (404): mensagem própria', (tester) async {
       final servidor = await _novaAtaManual(tester);
       servidor.falhar = (_) async => _json(_erro('nao_encontrado'), 404);
@@ -433,6 +480,53 @@ void main() {
   });
 
   group('Acessibilidade (TalkBack)', () {
+    // As mesmas regras da US-24, nos ecrãs que a US-25 acrescenta: é com estes testes,
+    // e com o vídeo da US-24 para o resto do ecrã, que a US-25 dispensa um vídeo próprio.
+    testWidgets('sem ata, editor, revisão e ata publicada cumprem as regras de acessibilidade',
+        (tester) async {
+      Future<void> verificar() async {
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+      }
+
+      final handle = tester.ensureSemantics();
+      final servidor = _Servidor();
+      await _abrirAta(tester, servidor);
+      await verificar(); // sem ata: "Escrever ata manual"
+
+      await _tocar(tester, 'Escrever ata manual');
+      await _escrever(tester, _texto);
+      await verificar(); // editor da ata manual
+
+      await _tocar(tester, 'Guardar rascunho');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Rever ata manual'), findsOneWidget);
+      await verificar(); // revisão da ata manual
+
+      await _tocar(tester, 'Editar ata');
+      await _tocar(tester, 'Aprovar ata');
+      await _tocar(tester, 'Aprovar e publicar');
+      expect(find.text('Ata manual aprovada e publicada aos residentes.'), findsOneWidget);
+      await verificar(); // ata manual publicada
+      handle.dispose();
+    });
+
+    testWidgets('transcrição falhada com a opção de ata manual cumpre as regras', (tester) async {
+      final handle = tester.ensureSemantics();
+      await _abrirAta(
+          tester,
+          _Servidor(_ata(
+              estado: 'falhou_transcricao', origem: 'ia', transcricao: 'Parcial', rascunho: null)));
+
+      expect(find.text('Escrever ata manual'), findsOneWidget);
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+      handle.dispose();
+    });
+
     testWidgets('o estado da ata manual é anunciado', (tester) async {
       final handle = tester.ensureSemantics();
       await _abrirAta(tester, _Servidor(_ata()));
