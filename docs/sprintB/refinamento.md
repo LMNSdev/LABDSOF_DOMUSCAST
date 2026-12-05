@@ -355,3 +355,20 @@ A escuta dos dois anúncios do TalkBack em PT-PT foi confirmada separadamente po
 - **Diferenças ao wireframe:** aprovadas as que estão em [us-24.md](us-24.md#desenho-da-interface): título por passo, transcrição fechada no editor, texto sem `SelectableText`, erros num cartão por cima do editor e o tratamento de `409 ata_alterada`.
 
 **Resultado:** DoR da US-24 cumprida, aprovada por Pedro Costa na revisão do PR #170. Foi registada depois da implementação, que já seguia estas propostas. O limite de 20 000 caracteres fica também decidido para a US-25, cuja DoR continua por aprovar.
+
+## 2026-12-05: revisão do PR #177 (US-18)
+
+**Participantes:** Luis Santos, que decidiu em nome da equipa na resposta à revisão do PR #177 (Pedro Costa).
+
+**Objetivo:** aprovar a proposta da [US-18](#us-18-fila-local-sem-internet) e as diferenças da implementação, e decidir os pontos que a revisão deixou para a equipa.
+
+### US-18: Fila local sem Internet
+
+- **Proposta de 2026-11-26:** aprovada, com o wireframe e os contratos.
+- **Diferenças da implementação:** aprovadas as que estão em [us-18.md](us-18.md#diferenças-face-à-proposta). O autor fica guardado como o papel e o SHA-256 da credencial. Os reportes da fila antiga ficam com o autor vazio e passam a ser do residente no primeiro envio. O detalhe do reporte sem ligação a partir da lista guardada fica por fazer.
+- **`Idempotency-Key` obrigatória em `POST /reunioes`:** aprovada, como em `POST /reportes`. Um APK anterior recebe `422` ao agendar uma reunião. É aceitável porque só há instalações de teste e a pipeline publica o APK novo no mesmo deploy da API.
+- **A mesma chave com outros dados:** aprovado `422 idempotency_key_reutilizada` quando a data ou o local não são os do primeiro pedido. Antes, a API devolvia a reunião antiga sem aviso.
+- **Áudio na fila:** aprovado que o áudio tenha um ciclo de envio próprio, para um upload lento ou pendurado nunca atrasar os reportes e as reuniões, e um limite de 30 minutos por envio (200 MB a 1 Mbit/s demoram cerca de 27), que conta como falha transitória.
+- **Arquitetura:** atualizar 8.3 (`reuniao.idempotency_key`) e 8.4 (`Idempotency-Key` em `POST /reunioes`) do [sprintA.md](../sprintA/sprintA.md).
+
+**Resultado:** DoR da US-18 cumprida, aprovada por Luis Santos em nome da equipa. Foi registada depois da implementação, que já seguia estas propostas. A DoD só fica cumprida depois da validação no emulador (modo de avião, API parada a meio e TalkBack), que continua por fazer.
