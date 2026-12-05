@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../local/envio_fila.dart';
 import '../local/queue_db.dart';
+import '../local/reportes_cache.dart';
 import '../services/api_service.dart';
 import '../services/sessao_admin.dart';
 import '../services/sessao_residente.dart';
@@ -34,6 +35,7 @@ class HomeScreen extends StatefulWidget {
   /// for removida pelo administrador (US-23).
   final SessaoResidenteStore? storeResidente;
   final FilaLocal? fila;
+  final CacheReportes? cacheReportes;
   final Separador separadorInicial;
 
   const HomeScreen({
@@ -43,6 +45,7 @@ class HomeScreen extends StatefulWidget {
     this.sessaoResidente,
     this.storeResidente,
     this.fila,
+    this.cacheReportes,
     this.separadorInicial = Separador.reportes,
   });
 
@@ -55,6 +58,7 @@ const kIntervaloEnvioFila = Duration(seconds: 30);
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final FilaLocal _fila = widget.fila ?? SqliteFilaLocal();
+  late final CacheReportes _cacheReportes = widget.cacheReportes ?? SqliteCacheReportes();
   late final SessaoEnvio? _sessaoEnvio = widget.sessao != null
       ? SessaoEnvio(credencial: widget.sessao!.credencial, administrador: true)
       : widget.sessaoResidente != null
@@ -140,6 +144,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             podeReportar: widget.sessao == null,
             podeMudarEstado: widget.sessao != null,
             fila: _fila,
+            cache: _cacheReportes,
             onAcessoRemovido: widget.sessao == null ? _acessoRemovido : null,
             ativo: _reportesAtivos,
           ),
@@ -190,6 +195,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await store.apagar();
     final sessao = _sessaoEnvio;
     var itens = 0;
+    // A pessoa deixou de ter acesso aos reportes do condomínio: a lista guardada sai.
+    if (sessao != null) unawaited(_cacheReportes.apagarSessao(sessao.autor));
     try {
       if (sessao != null) itens = await recusarDoAutor(_fila, sessao);
     } catch (_) {

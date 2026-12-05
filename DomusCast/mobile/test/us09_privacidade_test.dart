@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:domuscast/local/queue_db.dart';
+import 'package:domuscast/local/reportes_cache.dart';
 import 'package:domuscast/screens/home_screen.dart';
 import 'package:domuscast/screens/novo_reporte_screen.dart';
 import 'package:domuscast/screens/reportes_list_screen.dart';
@@ -318,7 +319,7 @@ void main() {
       );
       await tester.pumpWidget(MaterialApp(
         home: ReportesListScreen(
-            api: api, credencial: 'cred-1', fila: MemoriaFilaLocal()),
+            api: api, credencial: 'cred-1', fila: MemoriaFilaLocal(), cache: MemoriaCacheReportes()),
       ));
       await tester.pumpAndSettle();
       expect(find.text('Sem ligação ao servidor'), findsOneWidget);

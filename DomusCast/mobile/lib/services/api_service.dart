@@ -59,13 +59,19 @@ class ApiService {
       if (filtro != 'todos') 'filtro': filtro,
       if (estado != null) 'estado': estado,
     };
-    final r = await _client.get(
-      Uri.parse('$baseUrl/reportes')
-          .replace(queryParameters: query.isEmpty ? null : query),
-      headers: credencial == null ? null : _auth(credencial),
-    );
+    final r = await _client
+        .get(
+          Uri.parse('$baseUrl/reportes')
+              .replace(queryParameters: query.isEmpty ? null : query),
+          headers: credencial == null ? null : _auth(credencial),
+        )
+        // US-18: uma API que não responde mostra a lista guardada, como na US-28.
+        .timeout(timeoutReportes);
     return (_corpo(r, 200) as List<dynamic>).cast<Map<String, dynamic>>();
   }
+
+  /// Tempo máximo à espera de `getReportes`.
+  static const timeoutReportes = Duration(seconds: 15);
 
   Future<Map<String, dynamic>> getReporte(int id, {String? credencial}) async {
     final r = await _client.get(
