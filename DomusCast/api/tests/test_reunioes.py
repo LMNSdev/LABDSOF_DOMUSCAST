@@ -250,8 +250,10 @@ def _jobs(db, reuniao_id):
 def test_reenvio_com_a_mesma_chave_devolve_a_mesma_reuniao_sem_novo_job(client, db):
     admin, token = _admin(db)
 
-    primeira = _agendar(client, token, chave="chave-1")
-    segunda = _agendar(client, token, chave="chave-1")
+    # A mesma data nas duas chamadas: `_futuro()` muda de segundo entre elas.
+    quando = _futuro()
+    primeira = _agendar(client, token, quando, chave="chave-1")
+    segunda = _agendar(client, token, quando, chave="chave-1")
 
     assert primeira.status_code == 201
     assert segunda.status_code == 200
@@ -302,8 +304,9 @@ def test_outro_administrador_do_mesmo_condominio_com_a_mesma_chave_recebe_a_mesm
     admin, token = _admin(db)
     _, outro = _admin(db, db.get(models.Condominio, admin.condominio_id))
 
-    primeira = _agendar(client, token, chave="chave-2")
-    segunda = _agendar(client, outro, chave="chave-2")
+    quando = _futuro()
+    primeira = _agendar(client, token, quando, chave="chave-2")
+    segunda = _agendar(client, outro, quando, chave="chave-2")
 
     assert segunda.status_code == 200
     assert segunda.json()["id"] == primeira.json()["id"]
@@ -315,7 +318,8 @@ def test_dois_pedidos_simultaneos_com_a_mesma_chave_criam_uma_so_reuniao(client,
     from app.routers import reunioes
 
     admin, token = _admin(db)
-    primeira = _agendar(client, token, chave="chave-3")
+    quando = _futuro()
+    primeira = _agendar(client, token, quando, chave="chave-3")
     procurar = reunioes._por_chave
     chamadas = []
 
@@ -324,7 +328,7 @@ def test_dois_pedidos_simultaneos_com_a_mesma_chave_criam_uma_so_reuniao(client,
         return None if len(chamadas) == 1 else procurar(*args)
 
     monkeypatch.setattr(reunioes, "_por_chave", ainda_nao_gravada)
-    segunda = _agendar(client, token, chave="chave-3")
+    segunda = _agendar(client, token, quando, chave="chave-3")
 
     assert segunda.status_code == 200
     assert segunda.json()["id"] == primeira.json()["id"]
