@@ -258,6 +258,21 @@ void main() {
       expect(item.motivo, 'A descrição é obrigatória.');
     });
 
+    test('uma reunião cuja data passou sem rede fica recusada com esse motivo', () async {
+      await fila.guardar(TipoFila.reuniao, autor: _admin.autor, dados: {
+        ..._reuniao('r1'),
+        'data_hora': DateTime.now().subtract(const Duration(minutes: 5)).toUtc().toIso8601String(),
+      });
+      // A API responde aos 422 de validação com uma mensagem genérica.
+      final api = _Api((_) => _erro(422, 'dados_invalidos', 'Dados inválidos.'));
+
+      await EnvioFila(fila: fila, api: api.service, sessao: _admin).enviar();
+
+      final item = (await fila.itens()).single;
+      expect(item.estado, EstadoItem.recusado);
+      expect(item.motivo, kMotivoReuniaoPassada);
+    });
+
     test('um item recusado não volta a ser enviado', () async {
       await reportes(['k1']);
       await fila.recusar((await fila.itens()).single, 'Recusado.');

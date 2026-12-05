@@ -11,6 +11,10 @@ import 'queue_db.dart';
 /// Motivo dos itens de um residente cuja identidade foi removida (US-23).
 const kMotivoAcessoRemovido = 'O seu acesso foi removido.';
 
+/// Motivo de uma reunião recusada (422) cuja data passou enquanto estava na fila
+/// (ecrã 5 do wireframe): a API só diz "Dados inválidos.".
+const kMotivoReuniaoPassada = 'A data da reunião já passou.';
+
 /// Motivo dos itens de um administrador cuja credencial deixou de ser aceite.
 const kMotivoSessaoInvalida = 'A sessão de administrador já não é válida.';
 
@@ -121,7 +125,7 @@ class EnvioFila {
       if (e.statusCode >= 500 || e.statusCode == 408 || e.statusCode == 429) {
         return _Falha.transitoria;
       }
-      await fila.recusar(item, e.mensagem ?? 'Recusado pelo servidor (${e.statusCode}).');
+      await fila.recusar(item, _motivo(item, e));
       return null;
     } on ArgumentError catch (e) {
       // Validação da app (ex.: formato do áudio): reenviar dava o mesmo erro.
@@ -136,6 +140,16 @@ class EnvioFila {
     }
     await descartar(fila, item);
     return null;
+  }
+
+  /// A mensagem da API, exceto numa reunião cuja data já passou: o 422 de
+  /// validação só diz "Dados inválidos." e quem lê não percebe porquê.
+  String _motivo(ItemFila item, ApiException e) {
+    if (item.tipo == TipoFila.reuniao && e.statusCode == 422) {
+      final dataHora = DateTime.tryParse(item.dados['data_hora'] as String? ?? '');
+      if (dataHora != null && !dataHora.isAfter(DateTime.now())) return kMotivoReuniaoPassada;
+    }
+    return e.mensagem ?? 'Recusado pelo servidor (${e.statusCode}).';
   }
 
   Future<void> _pedido(ItemFila item) async {
