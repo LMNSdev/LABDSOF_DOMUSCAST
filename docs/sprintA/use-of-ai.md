@@ -6,7 +6,7 @@ Como a equipa usou IA no Sprint A: agentes, skills e prompts, criação e revis�
 
 - Usamos IA para **rever texto**, **pesquisar informação**, **rever código** e **gerar a interface gráfica da app** (Flutter), onde o resultado da IA é melhor do que o que conseguimos fazer sem apoio.
 - Trabalhámos com um **assistente de IA em modo agente no VS Code** (Copilot SDK), que lê ficheiros do repositório, corre scripts, consulta páginas web e propõe edições.
-- Criámos duas **skills** no repositório para auditar e rever a documentação do Sprint A: [sprint-a-grader](../.github/skills/sprint-a-grader/SKILL.md) e [sprint-a-proofreader](../.github/skills/sprint-a-proofreader/SKILL.md).
+- Criámos duas **skills** no repositório para auditar e rever a documentação do Sprint A: [sprint-a-grader](../../.github/skills/sprint-a-grader/SKILL.md) e [sprint-a-proofreader](../../.github/skills/sprint-a-proofreader/SKILL.md).
 - A IA **nunca faz commits**. Cada alteração fica na working tree, é revista por nós com `git diff` e só depois um membro da equipa decide se a commita.
 - Os números e as notas que a IA produz (por exemplo "35/52") são **estimativas de apoio**.
 
@@ -23,8 +23,8 @@ O assistente trabalha dentro do VS Code com acesso a ferramentas: ler e procurar
 ### Skills
 | Skill | Para que serve | Como funciona |
 |---|---|---|
-| [sprint-a-grader](../.github/skills/sprint-a-grader/SKILL.md) | Verificar se a documentação do Sprint A cumpre a grelha M1 e as atividades do Sprint A | Pontua os 14 componentes da grelha de 0 a 4 com evidência, corre um [verificador mecânico](../.github/skills/sprint-a-grader/scripts/check_docs.py) (links e âncoras, placeholders, pontos entre backlogs, DoR e DoD), cruza com os 10 entregáveis do enunciado e lista a correção para chegar ao nível 4 |
-| [sprint-a-proofreader](../.github/skills/sprint-a-proofreader/SKILL.md) | Rever a escrita como um professor: língua (PT-PT), clareza, coerência e terminologia | Corre um [script de pré-verificação](../.github/skills/sprint-a-proofreader/scripts/check_text.py) (brasileirismos, grafias antigas, palavras repetidas, frases longas, variantes de termos) e depois lê os documentos e dá feedback por níveis, só em leitura |
+| [sprint-a-grader](../../.github/skills/sprint-a-grader/SKILL.md) | Verificar se a documentação do Sprint A cumpre a grelha M1 e as atividades do Sprint A | Pontua os 14 componentes da grelha de 0 a 4 com evidência, corre um [verificador mecânico](../../.github/skills/sprint-a-grader/scripts/check_docs.py) (links e âncoras, placeholders, pontos entre backlogs, DoR e DoD), cruza com os 10 entregáveis do enunciado e lista a correção para chegar ao nível 4 |
+| [sprint-a-proofreader](../../.github/skills/sprint-a-proofreader/SKILL.md) | Rever a escrita como um professor: língua (PT-PT), clareza, coerência e terminologia | Corre um [script de pré-verificação](../../.github/skills/sprint-a-proofreader/scripts/check_text.py) (brasileirismos, grafias antigas, palavras repetidas, frases longas, variantes de termos) e depois lê os documentos e dá feedback por níveis, só em leitura |
 
 Cada skill tem um `SKILL.md` com o procedimento e as regras, e uma pasta `references/` com a grelha, a lista de verificação e o modelo do relatório.
 
