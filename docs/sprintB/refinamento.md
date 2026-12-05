@@ -380,7 +380,7 @@ A escuta dos dois anúncios do TalkBack em PT-PT foi confirmada separadamente po
 - **Conflitos e concorrência:** aprovados os códigos da US-24 (`409 ata_em_processamento`, `409 ata_ja_aprovada` e `409 ata_alterada`, este também quando outro administrador cria ou converte a ata primeiro) e `404 nao_encontrado` para uma reunião de outro condomínio ou que já não existe. Criar a ata trava a linha da reunião, como o upload da US-10, e a unicidade de `ata.reuniao_id` cobre o resto: um áudio e uma ata manual ao mesmo tempo nunca criam duas atas.
 - **Origem (critério 3):** aprovado que `origem` venha na vista do administrador e na do residente, que passa a ter `reuniao_id`, `origem`, `texto_aprovado` e `aprovada_em`. A app mostra "Ata manual" no editor, na revisão e na ata publicada.
 - **Limite do texto:** 20 000 caracteres, decidido na US-24.
-- **Diferenças ao wireframe:** aprovadas as que estão no [us-25.md do PR #175](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/175): "Escrever ata manual" como botão com contorno no fundo, sem competir com o envio do áudio; "Guardar rascunho" e "Aprovar ata" lado a lado no editor, como na US-24; "Editar ata" na revisão, com a aprovação a partir do editor; sem ata manual numa reunião futura; e uma mensagem própria para cada erro.
+- **Diferenças ao wireframe:** aprovadas as que estão no [us-25.md](us/us-25.md#desenho-da-interface): "Escrever ata manual" como botão com contorno no fundo, sem competir com o envio do áudio; "Guardar rascunho" e "Aprovar ata" lado a lado no editor, como na US-24; "Editar ata" na revisão, com a aprovação a partir do editor; sem ata manual numa reunião futura; e uma mensagem própria para cada erro.
 
 **Resultado:** DoR da US-25 cumprida, aprovada por Pedro Costa na revisão do PR #175, registada depois da implementação, que já seguia estas propostas.
 
@@ -396,13 +396,13 @@ A escuta dos dois anúncios do TalkBack em PT-PT foi confirmada separadamente po
 ### US-18: Fila local sem Internet
 
 - **Proposta de 2026-11-26:** aprovada como está na [proposta da US-18](#us-18-fila-local-sem-internet), com o [wireframe](design/us-18.html) ([PNG](design/us-18.png)) e os contratos.
-- **Diferenças da implementação:** aprovadas as que estão no [us-18.md do PR #177](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/177). O autor fica guardado como o papel e o SHA-256 da credencial, porque as sessões no telemóvel não têm o id da identidade nem do administrador. Os reportes da fila antiga ficam com o autor vazio e passam a ser do residente no primeiro envio. O detalhe do reporte sem ligação a partir da lista guardada fica por fazer.
+- **Diferenças da implementação:** aprovadas as que estão no [us-18.md](us/us-18.md#diferenças-face-à-proposta). O autor fica guardado como o papel e o SHA-256 da credencial, porque as sessões no telemóvel não têm o id da identidade nem do administrador. Os reportes da fila antiga ficam com o autor vazio e passam a ser do residente no primeiro envio. O detalhe do reporte sem ligação a partir da lista guardada ficou por fazer nesta revisão e foi feito antes do merge do PR #177.
 - **`Idempotency-Key` obrigatória em `POST /reunioes`:** aprovada, como em `POST /reportes`. Um APK anterior recebe `422` ao agendar uma reunião; é aceitável porque só há instalações de teste e a pipeline publica o APK novo no mesmo deploy da API.
 - **A mesma chave com outros dados:** aprovado `422 idempotency_key_reutilizada` quando a data ou o local não são os do primeiro pedido, sem mudar a reunião.
 - **Áudio na fila:** aprovado um ciclo de envio próprio, para um upload lento ou pendurado não atrasar os reportes e as reuniões, e um limite de 30 minutos por envio (200 MB a 1 Mbit/s demoram cerca de 27), que conta como falha transitória.
 - **Arquitetura:** 8.3 (`reuniao.idempotency_key`) e 8.4 (`Idempotency-Key` em `POST /reunioes`) do [sprintA.md](../sprintA/sprintA.md) atualizados no PR #177.
 
-**Resultado:** DoR da US-18 cumprida, aprovada por Pedro Costa na revisão do PR #177, registada depois da implementação, que já seguia estas propostas. A DoD só fica cumprida depois da validação no emulador (modo de avião, API parada a meio e TalkBack).
+**Resultado:** DoR da US-18 cumprida, aprovada por Pedro Costa na revisão do PR #177, registada depois da implementação, que já seguia estas propostas. A DoD dependia da validação no emulador (modo de avião, API parada a meio e TalkBack), registada a 2026-12-05 em [us-18.md](us/us-18.md#validação-no-emulador) antes do merge do PR #177.
 
 ### US-31: Modo degradado visível
 

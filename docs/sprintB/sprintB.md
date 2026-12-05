@@ -57,13 +57,15 @@ Estado a 2026-12-05, um dia antes do fim do sprint. Um item só conta como feito
 | T-07 | Logs estruturados e métricas iniciais na API e no Worker | 2 | Must | Pedro Soares | [#162](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/162) (30/11) | [Refinamento](refinamento.md#t-07-logs-estruturados-e-métricas-iniciais-na-api-e-no-worker) | Cumprida |
 | US-10 | Transcrição de ata por IA | 3 | Should | Leonardo Costa | [#130](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/130) (03/12) | [us-10.md](us/us-10.md) | Com reservas |
 | US-13 | Agendar reunião | 1 | Should | Pedro Soares | [#124](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/124) (21/11) | [us-13.md](us/us-13.md) | Cumprida |
+| US-18 | Fila local sem internet | 3 | Should | Luis Santos | [#177](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/177) (05/12) | [us-18.md](us/us-18.md) | Cumprida |
 | US-24 | Rever e aprovar a ata | 2 | Should | Marco Garcia | [#170](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/170) (05/12) | [us-24.md](us/us-24.md) | Cumprida |
+| US-25 | Ata manual (fallback não-IA) | 1 | Should | Marco Garcia | [#175](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/175) (05/12) | [us-25.md](us/us-25.md) | Cumprida |
 | US-27 | Ver reuniões e lembrete local | 2 | Should | Luis Santos | [#169](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/169) (05/12) | [us-27.md](us/us-27.md) | Cumprida |
 | US-28 | Publicar reunião no calendário externo | 3 | Should | Pedro Soares | [#129](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/129) (26/11) | [us-28.md](us/us-28.md) | Cumprida |
 | US-29 | Feed iCal do condomínio | 2 | Should | Marco Garcia | [#166](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/166) (03/12) | [us-29.md](us/us-29.md) | Cumprida |
 | T-08 | Relatórios dos testes e cobertura nos resultados da pipeline | 1 | Should | Pedro Soares | [#161](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/161) (30/11) | [Refinamento](refinamento.md#t-08-relatórios-dos-testes-e-cobertura-nos-resultados-da-pipeline) | Cumprida |
 
-**Total:** 34 dos 38 SP do [Sprint Backlog](backlog.md). Os 16 SP Must estão todos feitos, a que se juntam 13 dos 17 SP Should e os 5 SP dos itens técnicos (T-06 a T-08, acrescentados a 2026-11-27). São 15 das 17 user stories e os 3 itens técnicos. A US-31 passou para o Sprint C a 2026-12-05 ([refinamento](refinamento.md#2026-12-05)).
+**Total:** os 38 SP do [Sprint Backlog](backlog.md). Estão feitos os 16 SP Must, os 17 SP Should e os 5 SP dos itens técnicos (T-06 a T-08, acrescentados a 2026-11-27): as 17 user stories e os 3 itens técnicos. A US-31 passou para o Sprint C a 2026-12-05 ([refinamento](refinamento.md#2026-12-05)).
 
 ### Reservas à DoD
 
@@ -73,12 +75,7 @@ As diferenças face ao wireframe da US-03, da US-22 e da US-10, e os valores imp
 
 ### Itens por fazer
 
-| ID | Resumo | SP | Prioridade | Responsável | Estado a 2026-12-05 |
-|---|---|---|---|---|---|
-| US-18 | Fila local sem internet | 3 | Should | Luis Santos | Em revisão no [#177](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/177) ([daily de 05/12](daily-log.md#2026-12-05)) |
-| US-25 | Ata manual (fallback não-IA) | 1 | Should | Marco Garcia | Em revisão no [#175](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/175), com a DoR aprovada a 05/12; a US-24, de que dependia, já está na `main` |
-
-Faltam 4 SP, todos Should. O que não cumprir a DoD a 2026-12-06 entra no topo do Sprint C, antes das Could, como está no [ponto de partida do Sprint C Backlog](../sprintC/backlog.md#ponto-de-partida).
+Nenhum. A US-25 e a US-18 entraram na `main` a 2026-12-05 ([#175](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/175) e [#177](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/177)), por isso nenhum item do Sprint B Backlog passa para o Sprint C. A US-31 já tinha passado no [refinamento de 2026-12-05](refinamento.md#2026-12-05), quando ainda estava por começar.
 
 ## Create Sprint C backlog (ensuring Definition of Ready)
 
