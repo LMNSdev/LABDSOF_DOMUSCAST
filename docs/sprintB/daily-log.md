@@ -132,6 +132,6 @@ Registada por Luis Santos, só com dados do GitHub.
 | Marco Garcia | 03/12: US-24 (#89), documentação e TalkBack, PR #170 aberto às 18:31; US-25 (#90) atualizada com a `main`. 05/12: correções da revisão do #170 (16:18), integrado às 17:26; US-25 atualizada e PR #175 aberto às 17:43 | Atribuído: US-25 (#90), PR #175; Sprint C: US-11 (#136), US-17 (#137), US-26 (#140), US-34 (#143), US-16 (#144), US-21 (#149) e US-08 (#150) | Nenhum reportado |
 | Leonardo Costa | Sem atividade no GitHub desde a daily de 01/12. O PR #130 (US-10) foi integrado a 03/12, o que fechou a #88 | Sprint C: T-01 (#141), T-02 (#142), US-12 (#145) e US-33 (#148) | Nenhum reportado |
 
-**Transportada para o Sprint C:** US-31 (#95), ainda sem responsável (indicado pelo Pedro Costa na revisão do PR #176).
+**Transportada para o Sprint C:** US-31 (#95), indicada pelo Pedro Costa na revisão do PR #176. No Sprint C, o responsável é o Pedro Costa ([refinamento do Sprint C de 2026-12-05](../sprintC/refinamento.md#2026-12-05)).
 
 **Fim do Sprint B:** a equipa comprometeu-se a fechar o Sprint B Backlog até 2026-12-06 ([Sprint C Backlog](../sprintC/backlog.md)). Faltam a US-27 (#169 em revisão), a US-25 (#175 em revisão) e a US-18 (#177 em revisão). O que não cumprir a DoD nessa data fica registado na retrospetiva e entra no topo do Sprint C.

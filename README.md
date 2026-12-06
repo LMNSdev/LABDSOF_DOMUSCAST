@@ -40,7 +40,7 @@ docker compose up --build   # API em http://localhost:8000 e base de dados
 - [Sprint C](docs/sprintC/sprintC.md)
 
 ### Uso de IA
-Como a equipa usou IA (agentes, skills e prompts, criação e revisão de conteúdo, e como contestámos os resultados): [docs/use-of-ai.md](docs/use-of-ai.md).
+Como a equipa usou IA (agentes, skills e prompts, criação e revisão de conteúdo, e como contestámos os resultados): [docs/use-of-ai.md](docs/sprintA/use-of-ai.md).
 
 ## Processo
 
