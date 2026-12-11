@@ -1,9 +1,9 @@
-fastapi==0.165.0
+fastapi==0.165.2
 # Dependência do FastAPI, fixa para não mudar entre builds: a 1.46.0 partia o
 # arranque da app (TypeError em get_logger) e todos os testes da API.
 opentelemetry-api==1.46.1
-uvicorn[standard]==0.55.0
-sqlalchemy==2.1.9
+uvicorn[standard]==0.56.0
+sqlalchemy==2.1.10
 psycopg[binary]==3.3.9
 alembic==1.20.1
 pydantic==2.14.4
