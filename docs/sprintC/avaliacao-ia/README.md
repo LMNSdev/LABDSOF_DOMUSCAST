@@ -55,3 +55,5 @@ O texto do guião serve para preparar a reunião, mas **não valida** um excerto
 ## Estado da entrega
 
 Os guiões e os moldes estão prontos para a equipa gravar. A T-01 só cumpre todos os critérios da [issue #141](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/issues/141) depois de existirem dez gravações de 10–15 minutos, as dez referências anotadas e a revisão cruzada. A execução dos modelos e o relatório de métricas pertencem à T-02.
+
+Há também [dez áudios TTS de ensaio](ensaios_tts/README.md). São auxiliares para testar o percurso técnico; a sua voz artificial, transcrição fonte e ausência de revisão humana impedem que substituam o conjunto formal da T-01.

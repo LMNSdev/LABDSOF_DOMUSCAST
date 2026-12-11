@@ -1,0 +1,112 @@
+[
+  {
+    "id": "01",
+    "audio": "audios/01.m4a",
+    "texto_fonte": "textos_fonte/01.txt",
+    "voz": "Joana (macOS, pt-PT)",
+    "velocidade": 180,
+    "duracao_segundos": 775.28,
+    "sha256": "b674925d906daf853acb3a86cc0e2e55bd6f6cc7ff3f881842d6a09cf23ead6d",
+    "palavras_fonte": 1864
+  },
+  {
+    "id": "02",
+    "audio": "audios/02.m4a",
+    "texto_fonte": "textos_fonte/02.txt",
+    "voz": "Joana (macOS, pt-PT)",
+    "velocidade": 180,
+    "duracao_segundos": 770.74,
+    "sha256": "0c99326a3bb3b9353e397bfba45f005e4a8af28afad9d98ec0ef2c69dd1658e9",
+    "palavras_fonte": 1839,
+    "efeitos": [
+      "ruido"
+    ]
+  },
+  {
+    "id": "03",
+    "audio": "audios/03.m4a",
+    "texto_fonte": "textos_fonte/03.txt",
+    "voz": "Joana (macOS, pt-PT)",
+    "velocidade": 180,
+    "duracao_segundos": 770.93,
+    "sha256": "900d0b0ffae42badd98fbb488a664a7e82ed58cfcdcbc51e753dae8168d2b3dd",
+    "palavras_fonte": 1859,
+    "efeitos": [
+      "sobreposicao"
+    ]
+  },
+  {
+    "id": "04",
+    "audio": "audios/04.m4a",
+    "texto_fonte": "textos_fonte/04.txt",
+    "voz": "Joana (macOS, pt-PT)",
+    "velocidade": 180,
+    "duracao_segundos": 771.21,
+    "sha256": "ae3c5423b08a83ef1a48f02106a47ec608ba8ad442f0dd03fc04cb946d5c0f83",
+    "palavras_fonte": 1859
+  },
+  {
+    "id": "05",
+    "audio": "audios/05.m4a",
+    "texto_fonte": "textos_fonte/05.txt",
+    "voz": "Joana (macOS, pt-PT)",
+    "velocidade": 180,
+    "duracao_segundos": 777.19,
+    "sha256": "c037273b4d211c8aefe5c5e894033d16daf29445cf70b4a8ccccc38c53be9d09",
+    "palavras_fonte": 1867
+  },
+  {
+    "id": "06",
+    "audio": "audios/06.m4a",
+    "texto_fonte": "textos_fonte/06.txt",
+    "voz": "Joana (macOS, pt-PT)",
+    "velocidade": 180,
+    "duracao_segundos": 778.01,
+    "sha256": "1cfa1a5b3aa7bff7ef5cbefa90838562be572af419fd33583694ef77956de9ac",
+    "palavras_fonte": 1886
+  },
+  {
+    "id": "07",
+    "audio": "audios/07.m4a",
+    "texto_fonte": "textos_fonte/07.txt",
+    "voz": "Joana (macOS, pt-PT)",
+    "velocidade": 180,
+    "duracao_segundos": 780.98,
+    "sha256": "157350f5d92724f81bc862be9607c94f4542c0d0b8a7a0c937ae3658681213c8",
+    "palavras_fonte": 1885
+  },
+  {
+    "id": "08",
+    "audio": "audios/08.m4a",
+    "texto_fonte": "textos_fonte/08.txt",
+    "voz": "Joana (macOS, pt-PT)",
+    "velocidade": 180,
+    "duracao_segundos": 761.47,
+    "sha256": "4dd77e34ff856237d91e35e92503f9d4337f5c3cd432c63932db1d9d0e9dedbc",
+    "palavras_fonte": 1847
+  },
+  {
+    "id": "09",
+    "audio": "audios/09.m4a",
+    "texto_fonte": "textos_fonte/09.txt",
+    "voz": "Joana (macOS, pt-PT)",
+    "velocidade": 180,
+    "duracao_segundos": 805.03,
+    "sha256": "30134db5269e355856a8e8ea53bfe73853b576c63648383d1a95c9de9bd8db5b",
+    "palavras_fonte": 1937
+  },
+  {
+    "id": "10",
+    "audio": "audios/10.m4a",
+    "texto_fonte": "textos_fonte/10.txt",
+    "voz": "Joana (macOS, pt-PT)",
+    "velocidade": 180,
+    "duracao_segundos": 764.07,
+    "sha256": "44913bde6f76cf54df1f292d270698e85e70ddd13cd339976b5f1b623619ef6e",
+    "palavras_fonte": 1844,
+    "efeitos": [
+      "ruido",
+      "sobreposicao"
+    ]
+  }
+]
