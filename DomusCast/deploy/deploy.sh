@@ -3,10 +3,12 @@
 #
 #   bash deploy.sh v0.3.0
 #
-# Espera na mesma pasta: docker-compose.prod.yml e Caddyfile (copiados pela pipeline).
+# Espera na mesma pasta: docker-compose.prod.yml, Caddyfile e a pasta observabilidade
+# (Prometheus e Grafana, T-05), copiados pela pipeline.
 # No primeiro deploy cria o .env com uma password aleatória para o PostgreSQL;
 # depois nunca a altera (o volume da base de dados já foi criado com ela).
-# O mesmo para o SEGREDO_CALENDARIO (US-29), acrescentado se ainda não existir.
+# O mesmo para o SEGREDO_CALENDARIO (US-29) e a GRAFANA_ADMIN_PASSWORD (T-05),
+# acrescentados se ainda não existirem.
 # SKIP_PULL=1 usa uma imagem que já exista localmente (só para testes manuais).
 set -euo pipefail
 
@@ -30,6 +32,14 @@ chmod 600 .env
 if ! grep -q '^SEGREDO_CALENDARIO=' .env; then
   printf 'SEGREDO_CALENDARIO=%s\n' "$(openssl rand -hex 32)" >> .env
   echo "Acrescentado ao .env um SEGREDO_CALENDARIO novo."
+fi
+
+# T-05: password do administrador do Grafana. O Grafana só a lê no primeiro arranque
+# (depois fica no volume grafana_data), por isso mudá-la aqui não muda a do Grafana.
+# Para a ver (como azureuser): sudo grep GRAFANA_ADMIN_PASSWORD /opt/domuscast/.env
+if ! grep -q '^GRAFANA_ADMIN_PASSWORD=' .env; then
+  printf 'GRAFANA_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
+  echo "Acrescentada ao .env uma GRAFANA_ADMIN_PASSWORD nova."
 fi
 
 # A versão em uso também fica no .env, para que comandos manuais na VM

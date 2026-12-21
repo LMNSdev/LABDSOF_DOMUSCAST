@@ -1,0 +1,13 @@
+# T-05: o dashboard é lido de /etc/grafana/dashboards no arranque. As alterações
+# feitas na interface não ficam guardadas: muda-se o JSON e entra por PR.
+apiVersion: 1
+
+providers:
+  - name: domuscast
+    folder: DomusCast
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards
