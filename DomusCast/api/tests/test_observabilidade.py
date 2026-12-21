@@ -149,6 +149,25 @@ def test_metrics_conta_pedidos_por_rota_e_codigo(client):
     assert _valor("pedido_duracao_segundos_count", metodo="GET", rota="/reportes") == duracoes + 2
 
 
+def test_series_do_sli_de_post_reportes_existem_desde_o_arranque(client):
+    """T-05: sem pedidos, as séries já estão no /metrics, a zero.
+
+    O Prometheus só conta um pedido se a série já existia antes dele; sem isto, o
+    primeiro POST /reportes depois de a API arrancar não entrava na disponibilidade
+    nem no p95 do dashboard. O 500 de POST /reportes nenhum outro teste o provoca.
+    """
+    assert _valor("pedidos_total", metodo="POST", rota="/reportes", codigo="500") == 0.0
+    assert REGISTRY.get_sample_value(
+        "pedidos_total", {"metodo": "POST", "rota": "/reportes", "codigo": "500"}
+    ) is not None
+
+    texto = client.get("/metrics").text
+
+    for codigo in ("201", "500", "503"):
+        assert f'pedidos_total{{codigo="{codigo}",metodo="POST",rota="/reportes"}}' in texto
+    assert 'pedido_duracao_segundos_count{metodo="POST",rota="/reportes"}' in texto
+
+
 def test_caminho_sem_rota_conta_num_so_valor(client):
     antes = _valor("pedidos_total", metodo="GET", rota="sem_rota", codigo="404")
     client.get("/nao/existe/123")
