@@ -55,14 +55,17 @@ Para processar atas com a OpenAI, cria `DomusCast/.env` com `OPENAI_API_KEY=<cha
 Aguarda a mensagem `Uvicorn running on http://0.0.0.0:8000`.  
 A base de dados é criada e as migrações correm automaticamente.
 
-O compose arranca quatro containers, os três últimos com a mesma imagem da API:
+O compose arranca sete containers; `api`, `worker`, `worker-calendario` e `calendario` usam a mesma imagem:
 
 | Container | Para quê |
 |---|---|
 | `postgres` | Base de dados (porta 5433 no PC) |
 | `api` | API em http://localhost:8000; corre as migrações ao arrancar |
+| `worker` | US-10: transcrição das atas por IA; healthcheck e `/metrics` na porta 8081 interna |
 | `worker-calendario` | US-28: publica as reuniões no calendário externo (job `publicar_calendario`); healthcheck em `/health`, porta 8082 interna |
 | `calendario` | Simulador do serviço de calendário externo ([8.6](../docs/sprintA/sprintA.md#86-integração-externa)), em http://localhost:8001 |
+| `prometheus` | T-05: lê o `/metrics` da API e dos dois Workers de 15 em 15 s; alvos em http://localhost:9090/targets |
+| `grafana` | T-05: dashboard "DomusCast: operação" em http://localhost:3000, sem login (ver [abaixo](#dashboard-operacional-t-05)) |
 
 #### Calendário externo: provocar falhas (US-28)
 
@@ -78,6 +81,10 @@ docker logs domuscast-worker-calendario-1                                       
 ```
 
 Cada falha conta como uma tentativa. O Worker volta a tentar ao fim de 1, 2, 4 e 8 minutos (com `429`, espera pelo menos o `Retry-After`); à 5.ª falha a reunião fica `alternativo`. Para uma demonstração em segundos, arranca com `$env:WORKER_BACKOFF_UNIDADE_S = "1"; docker compose up --build`. Na VM, o simulador não tem porta publicada: `docker compose -f docker-compose.prod.yml exec calendario python -c "import httpx; print(httpx.post('http://localhost:8001/_chaos', json={'modo': 'indisponivel'}).json())"`.
+
+#### Dashboard operacional (T-05)
+
+Com a stack a correr, o dashboard abre em http://localhost:3000, sem login e só para ver: SLIs de `POST /reportes` (disponibilidade e p95), pedidos por código, jobs, falhas de integração e CPU e memória de cada processo. A configuração (`prometheus.yml`, fonte de dados e `domuscast.json`) está em `deploy/observabilidade/` e é a mesma da VM; uma alteração ao dashboard faz-se no JSON, porque as alterações feitas na interface não ficam guardadas. Na VM, o Grafana só ouve em `127.0.0.1:3000` e abre-se por túnel SSH, com password ([docs/sprintC/dashboard.md](../docs/sprintC/dashboard.md#como-abrir)).
 
 | Endpoint | Descrição |
 |---|---|
@@ -191,7 +198,7 @@ pytest tests/ -v
 
 ### End-to-end (T-06, com a stack em Docker)
 
-Testes da jornada principal contra os containers a correr, só por HTTP: criar o condomínio, gerar o QR code, entrar com o nome, reportar, acompanhar e resolver; agendar uma reunião e vê-la publicada no simulador; e a condição de falha do calendário (`indisponivel` até `alternativo`, e a recuperação quando o serviço volta); e que o `/metrics` da API conta os pedidos (T-07). Ficam em `api/tests_e2e/` e são ignorados sem `E2E_API_URL`, por isso `pytest tests/` não os corre.
+Testes da jornada principal contra os containers a correr, só por HTTP: criar o condomínio, gerar o QR code, entrar com o nome, reportar, acompanhar e resolver; agendar uma reunião e vê-la publicada no simulador; e a condição de falha do calendário (`indisponivel` até `alternativo`, e a recuperação quando o serviço volta); que o `/metrics` da API conta os pedidos (T-07); e que o Prometheus lê a API e os dois Workers e o Grafana traz o dashboard (T-05). Ficam em `api/tests_e2e/` e são ignorados sem `E2E_API_URL` (os do T-05 sem `E2E_PROMETHEUS_URL`), por isso `pytest tests/` não os corre.
 
 ```powershell
 cd DomusCast
@@ -200,6 +207,8 @@ docker compose up --build -d
 cd api
 $env:E2E_API_URL = "http://localhost:8000"
 $env:E2E_CALENDARIO_URL = "http://localhost:8001"
+$env:E2E_PROMETHEUS_URL = "http://localhost:9090"
+$env:E2E_GRAFANA_URL = "http://localhost:3000"
 pytest tests_e2e/ -v
 ```
 
@@ -251,8 +260,8 @@ Cada merge na `main` cria uma versão e faz o deploy, por isso os PRs para a `ma
 |---|---|---|
 | 2 | `Convenções: branch, título e commits` | Branch `feature/`, `feat/`, `bugfix/`, `fix/`, `docs/`, `chore/`, `ci/` ou `release/`; título do PR e commits no formato `[#<issue>] - <descrição>` ou `<Área>: <descrição>` (GitHub, Docker, Deploy, CI, Docs, Mobile, API). Regras em `.github/scripts/pr-rules.sh`, testadas em `tests.sh` e usadas também pelo hook `.githooks/commit-msg`. Não corre nos PRs do Dependabot |
 | 3 | `API: migrações e testes em PostgreSQL` | Migrações em PostgreSQL (`upgrade`, `downgrade` e `upgrade`) e `pytest` contra PostgreSQL (`TEST_DATABASE_URL`) |
-| | `Docker: arranque, testes end-to-end e Trivy` | `docker compose up --build` (com `WORKER_BACKOFF_UNIDADE_S=1`), `/health` com a base de dados ligada, testes end-to-end (`pytest tests_e2e/`, com o relatório no Summary e no artefacto `api-testes-e2e`, e os logs dos containers se falharem) e Trivy na imagem da API (falha em HIGH ou CRITICAL com correção) |
-| | `Produção: compose e Caddyfile válidos` | `docker compose config` do `deploy/docker-compose.prod.yml` e `caddy validate` do `Caddyfile`, com a versão do Caddy da VM |
+| | `Docker: arranque, testes end-to-end e Trivy` | `docker compose up --build` (com `WORKER_BACKOFF_UNIDADE_S=1`), `/health` com a base de dados ligada, testes end-to-end (`pytest tests_e2e/`, também do Prometheus e do Grafana, com o relatório no Summary e no artefacto `api-testes-e2e`, e os logs dos containers se falharem) e Trivy na imagem da API (falha em HIGH ou CRITICAL com correção) |
+| | `Produção: compose e Caddyfile válidos` | `docker compose config` do `deploy/docker-compose.prod.yml`, `caddy validate` do `Caddyfile` e `promtool check config` do `deploy/observabilidade/prometheus.yml`, com as versões do Caddy e do Prometheus da VM |
 | | `App: build do APK` | `flutter build apk --release`, o mesmo comando do release |
 
 Num PR que só muda `docs/` (ex.: a daily), o job `Triagem: o PR só muda docs/?` usa `.github/scripts/docs-only.sh` e os outros jobs do workflow 3 são ignorados, porque esse merge não cria versão nem deploy. Um job ignorado conta como aprovado nas verificações obrigatórias.
