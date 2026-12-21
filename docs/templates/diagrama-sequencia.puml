@@ -1,0 +1,46 @@
+' Exemplo de diagrama de sequência em UML (US-28), para copiar para docs/sprint<X>/design/sd/<id>-<cenario>.puml.
+' Síncrono: -> (quem chama espera) e --> (resposta). Assíncrono: ->> (seta aberta, ninguém espera), para uma queue.
+' O ator é sempre Administrador ou Residente, para se ver quem usa a app.
+' Gerar o PNG ao lado, na raiz do repositório (o -charset evita acentos trocados no Windows):
+'   docker run --rm -v "${PWD}:/data" plantuml/plantuml -charset UTF-8 -tpng "/data/docs/templates/diagrama-sequencia.puml"
+@startuml
+title US-28: publicar reunião no calendário externo
+autonumber
+actor Administrador as Admin
+participant App
+participant API
+database PostgreSQL as BD
+queue "Jobs\n(tabela job)" as Jobs
+participant "Worker\ndo calendário" as Worker
+participant "Calendário\nexterno" as Cal
+
+== Síncrono: agendar a reunião ==
+Admin -> App : Agendar reunião
+activate App
+App -> API : POST /reunioes
+activate API
+API -> BD : INSERT reuniao (pendente)
+API ->> Jobs : publicar_calendario\n(mesma transação)
+API --> App : 201 reunião pendente
+deactivate API
+App --> Admin : "Pendente"
+deactivate App
+
+== Assíncrono: o Worker publica sem a API esperar ==
+loop até 5 tentativas (esperas de 1, 2, 4 e 8 min)
+  Worker -> Jobs : reservar job (SKIP LOCKED)
+  activate Worker
+  Worker -> Cal : POST evento, id domuscast + id da reunião (timeout 10 s)
+  alt 201, ou 409 já publicado
+    Cal --> Worker : evento
+    Worker -> BD : estado_sync = sincronizada
+  else timeout, 4xx, 5xx ou 429
+    Cal --> Worker : erro
+    Worker -> Jobs : tentativa + 1
+  end
+  deactivate Worker
+end
+opt 5.ª falha
+  Worker -> BD : job falhou, reunião alternativo (feed iCal)
+end
+@enduml
