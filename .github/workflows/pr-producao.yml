@@ -171,6 +171,9 @@ jobs:
         env:
           E2E_API_URL: http://localhost:8000
           E2E_CALENDARIO_URL: http://localhost:8001
+          # T-05: alvos no Prometheus e dashboard provisionado no Grafana.
+          E2E_PROMETHEUS_URL: http://localhost:9090
+          E2E_GRAFANA_URL: http://localhost:3000
         run: pytest tests_e2e/ -v --junitxml=resultados/pytest-e2e.xml
 
       # T-08: prova dos testes end-to-end no Summary e nos artefactos do run.
@@ -187,7 +190,7 @@ jobs:
         working-directory: DomusCast
         run: |
           mkdir -p api/resultados
-          docker compose logs --no-color api worker-calendario calendario | tee api/resultados/logs-containers.txt
+          docker compose logs --no-color api worker-calendario calendario prometheus grafana | tee api/resultados/logs-containers.txt
 
       - name: Guardar os relatórios
         if: ${{ !cancelled() }}
@@ -225,6 +228,7 @@ jobs:
       IMAGE_TAG: v0.0.0
       POSTGRES_PASSWORD: ci-validacao
       SEGREDO_CALENDARIO: ci-validacao
+      GRAFANA_ADMIN_PASSWORD: ci-validacao
     steps:
       - name: Obter o código
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -242,6 +246,15 @@ jobs:
           docker run --rm -e DOMAIN=domuscast.example \
             -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" "$caddy" \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      # T-05: o promtool da mesma imagem do Prometheus que corre na VM.
+      - name: Validar o prometheus.yml (promtool)
+        run: |
+          set -euo pipefail
+          prometheus=$(docker compose -f docker-compose.prod.yml config --images | grep '/prom/prometheus:')
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/observabilidade/prometheus.yml:/etc/prometheus/prometheus.yml:ro" "$prometheus" \
+            check config /etc/prometheus/prometheus.yml
 
   apk:
     name: "App: build do APK"
