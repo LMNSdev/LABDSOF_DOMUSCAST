@@ -2,7 +2,9 @@
 
 import json
 import logging
+import re
 from datetime import datetime, timezone
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
@@ -14,8 +16,10 @@ from app import models
 from app.main import app
 from app.observabilidade import log as log_api
 from app.security import hash_token
+from app.worker import calendario_provider
 from app.worker.calendario import metricas, processar_job
-from app.worker.calendario_provider import ServicoCalendarioProvider
+from app.worker.calendario_provider import MOTIVOS, ServicoCalendarioProvider
+from app.worker.estado import iniciar_series
 
 
 def _valor(nome: str, **etiquetas) -> float:
@@ -190,6 +194,30 @@ def test_endpoint_metrics_em_formato_prometheus(client):
 
 
 # --- Métricas do worker-calendario ------------------------------------------------
+
+def test_series_dos_workers_existem_desde_o_arranque():
+    """T-05 (revisão do PR #190): as séries das falhas existem a zero antes da primeira.
+
+    Sem isto, a primeira falha depois de um Worker arrancar não entrava no painel "Jobs
+    falhados por tipo" nem em "Falhas de integração". Etiquetas só deste teste, para não
+    depender do que os outros fizeram no mesmo processo.
+    """
+    iniciar_series("tipo_t05", "provider_t05", ("motivo_a", "motivo_b"))
+
+    assert REGISTRY.get_sample_value("jobs_falhados_total", {"tipo": "tipo_t05"}) == 0.0
+    assert REGISTRY.get_sample_value("job_duracao_segundos_count", {"tipo": "tipo_t05"}) == 0.0
+    for motivo in ("motivo_a", "motivo_b"):
+        assert REGISTRY.get_sample_value(
+            "integracao_falhas_total", {"provider": "provider_t05", "motivo": motivo}
+        ) == 0.0
+
+
+def test_motivos_do_calendario_cobrem_todas_as_falhas():
+    """Cada FalhaCalendario começa por uma categoria de MOTIVOS, para a série já existir."""
+    fonte = Path(calendario_provider.__file__).read_text(encoding="utf-8")
+    usados = set(re.findall(r'FalhaCalendario\(f?"([a-z_]+):', fonte))
+    assert usados == set(MOTIVOS)
+
 
 def _reuniao_com_job(db):
     condominio = models.Condominio(nome=f"Condomínio {uuid4().hex}", n_fracoes=1)

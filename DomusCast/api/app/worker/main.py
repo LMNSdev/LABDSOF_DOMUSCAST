@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from .. import models
 from ..routers.atas import JOB_TRANSCRICAO
-from .estado import JOB_PENDENTE_MAIS_ANTIGO, JOBS_PENDENTES, servir
+from .estado import JOB_PENDENTE_MAIS_ANTIGO, JOBS_PENDENTES, iniciar_series, servir
 from .openai_provider import OpenAIProvider
 from .processor import ciclo
 
@@ -55,6 +55,9 @@ def metricas(db: Session) -> bytes:
 def main() -> None:  # pragma: no cover (ciclo do container)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    # Sem provider: a transcrição ainda não conta as falhas da OpenAI em
+    # integracao_falhas_total (ver docs/sprintC/dashboard.md).
+    iniciar_series(JOB_TRANSCRICAO)
     servir(int(os.getenv("WORKER_HEALTH_PORT", "8081")), estado_saude)
     provider = OpenAIProvider()
     # Ao arrancar e depois de cada falha da base de dados, repõe os jobs `em_curso`.
