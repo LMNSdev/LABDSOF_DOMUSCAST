@@ -23,7 +23,7 @@
   },
   "links": [],
   "schemaVersion": 39,
-  "version": 3,
+  "version": 4,
   "panels": [
     {
       "type": "row",
@@ -774,7 +774,7 @@
     {
       "type": "timeseries",
       "title": "Falhas de integração por provider",
-      "description": "Falhas ao chamar o calendário externo e a IA, por provider e motivo (8.6).",
+      "description": "Falhas ao chamar o calendário externo, por motivo (8.6). A transcrição ainda não conta as falhas da OpenAI nesta métrica; as que esgotam as tentativas aparecem em \"Jobs falhados por tipo\".",
       "id": 14,
       "datasource": {
         "type": "prometheus",
