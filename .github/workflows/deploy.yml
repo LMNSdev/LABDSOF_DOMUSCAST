@@ -135,6 +135,12 @@ jobs:
       # T-05 (TM-08): o Grafana e o Prometheus só se abrem por túnel SSH.
       - name: Confirmar que o Grafana e o Prometheus não estão públicos
         run: |
+          # Controlo: a 443 (Caddy) tem de responder. Se o nc ou o DNS falharem, o passo
+          # falha aqui, em vez de dar as portas 3000 e 9090 como fechadas.
+          if ! nc -z -w 5 "$DEPLOY_HOST" 443; then
+            echo "::error::O nc não chega à porta 443 da VM; a verificação das portas não vale."
+            exit 1
+          fi
           for porta in 3000 9090; do
             if nc -z -w 5 "$DEPLOY_HOST" "$porta"; then
               echo "::error::A porta $porta da VM está aberta à internet."
