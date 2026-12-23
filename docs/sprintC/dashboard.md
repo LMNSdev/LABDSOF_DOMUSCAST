@@ -15,14 +15,20 @@ Esta página reúne as evidências do T-05: as decisões, o diagrama de sequênc
 - **Versões fixadas:** `prom/prometheus:v3.17.0` e `grafana/grafana:13.3.3`, as mais recentes no Docker Hub a 2026-12-21, como já acontece com o `caddy:2.11.9`. O Dependabot só segue o Dockerfile da API, por isso estas versões sobem à mão.
 - **Sem dados para fora:** as estatísticas de uso, as verificações de versões e as notícias do Grafana estão desligadas.
 - **Disponibilidade de `POST /reportes`:** conta as respostas 5xx da própria API no intervalo escolhido. Com o container da API parado não há resposta da API, por isso esse tempo aparece no painel "Alvos" (`up = 0`) e não na percentagem. Um 502 do Caddy também não conta. Para a janela de 7 dias do SLI, escolhe-se "Last 7 days" no dashboard.
-- **Séries do SLI a zero desde o arranque:** o `increase()` e o `rate()` do Prometheus medem quanto um contador subiu, e uma série que nasce no primeiro pedido, já com 1, nunca subiu. Na primeira validação, depois de uma só jornada, a disponibilidade e o p95 mostravam "Sem pedidos" com um `POST /reportes` feito. Por isso a API cria a zero, no arranque, as séries de `POST /reportes` com 201, 500 e 503 e o histograma da duração (`app/observabilidade.py`). Sem pedidos, os dois painéis mostram "Sem pedidos" a cinzento, e não a vermelho.
+- **Séries do SLI a zero desde o arranque:** o `increase()` e o `rate()` do Prometheus medem quanto um contador subiu, e uma série que nasce no primeiro pedido, já com 1, nunca subiu. Na primeira validação, depois de uma só jornada, a disponibilidade e o p95 mostravam "Sem pedidos" com um `POST /reportes` feito. Por isso a API cria a zero, no arranque, as séries de `POST /reportes` com 201, 500 e 503 e o histograma da duração (`app/observabilidade.py`). Sem pedidos, os dois painéis mostram "Sem pedidos" a cinzento, e não a vermelho. Na revisão do PR #190, o Luis Santos encontrou o mesmo problema nos Workers: depois dos testes end-to-end, o painel "Jobs falhados por tipo" mostrava 0 com um job falhado, e duas falhas do calendário não contavam. Os dois Workers passam a chamar `iniciar_series` (`app/worker/estado.py`) no arranque, que cria a zero `jobs_falhados_total` e `job_duracao_segundos` do seu tipo de job e, no do calendário, `integracao_falhas_total` com os cinco motivos de `FalhaCalendario` (`indisponivel`, `atrasado`, `recusado`, `invalido` e `incompleto`). Pesa mais na VM, que é desalocada muitas vezes: os Workers reiniciam em cada arranque, e a primeira falha depois de um reinício, muitas vezes a única, perdia-se.
 - **p95 pelos buckets do histograma:** os buckets do T-07 à volta do alvo são 0,75 s e 1 s, por isso o p95 é interpolado entre eles. Chega para dizer se cumpre o alvo de 1 s.
 - **CPU e memória por processo:** os painéis da linha "Recursos" usam o `process_cpu_seconds_total` e o `process_resident_memory_bytes` que o `prometheus_client` já expõe, para o T-04 ler o lado do servidor sem mais um container (node-exporter ou cAdvisor).
 
-Diferenças face ao [refinamento](refinamento.md#t-03-t-04-e-t-05-operação), por aprovar pela equipa na revisão do PR:
+Diferenças face ao [refinamento](refinamento.md#t-03-t-04-e-t-05-operação):
 
-- **"Jobs por estado e por tipo":** as métricas do T-07 têm os pendentes e os que falharam, por tipo, mas não os concluídos. O dashboard mostra esses dois em painéis separados.
+- **"Jobs por estado e por tipo":** as métricas do T-07 têm os pendentes e os que falharam, por tipo, mas não os concluídos. O dashboard mostra esses dois em painéis separados. Aprovado pelo Luis Santos na revisão do PR #190, a 2026-12-23.
 - **"Idade do job pendente mais antigo":** só o Worker da transcrição a mede (8.7). O painel existe, mas não mostra o calendário.
+- **"Falhas de integração por provider (calendário e IA)":** o Worker da transcrição não incrementa `integracao_falhas_total`. A `FalhaProvider` junta as falhas da OpenAI e as locais (áudio inválido ou em falta), e separá-las é uma alteração ao T-07. O painel mostra só o calendário; as falhas da transcrição que esgotam as tentativas aparecem em "Jobs falhados por tipo".
+
+Limitações conhecidas, da revisão do PR #190:
+
+- **Portas fechadas:** o passo do workflow 5 só prova que o `nc` não chega às portas 3000 e 9090. Para não dar como fechada uma porta que o `nc` não alcançou por outro motivo (DNS, rede do runner), confirma primeiro que a 443 responde. A proteção real é a regra de rede da VM.
+- **Ficheiros removidos:** o `scp -r` copia a pasta `observabilidade`, mas não apaga na VM um ficheiro removido no repositório; fica em `/opt/domuscast/observabilidade`. Hoje não há nenhum, mas uma remoção obriga a apagá-lo à mão na VM.
 
 ## Diagrama de sequência
 
@@ -48,7 +54,7 @@ Dashboard "DomusCast: operação" ([`domuscast.json`](../../DomusCast/deploy/obs
 | | Idade do job pendente mais antigo | `job_pendente_mais_antigo_segundos` (transcrição) |
 | | Jobs falhados por tipo | Jobs que esgotaram as tentativas, no intervalo escolhido |
 | | Duração das tentativas dos jobs (p95) | Por tipo de job |
-| | Falhas de integração por provider | Calendário e IA, por motivo (8.6) |
+| | Falhas de integração por provider | Calendário externo, por motivo (8.6); a transcrição ainda não as conta |
 | Recursos por processo (T-04) | CPU por alvo | 100% é um núcleo inteiro; a VM tem 2 vCPU |
 | | Memória por alvo | Memória residente de cada processo |
 
@@ -68,9 +74,9 @@ Os critérios são os do [Sprint C Backlog](backlog.md) (comportamento definido 
 
 | Onde | Ficheiro | Testes | Resultado |
 |---|---|---|---|
-| API (pytest) | [`DomusCast/api/tests/test_observabilidade.py`](../../DomusCast/api/tests/test_observabilidade.py) | 1 novo: `test_series_do_sli_de_post_reportes_existem_desde_o_arranque` | A 2026-12-21, em SQLite (Python 3.13): 425 passed e 1 skipped; `ruff check .` sem erros. O teste novo falha sem a mudança em `app/observabilidade.py` |
+| API (pytest) | [`DomusCast/api/tests/test_observabilidade.py`](../../DomusCast/api/tests/test_observabilidade.py) | 3 novos: `test_series_do_sli_de_post_reportes_existem_desde_o_arranque`, `test_series_dos_workers_existem_desde_o_arranque` e `test_motivos_do_calendario_cobrem_todas_as_falhas` | A 2026-12-21, em SQLite (Python 3.13): 425 passed e 1 skipped; `ruff check .` sem erros. O primeiro teste falha sem a mudança em `app/observabilidade.py`. A 2026-12-23, depois da revisão e sobre a `main` com o #192: 427 passed e 1 skipped |
 | End-to-end (pytest) | [`DomusCast/api/tests_e2e/test_observabilidade.py`](../../DomusCast/api/tests_e2e/test_observabilidade.py) | 4 novos (9 na suite) | A 2026-12-21, com a stack em contentores (Podman) na máquina do Pedro Soares: 9 passed em 34 s, os 5 da jornada e os 4 do T-05; `ruff check` sem erros |
-| Configuração | `prometheus.yml`, provisionamento e `domuscast.json` | Validação | A 2026-12-21: YAML e JSON válidos, as 13 consultas PromQL aceites por um parser de PromQL, e os nomes das métricas iguais aos que a API e os Workers expõem. Na CI, `promtool check config` com a imagem da VM: [A PREENCHER] |
+| Configuração | `prometheus.yml`, provisionamento e `domuscast.json` | Validação | A 2026-12-21: YAML e JSON válidos, as 13 consultas PromQL aceites por um parser de PromQL, e os nomes das métricas iguais aos que a API e os Workers expõem. Na CI do PR #190, `promtool check config` com a imagem da VM passou, no job "Produção: compose e Caddyfile válidos" (18 de 18 verificações verdes) |
 
 Casos de falha cobertos: um alvo que não responde aparece como "Em baixo" no painel "Alvos"; sem pedidos no intervalo, a disponibilidade e o p95 mostram "Sem pedidos" em vez de um valor falso.
 
