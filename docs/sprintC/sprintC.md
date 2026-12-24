@@ -57,4 +57,12 @@ Sem alterações aos critérios. Os diagramas de sequência e as provas da DoD m
 
 ## Develop user stories from sprint backlog (ensuring Definition of Done)
 
+Um item só conta como feito quando cumpre a [Definition of Done](../sprintA/sprintA.md#definition-of-done-dod): está na `main` por um PR revisto, com a CI verde, e a página de evidências mostra os critérios, os diagramas de sequência, os testes e as provas da DoD. A tabela cresce à medida que os itens do [Sprint Backlog](backlog.md) entram na `main`.
+
+### Itens feitos
+
+| ID | Resumo | SP | Prioridade | Responsável | PR (merge) | Evidências | DoD |
+|---|---|---|---|---|---|---|---|
+| T-05 | Dashboard operacional | 2 | Should | Pedro Soares | [#190](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/190) (24/12) | [dashboard.md](dashboard.md) | Cumprida |
+
 ## Create Sprint D backlog
