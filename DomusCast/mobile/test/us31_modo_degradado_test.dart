@@ -50,8 +50,10 @@ Map<String, dynamic> _ata({
       'aprovada_por': null,
     };
 
-final _rascunhoIa =
-    _ata(estado: 'pendente_revisao', erro: null, tentativas: null, rascunho: 'Texto da IA');
+final _rascunhoIa = {
+  ..._ata(estado: 'pendente_revisao', erro: null, tentativas: null, rascunho: 'Texto da IA'),
+  'transcricao': 'O que se disse',
+};
 
 /// API falsa com uma ata; guardar compara o rascunho anterior, como a real.
 class _Servidor {
@@ -97,13 +99,14 @@ String _noEditor(WidgetTester tester) =>
 
 void main() {
   Future<void> abrirLista(WidgetTester tester, Future<http.Response> Function() resposta,
-      {CacheReunioes? cache}) async {
+      {CacheReunioes? cache, ValueNotifier<bool>? ativo}) async {
     await tester.pumpWidget(MaterialApp(
       home: ReunioesScreen(
         api: ApiService(client: MockClient((_) => resposta())),
         credencial: 'cred-admin',
         condominioId: 1,
         cache: cache ?? MemoriaCacheReunioes(),
+        ativo: ativo,
       ),
     ));
     await tester.pumpAndSettle();
@@ -131,6 +134,46 @@ void main() {
       expect(aviso, findsNothing);
       expect(find.text('Sincronizada com o calendário'), findsOneWidget);
       handle.dispose();
+    });
+
+    testWidgets('TalkBack: a recuperação é anunciada e o cartão mantém o foco', (tester) async {
+      final handle = tester.ensureSemantics();
+      var estado = 'alternativo';
+      await abrirLista(tester, () async => _json([_reuniao(estado)]));
+      final cartao = find.text('Assembleia de condóminos');
+      final antes = tester.getSemantics(cartao).id;
+      expect(tester.takeAnnouncements(), isEmpty);
+
+      estado = 'sincronizada';
+      await tester.pump(intervaloAtualizacao);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeAnnouncements().map((a) => a.message), [kAnuncioCalendarioDisponivel]);
+      // O mesmo nó: é por ele que o TalkBack mantém o foco.
+      expect(tester.getSemantics(cartao).id, antes);
+      handle.dispose();
+    });
+
+    testWidgets('a recuperação não é anunciada noutro separador nem com a reunião por publicar',
+        (tester) async {
+      final ativo = ValueNotifier(false);
+      addTearDown(ativo.dispose);
+      var estado = 'alternativo';
+      await abrirLista(tester, () async => _json([_reuniao(estado)]), ativo: ativo);
+      estado = 'sincronizada';
+      await tester.pump(intervaloAtualizacao);
+      await tester.pumpAndSettle();
+      expect(find.text(kAvisoCalendarioIndisponivel), findsNothing);
+      expect(tester.takeAnnouncements(), isEmpty);
+
+      await tester.pumpWidget(const SizedBox());
+      var dias = 30;
+      await abrirLista(tester, () async => _json([_reuniao('alternativo', dias: dias)]));
+      dias = -1;
+      await tester.pump(intervaloAtualizacao);
+      await tester.pumpAndSettle();
+      expect(find.text(kAvisoCalendarioIndisponivel), findsNothing);
+      expect(tester.takeAnnouncements(), isEmpty);
     });
 
     testWidgets('uma reunião que já passou não mostra o aviso', (tester) async {
@@ -232,6 +275,10 @@ void main() {
 
       expect(_noEditor(tester), 'O meu texto');
       expect(find.textContaining('há um rascunho da IA'), findsOneWidget);
+      // O campo não é recriado: o teclado continua aberto e o TalkBack no campo.
+      expect(tester.state<EditableTextState>(find.byType(EditableText)).widget.focusNode.hasFocus,
+          isTrue);
+      expect(find.text('Transcrição'), findsOneWidget);
     });
 
     testWidgets('a IA termina com o editor vazio: mostra o rascunho da IA', (tester) async {

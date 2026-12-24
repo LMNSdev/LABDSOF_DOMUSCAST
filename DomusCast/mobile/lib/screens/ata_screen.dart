@@ -893,6 +893,9 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
         // Sem `maxLength`: o Flutter cortaria sem aviso um rascunho acima do limite
         // na primeira tecla, e conta grafemas em vez dos code points da API.
         TextField(
+          // Sem chave, o campo é recriado quando a transcrição aparece por cima (US-31):
+          // o teclado fechava-se a meio da escrita.
+          key: const ValueKey('texto-da-ata'),
           controller: _texto,
           enabled: !_aGravar,
           minLines: 8,

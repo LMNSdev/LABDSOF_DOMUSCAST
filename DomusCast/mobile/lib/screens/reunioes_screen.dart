@@ -65,7 +65,8 @@ class ReunioesScreen extends StatelessWidget {
           credencial: credencial,
           condominioId: condominioId,
           cache: cache,
-          fila: fila);
+          fila: fila,
+          ativo: ativo);
     }
     final credencialResidente = this.credencialResidente;
     if (api != null && credencialResidente != null) {
@@ -122,6 +123,10 @@ const kAvisoCalendarioIndisponivel =
     'Calendário externo indisponível. As reuniões continuam no feed iCal e a '
     'publicação volta a ser tentada automaticamente.';
 
+/// US-31: lido pelo TalkBack quando o aviso desaparece, o que não se ouve.
+const kAnuncioCalendarioDisponivel =
+    'O calendário externo voltou a estar disponível. As reuniões estão sincronizadas.';
+
 bool _publicacaoPendente(Map<String, dynamic> r) =>
     !const {'sincronizada', 'alternativo'}.contains(r['estado_sync']);
 
@@ -133,13 +138,15 @@ class _ReunioesAdmin extends StatefulWidget {
   final int? condominioId;
   final CacheReunioes? cache;
   final FilaLocal? fila;
+  final ValueListenable<bool>? ativo;
 
   const _ReunioesAdmin(
       {required this.api,
       required this.credencial,
       this.condominioId,
       this.cache,
-      this.fila});
+      this.fila,
+      this.ativo});
 
   @override
   State<_ReunioesAdmin> createState() => _ReunioesAdminState();
@@ -207,12 +214,14 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
         incluirPassadas: incluirPassadas,
       );
       if (!atual()) return;
+      final estavaIndisponivel = _calendarioIndisponivel;
       setState(() {
         _reunioes = reunioes;
         _guardadas = false;
         _erro = null;
         _aCarregar = false;
       });
+      if (silencioso && estavaIndisponivel) _anunciarRecuperacao();
       final condominio = widget.condominioId;
       // A cache é a lista das próximas reuniões que se mostra sem API; com as
       // passadas, as assembleias antigas apareceriam como se ainda fossem acontecer.
@@ -245,6 +254,17 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
       _atualizacao =
           Timer(intervaloAtualizacao, () => _carregar(silencioso: true));
     }
+  }
+
+  /// Só com o separador à vista e todas as reuniões futuras publicadas: o aviso
+  /// também desaparece quando a hora da reunião passa sem ela ter sido publicada.
+  void _anunciarRecuperacao() {
+    final futuras = _reunioes.where((r) => !_jaAconteceu(r));
+    if (futuras.isEmpty || futuras.any((r) => r['estado_sync'] != 'sincronizada')) return;
+    if (!(widget.ativo?.value ?? true)) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    unawaited(SemanticsService.sendAnnouncement(
+        View.of(context), kAnuncioCalendarioDisponivel, TextDirection.ltr));
   }
 
   Future<void> _semApi() async {
@@ -416,6 +436,9 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
               ),
             for (final r in _reunioes)
               Card(
+                // Sem chave, o TalkBack perde o foco do cartão quando o aviso
+                // acima aparece ou desaparece.
+                key: ValueKey(r['id']),
                 margin: const EdgeInsets.only(bottom: 10),
                 child: InkWell(
                   onTap: _jaAconteceu(r) ? () => _abrirAta(r) : null,
