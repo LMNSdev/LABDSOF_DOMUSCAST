@@ -238,7 +238,9 @@ TextoAta = Annotated[
 class AtaOut(BaseModel):
     """Vista do administrador (US-10): estado, transcrição e rascunho privados.
 
-    A US-24 acrescenta `aprovada_em` e `aprovada_por` (quem aprovou).
+    A US-24 acrescenta `aprovada_em` e `aprovada_por` (quem aprovou). A US-31 acrescenta
+    `tentativas` e `proxima_tentativa_em` (nulo com uma tentativa a correr) e dá
+    `erro_transcricao` também em `a_transcrever`, depois de uma tentativa falhada.
     """
 
     id: int
@@ -247,13 +249,15 @@ class AtaOut(BaseModel):
     origem: OrigemAta
     audio_guardado: bool
     erro_transcricao: str | None = None
+    tentativas: int | None = None
+    proxima_tentativa_em: datetime | None = None
     transcricao: str | None = None
     rascunho: str | None = None
     texto_aprovado: str | None = None
     aprovada_em: datetime | None = None
     aprovada_por: int | None = None
 
-    @field_validator("aprovada_em")
+    @field_validator("aprovada_em", "proxima_tentativa_em")
     @classmethod
     def com_fuso(cls, value: datetime | None) -> datetime | None:
         return _em_utc(value)

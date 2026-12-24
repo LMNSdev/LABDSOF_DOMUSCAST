@@ -14,6 +14,7 @@ import httpx
 MAX_PARTE_BYTES = 25_000_000
 MAX_DURACAO_S = 3 * 60 * 60
 DURACAO_PARTE_S = 15 * 60
+URL_OPENAI = "https://api.openai.com/v1"
 MODELO_TRANSCRICAO = "gpt-transcribe"
 MODELO_RASCUNHO = "gpt-4o-mini"
 # O rascunho de uma assembleia de 3 horas (cerca de 150 mil caracteres de
@@ -188,7 +189,9 @@ class OpenAIProvider:
     def __init__(self, chave: str | None = None, cliente: httpx.Client | None = None):
         self.chave = chave if chave is not None else os.getenv("OPENAI_API_KEY", "")
         self._fecha_cliente = cliente is None
-        self.cliente = cliente if cliente is not None else httpx.Client(base_url="https://api.openai.com/v1")
+        # US-31: na demonstração do modo degradado, OPENAI_BASE_URL aponta para o simulador.
+        self.cliente = cliente if cliente is not None else httpx.Client(
+            base_url=os.getenv("OPENAI_BASE_URL") or URL_OPENAI)
 
     def close(self) -> None:
         if self._fecha_cliente:
@@ -215,7 +218,7 @@ class OpenAIProvider:
                     texto = resposta.json().get("text", "").strip()
                 except httpx.HTTPStatusError as exc:
                     raise _falha_http(exc, "falha_transcricao") from exc
-                except (httpx.HTTPError, ValueError) as exc:
+                except (httpx.HTTPError, ValueError, AttributeError) as exc:
                     raise FalhaProvider("falha_transcricao") from exc
                 if not texto:
                     raise FalhaProvider("transcricao_vazia")
@@ -240,6 +243,6 @@ class OpenAIProvider:
             dados = json.loads(_texto_resposta(resposta.json()))
         except httpx.HTTPStatusError as exc:
             raise _falha_http(exc, "falha_rascunho") from exc
-        except (httpx.HTTPError, ValueError, KeyError) as exc:
+        except (httpx.HTTPError, ValueError, KeyError, AttributeError, TypeError) as exc:
             raise FalhaProvider("falha_rascunho") from exc
         return _formatar_rascunho(dados, transcricao)

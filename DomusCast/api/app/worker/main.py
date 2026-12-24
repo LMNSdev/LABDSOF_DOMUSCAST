@@ -67,7 +67,7 @@ def main() -> None:  # pragma: no cover (ciclo do container)
             except SQLAlchemyError:
                 logger.warning(json.dumps({
                     "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "componente": "worker", "evento": "bd_indisponivel",
+                    "componente": "ia", "evento": "bd_indisponivel",
                 }))
                 recuperar = True
                 sleep(5)

@@ -336,7 +336,8 @@ def test_backoff_1_2_4_8_minutos_e_alternativo_a_quinta_falha(db, client):
     assert esperas == [timedelta(minutes=m) for m in (1, 2, 4, 8)]
     assert job.tentativas == 5
     assert job.estado == models.EstadoJob.falhou
-    assert job.proxima_tentativa_em is None
+    # US-31: a reunião volta a ser tentada uma hora depois.
+    assert job.proxima_tentativa_em.replace(tzinfo=timezone.utc) == AGORA + timedelta(hours=1)
     assert reuniao.estado_sync == models.EstadoSyncReuniao.alternativo
     # A reunião continua guardada e disponível na API.
     token = uuid4().hex

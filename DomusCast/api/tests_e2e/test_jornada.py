@@ -210,8 +210,12 @@ def test_reuniao_publicada_no_calendario(api, calendario, condominio, residente)
     assert any(x["id"] == reuniao["id"] for x in r.json())
 
 
-def test_calendario_indisponivel_passa_a_alternativo(api, calendario, condominio):
-    """Condição de falha (8.6): com o serviço sempre em baixo, esgota as 5 tentativas."""
+def test_calendario_indisponivel_passa_a_alternativo_e_recupera(api, calendario, condominio):
+    """Condição de falha (8.6): com o serviço sempre em baixo, esgota as 5 tentativas.
+
+    US-31: quando o serviço volta, a tentativa seguinte (1 hora; 60 s com
+    WORKER_BACKOFF_UNIDADE_S=1) publica a reunião sem ação do administrador.
+    """
     assert calendario.post("/_chaos", json={"modo": "indisponivel"}).status_code == 200
     reuniao = _agendar(api, condominio)
 
@@ -220,7 +224,14 @@ def test_calendario_indisponivel_passa_a_alternativo(api, calendario, condominio
         "a reunião passar a alternativo",
     )
     assert not any(e["id"] == f"domuscast{reuniao['id']}" for e in _eventos(calendario, condominio))
-    calendario.post("/_chaos", json={"modo": "ok"})
+
+    assert calendario.post("/_chaos", json={"modo": "ok"}).status_code == 200
+    _esperar(
+        lambda: _estado_sync(api, condominio, reuniao["id"]) == "sincronizada",
+        "a reunião em alternativo ser publicada depois de o serviço voltar",
+        limite_s=90,
+    )
+    assert [e["id"] for e in _eventos(calendario, condominio)].count(f"domuscast{reuniao['id']}") == 1
 
 
 def test_calendario_recupera_depois_de_falhar(api, calendario, condominio):

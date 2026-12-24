@@ -35,6 +35,8 @@ CAMPOS_ADMIN = {
     "origem",
     "audio_guardado",
     "erro_transcricao",
+    "tentativas",
+    "proxima_tentativa_em",
     "transcricao",
     "rascunho",
     "texto_aprovado",

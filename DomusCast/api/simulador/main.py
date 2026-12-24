@@ -1,4 +1,4 @@
-"""Simulador do serviço de calendário externo (US-28, 8.6 e ADR-007).
+"""Simulador do serviço de calendário externo (US-28, 8.6 e ADR-007) e da IA (US-31).
 
 Imita um subconjunto da API de eventos do Google Calendar:
 
@@ -12,12 +12,17 @@ Imita um subconjunto da API de eventos do Google Calendar:
   com o nº de pedidos de criação recebidos por calendário (`pedidos`), também os que
   falharam: é o que permite a um teste confirmar que o Worker tentou.
 
+- `POST /ia/audio/transcriptions` e `POST /ia/responses` imitam os dois pedidos à OpenAI
+  (`OPENAI_BASE_URL=http://calendario:8001/ia`), com o mesmo modo do `/_chaos`. O texto é
+  fixo e diz que é simulado: serve para mostrar a falha e a recuperação, não a IA.
+
 O `id` escolhido pelo cliente segue as regras do Google (base32hex: `a` a `v` e `0` a
 `9`, 5 a 1024 caracteres); é o que permite ao Worker repetir sem duplicar eventos.
 Corre num container próprio (docker-compose.yml) e guarda os eventos em memória.
 """
 
 import asyncio
+import json
 from enum import Enum
 from typing import Annotated
 from uuid import uuid4
@@ -152,3 +157,51 @@ async def criar_evento(calendar_id: str, evento: Evento):
     }
     eventos[evento_id] = criado
     return criado
+
+
+# --- IA (US-31) -----------------------------------------------------------------
+
+TRANSCRICAO_SIMULADA = "Transcrição simulada. Decidiram reparar a porta da entrada."
+RASCUNHO_SIMULADO = {
+    "resumo": "Rascunho simulado, sem usar a IA.",
+    "decisoes": [{
+        "texto": "Reparar a porta da entrada.",
+        "excerto": "Decidiram reparar a porta da entrada",
+        "por_confirmar": False,
+    }],
+    "pontos_por_confirmar": [],
+}
+
+
+async def _falha_ia() -> JSONResponse | None:
+    """A falha do modo atual, ou None para responder normalmente."""
+    if estado.modo == Modo.indisponivel:
+        return _erro(503, "The server is overloaded.")
+    if estado.modo == Modo.limite:
+        return _erro(429, "Rate limit reached.", {"Retry-After": str(RETRY_AFTER_S)})
+    if estado.modo == Modo.lento:
+        await asyncio.sleep(estado.atraso_ms / 1000)
+    if estado.modo == Modo.incompleto:
+        return JSONResponse({"status": "incomplete"})
+    if estado.modo == Modo.invalido:
+        return JSONResponse([])
+    return None
+
+
+@app.post("/ia/audio/transcriptions")
+async def transcrever(pedido: Request):
+    # Lê o áudio até ao fim sem o guardar: responder antes cortava o envio do Worker.
+    async for _ in pedido.stream():
+        pass
+    return await _falha_ia() or {"text": TRANSCRICAO_SIMULADA}
+
+
+@app.post("/ia/responses")
+async def gerar_rascunho():
+    return await _falha_ia() or {
+        "status": "completed",
+        "output": [{
+            "type": "message",
+            "content": [{"type": "output_text", "text": json.dumps(RASCUNHO_SIMULADO)}],
+        }],
+    }
