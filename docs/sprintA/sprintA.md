@@ -806,7 +806,7 @@ Por fim, como tudo isto chega a correr. Um commit em `main` passa pela pipeline,
   5. **Deploy na VM**, chamado pelo 4 ou à mão para um rollback: login na Azure por OIDC (sem credenciais guardadas no repositório), liga a VM se estiver desligada, copia os ficheiros por SSH, `docker compose up` com a versão pedida, confirma o `/health` e que o Grafana e o Prometheus não respondem de fora.
   6. **VM**, à mão e todas as noites: liga ou desliga a VM, para poupar o crédito.
   Os resultados dos testes e a cobertura ficam no Summary de cada run e como artefactos (T-08). Os jobs dos workflows 1 a 3 são verificações obrigatórias da `main`.
-- **Ambiente:** uma VM Azure (`Standard_D2as_v4`, 2 vCPU e 8 GB de RAM, Ubuntu 24.04, região Belgium Central) com Docker Compose, desalocada fora de uso. Os testes de carga do Sprint C (T-04) confirmam se chega. Se a VM não estiver disponível, a mesma stack corre na máquina de um membro da equipa para a demonstração.
+- **Ambiente:** uma VM Azure (`Standard_D2as_v4`, 2 vCPU e 8 GB de RAM, Ubuntu 24.04, região Belgium Central) com Docker Compose, desalocada fora de uso. Os testes de carga do Sprint C (T-04) mostram que chega para o MVP: com 1 vCPU para a API, os alvos de 8.7 cumprem-se até cerca de 50 pedidos por segundo. Acima disso a API bloqueia e não recupera sozinha, um defeito a corrigir antes de qualquer uso real ([resultados](../sprintC/carga.md)). Se a VM não estiver disponível, a mesma stack corre na máquina de um membro da equipa para a demonstração.
 - **Rollback:** o workflow 5 com a versão anterior (ex.: `v0.3.0`), que volta a `docker compose up` com essa imagem; as migrações de base de dados (Alembic) são só aditivas no MVP, e a CI faz `upgrade`, `downgrade` e `upgrade` em cada PR, para o rollback não exigir reverter o esquema.
 - **App móvel:** APK Android gerado na pipeline, a apontar para a VM em HTTPS, anexado a cada GitHub Release e distribuído aos docentes. Android é a plataforma de demonstração; o Flutter mantém o iOS possível, mas não é testado no projeto ([ADR-002](#adr-002-app-móvel-em-flutter-demonstrada-em-android)).
 
@@ -836,7 +836,7 @@ Os valores da OpenAI estão em US$ e os da VM em €. À taxa de referência do 
 | Cenário | IA por ano | Infraestrutura por mês | Total por mês |
 |---|---|---|---|
 | 1 prédio (demonstração) | cerca de US$ 0,54 | 6 a 20 € | 6 a 20 € |
-| 100 prédios | cerca de US$ 54 | 6 a 20 €, se uma VM aguentar a carga (a validar nos testes de carga do Sprint C) | 10 a 24 € |
+| 100 prédios | cerca de US$ 54 | 6 a 20 €: uma VM chega, segundo os testes de carga do Sprint C ([T-04](../sprintC/carga.md)) | 10 a 24 € |
 
 **Principais custos:** o alojamento da VM é o principal custo fixo, estimado entre 6 e 20 € por mês; a transcrição e a geração do rascunho são custos variáveis, estimados em cerca de US$ 0,27 por cada hora de áudio. O valor da IA cresce com o número e a duração das assembleias, enquanto o custo da infraestrutura poderá aumentar se forem necessárias mais capacidade, armazenamento ou tráfego. Backups externos, domínio e distribuição nas lojas de aplicações também poderão ter custos, mas não estão incluídos nos cenários acima. PostgreSQL, calendário, monitorização e notificações locais não acrescentam custos de fornecedor no MVP, pois são executados na VM ou no dispositivo; continuam, contudo, a exigir manutenção.
 

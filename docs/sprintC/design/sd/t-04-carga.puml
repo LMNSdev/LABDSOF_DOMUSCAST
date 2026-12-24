@@ -1,0 +1,50 @@
+' T-04: teste de carga de POST e GET /reportes com o k6.
+' Síncrono: -> (quem chama espera) e --> (resposta). O Prometheus lê as métricas no seu
+' próprio ritmo, sem os pedidos esperarem por ele.
+' Gerar o PNG ao lado, na raiz do repositório:
+'   docker run --rm -v "${PWD}:/data" docker.io/plantuml/plantuml -charset UTF-8 -tpng "/data/docs/sprintC/design/sd/*.puml"
+@startuml
+title T-04: teste de carga de POST e GET /reportes
+autonumber
+actor "Residentes\n(simulados pelo k6)" as K6
+participant "API\n(1 vCPU)" as API
+database "PostgreSQL\n(1 vCPU)" as BD
+participant Prometheus
+actor "Equipa\n(operação)" as Equipa
+
+== Síncrono: preparação (setup do k6) ==
+K6 -> API : POST /condominios (leitura e escrita),\nPOST /fracoes/{id}/qr e POST /identidades (20 + 20)
+activate API
+API -> BD : INSERT
+API --> K6 : credenciais dos 40 residentes
+deactivate API
+K6 -> API : POST /reportes x 150 (condomínio de leitura)
+API --> K6 : 201
+
+== Síncrono: cada escalão, 1 minuto a ritmo fixo (10, 25, 50, 100 e 200 pedidos/s) ==
+loop cada pedido do escalão
+  alt 90%: residente do condomínio de leitura
+    K6 -> API : GET /reportes
+    activate API
+    API -> BD : SELECT dos 150 reportes
+    API --> K6 : 200 com a lista
+    deactivate API
+  else 10%: residente do condomínio de escrita
+    K6 -> API : POST /reportes (multipart, Idempotency-Key)
+    activate API
+    API -> BD : INSERT reporte
+    API --> K6 : 201
+    deactivate API
+  end
+end
+
+== Assíncrono: o Prometheus lê o /metrics de 15 em 15 s durante o teste ==
+loop a cada 15 s
+  Prometheus -> API : GET /metrics
+  API --> Prometheus : CPU, memória e latência do processo
+end
+
+== No fim ==
+K6 -> K6 : resumo por escalão (p95, erros, iterações perdidas)\nem docs/sprintC/carga/resumo.json
+Equipa -> Prometheus : CPU e memória de cada escalão\n(dashboard do T-05)
+@enduml
