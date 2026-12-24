@@ -46,9 +46,12 @@ jobs:
       # Regras de lint e de segurança (bandit "S") definidas em ruff.toml
       - name: Lint e regras de segurança (ruff)
         run: ruff check .
-      # Vulnerabilidades conhecidas nas dependências de produção
+      # Vulnerabilidades conhecidas nas dependências de produção.
+      # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) ignorada temporariamente: está no
+      # ImageMath do Pillow 13.0.0, que a API não usa, e ainda não há versão
+      # corrigida. Tirar o ignore quando sair o Pillow com o fix (#191).
       - name: Vulnerabilidades nas dependências (pip-audit)
-        run: pip-audit -r requirements.txt
+        run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
       # T-08: relatório JUnit e cobertura como prova no Summary e nos artefactos do run.
       - name: Testes com cobertura (pytest)
         run: >
@@ -81,7 +84,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Instalar o Flutter
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: "3.47.x"
           channel: stable
