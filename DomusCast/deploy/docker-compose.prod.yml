@@ -2,8 +2,10 @@
 # e arrancado por deploy.sh. Ver docs/sprintB/VM/README.md.
 #
 # Só o Caddy está exposto (80/443); a API e o PostgreSQL ficam na rede interna.
-# Variáveis: IMAGE_TAG (vX.Y.Z, passada pelo deploy.sh), POSTGRES_PASSWORD e
-# SEGREDO_CALENDARIO (no .env da VM, criados pelo deploy.sh e nunca versionados).
+# O Grafana (T-05) ouve só em 127.0.0.1 da VM e abre-se por túnel SSH.
+# Variáveis: IMAGE_TAG (vX.Y.Z, passada pelo deploy.sh), POSTGRES_PASSWORD,
+# SEGREDO_CALENDARIO e GRAFANA_ADMIN_PASSWORD (no .env da VM, criados pelo
+# deploy.sh e nunca versionados).
 name: domuscast
 
 services:
@@ -96,6 +98,46 @@ services:
     command: ["uvicorn", "simulador.main:app", "--host", "0.0.0.0", "--port", "8001"]
     restart: unless-stopped
 
+  # T-05: Prometheus e Grafana na mesma VM (ADR-012), fora do Caddy (TM-08). A pasta
+  # observabilidade é copiada pela pipeline com este ficheiro. O Prometheus não publica
+  # portas; guarda 15 dias (a janela do SLI de disponibilidade é de 7) e no máximo 1 GB.
+  prometheus:
+    image: docker.io/prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./observabilidade/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    restart: unless-stopped
+
+  # Só em 127.0.0.1 da VM (o NSG também só deixa entrar 22, 80 e 443). Abre-se com
+  # ssh -i ~/.ssh/domuscast_azure -L 3000:localhost:3000 azureuser@<VM> e http://localhost:3000.
+  grafana:
+    image: docker.io/grafana/grafana:13.3.3
+    environment:
+      # O Grafana só a lê no primeiro arranque; depois fica na base de dados dele (volume).
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?defina GRAFANA_ADMIN_PASSWORD no .env}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/domuscast.json
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      # Sem estatísticas de uso nem verificações de versões para fora da máquina.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./observabilidade/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observabilidade/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
   caddy:
     image: caddy:2.11.9
     environment:
@@ -116,3 +158,5 @@ volumes:
   media:
   caddy_data:
   caddy_config:
+  prometheus_data:
+  grafana_data:

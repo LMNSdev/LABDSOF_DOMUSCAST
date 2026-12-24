@@ -1,0 +1,56 @@
+' T-05: como as métricas da API e dos Workers chegam ao dashboard.
+' Síncrono: -> (quem chama espera) e --> (resposta). O Prometheus lê as métricas no seu
+' próprio ritmo, sem os pedidos esperarem por ele.
+' Gerar o PNG ao lado, na raiz do repositório:
+'   docker run --rm -v "${PWD}:/data" plantuml/plantuml -charset UTF-8 -tpng "/data/docs/sprintC/design/sd/*.puml"
+@startuml
+title T-05: das métricas da API e dos Workers ao dashboard
+autonumber
+actor Residente
+participant App
+participant API
+database PostgreSQL as BD
+participant "Worker\ndo calendário" as WC
+participant Prometheus
+participant Grafana
+actor "Equipa\n(operação)" as Equipa
+
+== Síncrono: cada pedido atualiza as métricas da API ==
+Residente -> App : Reportar avaria
+activate App
+App -> API : POST /reportes
+activate API
+API -> BD : INSERT reporte
+API -> API : pedidos_total (POST, /reportes, 201) + 1\npedido_duracao_segundos
+API --> App : 201
+deactivate API
+App --> Residente : reporte criado
+deactivate App
+
+== Assíncrono: o Prometheus lê as métricas de 15 em 15 s, sem os pedidos esperarem ==
+loop a cada 15 s (scrape_interval), para a API, o worker e o worker-calendario
+  Prometheus -> API : GET /metrics
+  activate API
+  API --> Prometheus : pedidos, latência, erros, CPU e memória
+  deactivate API
+  Prometheus -> WC : GET :8082/metrics
+  activate WC
+  WC -> BD : contar jobs pendentes
+  WC --> Prometheus : jobs_pendentes, jobs_falhados_total,\nintegracao_falhas_total
+  deactivate WC
+  opt um alvo não responde
+    Prometheus -> Prometheus : up = 0 (painel "Alvos")
+  end
+  Prometheus -> Prometheus : guarda as séries (15 dias)
+end
+
+== Síncrono: a equipa abre o dashboard ==
+Equipa -> Grafana : abrir "DomusCast: operação"\n(na VM, por túnel SSH)
+activate Grafana
+Grafana -> Prometheus : PromQL dos painéis (p95, disponibilidade, jobs)
+activate Prometheus
+Prometheus --> Grafana : séries
+deactivate Prometheus
+Grafana --> Equipa : painéis dos SLIs
+deactivate Grafana
+@enduml

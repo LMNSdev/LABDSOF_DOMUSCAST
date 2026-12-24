@@ -15,6 +15,10 @@ from .. import models
 TIMEOUT_S = 10.0
 DURACAO_REUNIAO = timedelta(hours=2)
 TITULO = "Assembleia de condóminos"
+# Categorias de FalhaCalendario: o texto antes de ":" no motivo. São a etiqueta `motivo`
+# de integracao_falhas_total, criada a zero no arranque do Worker (T-05). Uma categoria
+# nova entra aqui; test_motivos_do_calendario_cobrem_todas_as_falhas confirma-o.
+MOTIVOS = ("indisponivel", "atrasado", "recusado", "invalido", "incompleto")
 
 
 class FalhaCalendario(Exception):

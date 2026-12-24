@@ -28,8 +28,20 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..database import SessionLocal
 from ..routers.reunioes import JOB_PUBLICAR
-from .calendario_provider import CalendarProvider, FalhaCalendario, ServicoCalendarioProvider
-from .estado import FALHAS_INTEGRACAO, JOB_DURACAO, JOBS_FALHADOS, JOBS_PENDENTES, servir
+from .calendario_provider import (
+    MOTIVOS,
+    CalendarProvider,
+    FalhaCalendario,
+    ServicoCalendarioProvider,
+)
+from .estado import (
+    FALHAS_INTEGRACAO,
+    JOB_DURACAO,
+    JOBS_FALHADOS,
+    JOBS_PENDENTES,
+    iniciar_series,
+    servir,
+)
 
 MAX_TENTATIVAS = 5
 # Espera depois da 1.ª, 2.ª, 3.ª e 4.ª falha (8.5); a 5.ª falha termina o job.
@@ -196,6 +208,7 @@ def metricas(db: Session) -> bytes:
 def main() -> None:  # pragma: no cover (ciclo do container)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    iniciar_series(JOB_PUBLICAR, "calendario", MOTIVOS)
     servir(int(os.getenv("WORKER_HEALTH_PORT", "8082")), estado_saude)
     provider = ServicoCalendarioProvider(os.environ["CALENDARIO_URL"])
     # Só para demonstrações: 1 faz as esperas de 1, 2, 4 e 8 segundos em vez de minutos.

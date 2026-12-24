@@ -32,6 +32,14 @@ DURACAO = Histogram(
 )
 ERROS = Counter("erros", "Exceções não tratadas na API.")
 
+# T-05: as séries dos SLIs de POST /reportes (8.7) existem a zero desde o arranque. O
+# increase() e o rate() do Prometheus medem quanto um contador subiu: uma série que só
+# nasce no primeiro pedido, já com 1, nunca subiu, e esse pedido não contava no dashboard.
+SLI_POST_REPORTES = ("POST", "/reportes")
+for _codigo in ("201", "500", "503"):
+    PEDIDOS.labels(*SLI_POST_REPORTES, _codigo)
+DURACAO.labels(*SLI_POST_REPORTES)
+
 # Pedidos que não entram no log: o healthcheck corre de 10 em 10 s e o /metrics é lido
 # pelo Prometheus; encheriam o log sem dizer nada. Continuam a contar nas métricas.
 SEM_LOG = {"/health", "/metrics"}

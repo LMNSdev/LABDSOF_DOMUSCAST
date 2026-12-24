@@ -114,8 +114,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          scp -o BatchMode=yes \
+          # -r: a pasta observabilidade (Prometheus e Grafana, T-05) vai com o compose.
+          scp -o BatchMode=yes -r \
             DomusCast/deploy/docker-compose.prod.yml DomusCast/deploy/Caddyfile DomusCast/deploy/deploy.sh \
+            DomusCast/deploy/observabilidade \
             "deploy@$DEPLOY_HOST:/opt/domuscast/"
           ssh -o BatchMode=yes "deploy@$DEPLOY_HOST" \
             "docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin && bash /opt/domuscast/deploy.sh '$VERSION'; rc=\$?; docker logout ghcr.io > /dev/null; exit \$rc" \
@@ -129,6 +131,23 @@ jobs:
           done
           echo "::error::https://$DEPLOY_HOST/health não respondeu em 2 minutos."
           exit 1
+
+      # T-05 (TM-08): o Grafana e o Prometheus só se abrem por túnel SSH.
+      - name: Confirmar que o Grafana e o Prometheus não estão públicos
+        run: |
+          # Controlo: a 443 (Caddy) tem de responder. Se o nc ou o DNS falharem, o passo
+          # falha aqui, em vez de dar as portas 3000 e 9090 como fechadas.
+          if ! nc -z -w 5 "$DEPLOY_HOST" 443; then
+            echo "::error::O nc não chega à porta 443 da VM; a verificação das portas não vale."
+            exit 1
+          fi
+          for porta in 3000 9090; do
+            if nc -z -w 5 "$DEPLOY_HOST" "$porta"; then
+              echo "::error::A porta $porta da VM está aberta à internet."
+              exit 1
+            fi
+          done
+          echo "Portas 3000 e 9090 fechadas por fora."
 
       # Corre mesmo que um passo anterior falhe, para não deixar a VM ligada a gastar crédito
       - name: Voltar a desalocar a VM (estava desligada)

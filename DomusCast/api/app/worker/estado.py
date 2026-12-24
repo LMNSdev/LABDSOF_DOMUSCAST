@@ -38,6 +38,21 @@ FALHAS_INTEGRACAO = Counter(
 Saude = Callable[[Session], dict]
 
 
+def iniciar_series(tipo: str, provider: str | None = None, motivos: tuple[str, ...] = ()) -> None:
+    """Cria a zero, no arranque do Worker, as séries do tipo de job (T-05).
+
+    O `increase()` e o `rate()` do Prometheus medem quanto um contador subiu: uma série
+    que só nasce na primeira falha, já com 1, nunca subiu, e essa falha não chegava ao
+    dashboard. Os Workers reiniciam em cada arranque da VM, por isso a primeira falha
+    depois de um reinício (com pouco tráfego, muitas vezes a única) perdia-se. A API
+    faz o mesmo para os SLIs de POST /reportes (`app/observabilidade.py`).
+    """
+    JOBS_FALHADOS.labels(tipo)
+    JOB_DURACAO.labels(tipo)
+    for motivo in motivos:
+        FALHAS_INTEGRACAO.labels(provider, motivo)
+
+
 def _resposta(saude: Saude, caminho: str) -> tuple[int, str, bytes]:
     try:
         with SessionLocal() as db:
