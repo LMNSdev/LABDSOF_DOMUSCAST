@@ -77,7 +77,20 @@ Invoke-RestMethod http://localhost:8001/calendars/condominio<id>/events         
 docker logs domuscast-worker-calendario-1                                        # tentativas e falhas (JSON)
 ```
 
-Cada falha conta como uma tentativa. O Worker volta a tentar ao fim de 1, 2, 4 e 8 minutos (com `429`, espera pelo menos o `Retry-After`); à 5.ª falha a reunião fica `alternativo`. Para uma demonstração em segundos, arranca com `$env:WORKER_BACKOFF_UNIDADE_S = "1"; docker compose up --build`. Na VM, o simulador não tem porta publicada: `docker compose -f docker-compose.prod.yml exec calendario python -c "import httpx; print(httpx.post('http://localhost:8001/_chaos', json={'modo': 'indisponivel'}).json())"`.
+Cada falha conta como uma tentativa. O Worker volta a tentar ao fim de 1, 2, 4 e 8 minutos (com `429`, espera pelo menos o `Retry-After`); à 5.ª falha a reunião fica `alternativo` e, enquanto não acontecer, volta a ser tentada de hora a hora (US-31). Para uma demonstração em segundos, arranca com `$env:WORKER_BACKOFF_UNIDADE_S = "1"; docker compose up --build`. Na VM, o simulador não tem porta publicada: `docker compose -f docker-compose.prod.yml exec calendario python -c "import httpx; print(httpx.post('http://localhost:8001/_chaos', json={'modo': 'indisponivel'}).json())"`.
+
+#### IA: provocar falhas (US-31)
+
+O simulador também imita os pedidos à OpenAI em `/ia`, com o mesmo `/_chaos`. Para demonstrar a IA em baixo sem usar a OpenAI, com as esperas em segundos:
+
+```powershell
+$env:OPENAI_BASE_URL = "http://calendario:8001/ia"; $env:OPENAI_API_KEY = "demo"; $env:WORKER_BACKOFF_UNIDADE_S = "1"
+docker compose up --build
+Invoke-RestMethod -Method Post http://localhost:8001/_chaos -ContentType 'application/json' -Body '{"modo":"indisponivel"}'
+docker logs domuscast-worker-1     # tentativa_falhou e transcricao_falhou, com "componente": "ia"
+```
+
+No modo `ok`, o simulador devolve sempre a mesma transcrição e o mesmo rascunho, identificados como simulados. Com a unidade a 1 segundo, a nova tentativa de hora a hora do calendário passa a 60 segundos. Para voltar à OpenAI, remove as três variáveis e volta a arrancar.
 
 | Endpoint | Descrição |
 |---|---|
@@ -96,7 +109,7 @@ Cada falha conta como uma tentativa. O Worker volta a tentar ao fim de 1, 2, 4 e
 | `POST /reunioes/{id}/ata/audio` | Enviar áudio para transcrição assíncrona (administrador; MP3, M4A ou WAV até 200 MB) |
 | `POST /reunioes/{id}/ata/repetir` | Repetir uma transcrição falhada com o áudio já guardado, sem novo upload |
 | `GET /reunioes/{id}/ata` | Consultar a ata: o administrador vê o estado, a transcrição e o rascunho; o residente só recebe a ata aprovada (US-24) |
-| `PUT /reunioes/{id}/ata` | Guardar o rascunho sem o publicar (administrador, US-24); sem ata, ou com a transcrição falhada, cria ou converte a ata em manual (US-25) |
+| `PUT /reunioes/{id}/ata` | Guardar o rascunho sem o publicar (administrador, US-24); sem ata, ou com a transcrição falhada, cria ou converte a ata em manual (US-25), também entre tentativas da IA depois da primeira falha (US-31) |
 | `POST /reunioes/{id}/ata/aprovar` | Publicar o rascunho guardado e registar quem aprovou (administrador, US-24 e US-25) |
 | `GET /reunioes/{id}/ata/audio` | Consultar o áudio original antes da aprovação (administrador) |
 | `GET  /docs` | Documentação interativa (Swagger UI) |
