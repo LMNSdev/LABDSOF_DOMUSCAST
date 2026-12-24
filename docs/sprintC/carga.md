@@ -105,14 +105,19 @@ Com Podman, os mesmos comandos com `podman compose`. Outros escalões com `$env:
 
 ## Definition of Done
 
-Preenchida depois do merge, num PR de documentação próprio: os prints do PR integrado só existem depois do merge.
+Preenchida a 2026-12-24, depois do merge, num PR de documentação próprio: os prints do PR integrado só existem depois do merge.
 
 | Critério da [DoD](../sprintA/sprintA.md#definition-of-done-dod) | Evidência |
 |---|---|
 | Percurso completo cumprido | [Diagrama de sequência](#diagrama-de-sequência) e [resultados](#resultados-por-escalão) desta página |
 | Interface validada | Não se aplica: sem ecrãs da app |
 | Critérios cumpridos | [Critérios e evidências](#critérios-e-evidências) |
-| Testes concluídos | O próprio teste de carga e os checks da CI verdes (print 2) |
-| Revisão e integração | PR #<n>, aprovado por <nome> e integrado a AAAA-MM-DD (print 1) |
-| Higiene do repositório | Commits no formato `[#153] - <descrição>` (print 3) e Gitleaks verde (print 2) |
+| Testes concluídos | O próprio teste de carga ([resultados](#resultados-por-escalão)) e as 18 verificações da CI a passar no merge (prints 2 e 3) |
+| Revisão e integração | [PR #197](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/197), aprovado por Pedro Costa e integrado a 2026-12-24 (prints 1 e 2) |
+| Higiene do repositório | Os 3 commits no formato `[#153] - <descrição>` (print 3); Gitleaks entre as verificações que passaram (print 2) |
 | Documentação atualizada | Esta página, o [README da app](../../DomusCast/README.md#carga-t-04-com-a-stack-em-docker) e [8.8 e 8.10](../sprintA/sprintA.md#88-vista-de-deployment) |
+
+| | |
+|---|---|
+| ![PR integrado](screenshots/t-04/dod-01-pr.png)<br>**1. PR #197 integrado** ("Merged"), com o Pedro Costa como revisor que aprovou | ![Aprovação e merge](screenshots/t-04/dod-02-checks.png)<br>**2. Aprovação e merge:** o Pedro Costa aprova e o PR é integrado com as 18 verificações da CI a passar |
+| ![Commits](screenshots/t-04/dod-03-commits.png)<br>**3. Commits do PR:** os 3, no formato `[#153] - <descrição>`; a CI corre no último de cada push, com 18 de 18 | |
