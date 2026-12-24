@@ -67,7 +67,7 @@ Os critérios são os do [Sprint C Backlog](backlog.md) (comportamento definido 
 | O Prometheus lê o `/metrics` da API e dos Workers pela rede interna do Compose | pytest e2e: `test_prometheus_le_a_api_e_os_dois_workers` e `test_metricas_da_api_chegam_ao_prometheus`. Screenshot 2 |
 | O Grafana traz o dashboard pronto com `docker compose up`, com os painéis do refinamento | pytest e2e: `test_grafana_traz_o_dashboard_provisionado` e `test_grafana_consulta_o_prometheus_pela_fonte_de_dados`. Screenshot 1 |
 | `docker compose up` arranca os dois containers novos | Job "Docker: arranque, testes end-to-end e Trivy" do workflow 3. Na máquina local, a 2026-12-21, os sete containers arrancaram com `podman compose up --build -d` e os testes end-to-end passaram |
-| Prometheus e Grafana inacessíveis pelo URL público (TM-08) | O Caddyfile só encaminha para `api:8000`; no compose de produção o Prometheus não tem portas e o Grafana só tem `127.0.0.1:3000`; passo "Confirmar que o Grafana e o Prometheus não estão públicos" do workflow 5 no deploy depois do merge: [A PREENCHER] |
+| Prometheus e Grafana inacessíveis pelo URL público (TM-08) | O Caddyfile só encaminha para `api:8000`; no compose de produção o Prometheus não tem portas e o Grafana só tem `127.0.0.1:3000`; passo "Confirmar que o Grafana e o Prometheus não estão públicos" do workflow 5, que passou no deploy da v0.17.3 a 2026-12-24 ([corrida #53 do workflow 4](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/actions/runs/51653061044)) |
 | Screenshot do dashboard depois da jornada | Screenshot 1, depois de correr os testes end-to-end da jornada (T-06) |
 
 ## Testes automáticos
@@ -108,19 +108,19 @@ Capturas reais a 2026-12-21, com a stack em contentores (Podman) na máquina do 
 
 ## Definition of Done
 
-Preenchida depois do merge, num PR de documentação próprio, com a atualização do Sprint Backlog: os prints do PR integrado só existem depois do merge.
+Preenchida a 2026-12-24, depois do merge e do deploy, num PR de documentação próprio: os prints do PR integrado só existem depois do merge.
 
 | Critério da [DoD](../sprintA/sprintA.md#definition-of-done-dod) | Evidência |
 |---|---|
 | Percurso completo cumprido | [Diagrama de sequência](#diagrama-de-sequência) e [screenshots](#screenshots) desta página |
 | Interface validada | Não se aplica: sem ecrãs da app; painéis definidos no [refinamento](refinamento.md#t-03-t-04-e-t-05-operação), com as diferenças acima |
 | Critérios cumpridos | [Critérios e evidências](#critérios-e-evidências) |
-| Testes concluídos | [Testes automáticos](#testes-automáticos) e checks da CI verdes (print 2) |
-| Revisão e integração | PR #<n>, aprovado por <nome> e integrado a AAAA-MM-DD (print 1) |
-| Higiene do repositório | Commits no formato `[#151] - <descrição>` (print 3) e Gitleaks verde (print 2) |
+| Testes concluídos | [Testes automáticos](#testes-automáticos) e as 18 verificações da CI a passar no merge (print 2) |
+| Revisão e integração | [PR #190](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/190), com alterações pedidas e depois aprovado por Luis Santos, integrado a 2026-12-24 (prints 1 e 2) e implantado na VM na v0.17.3 |
+| Higiene do repositório | Os 8 commits no formato `[#151] - <descrição>` (print 3); Gitleaks entre as verificações que passaram (print 2) |
 | Documentação atualizada | Esta página, [8.7 e 8.8](../sprintA/sprintA.md#87-observabilidade), o [README da app](../../DomusCast/README.md) e o [README da VM](../sprintB/VM/README.md) |
 
 | | |
 |---|---|
-| ![PR integrado](screenshots/t-05/dod-01-pr.png)<br>**1. PR integrado:** aprovação do revisor e "Merged" | ![Checks da CI](screenshots/t-05/dod-02-checks.png)<br>**2. Checks da CI**, todos verdes |
-| ![Commits](screenshots/t-05/dod-03-commits.png)<br>**3. Commits** do PR | |
+| ![PR integrado](screenshots/t-05/dod-01-pr.png)<br>**1. PR #190 integrado** ("Merged"), com o Luis Santos como revisor que aprovou | ![Aprovação e merge](screenshots/t-05/dod-02-checks.png)<br>**2. Aprovação e merge:** o Luis Santos aprova depois das correções pedidas e integra com as 18 verificações da CI a passar |
+| ![Commits](screenshots/t-05/dod-03-commits.png)<br>**3. Commits do PR:** os 8, no formato `[#151] - <descrição>` | |
