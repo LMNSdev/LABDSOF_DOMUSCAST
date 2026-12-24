@@ -216,7 +216,7 @@ Cada execução cria um condomínio novo; `POST /condominios` aceita 5 por hora 
 
 ### Carga (T-04, com a stack em Docker)
 
-Teste de carga de `POST /reportes` e `GET /reportes` com o k6, num contentor na rede interna do Compose: 90% de leituras e 10% de escritas, em escalões de 1 minuto a 10, 25, 50, 100 e 200 pedidos por segundo. O `docker-compose.carga.yml` limita a API e o PostgreSQL a 1 vCPU cada (os 2 vCPU da VM) e acrescenta o k6, que só corre com `--profile carga run`. O resumo por escalão sai no terminal e em `docs/sprintC/carga/resumo.json`; os resultados e a decisão sobre a VM estão em [docs/sprintC/carga.md](../docs/sprintC/carga.md).
+Teste de carga de `POST /reportes` e `GET /reportes` com o k6, num contentor na rede interna do Compose: 90% de leituras e 10% de escritas, em escalões de 1 minuto a 10, 25, 50, 100 e 200 pedidos por segundo. O `docker-compose.carga.yml` limita a API e o PostgreSQL a 1 vCPU cada (os 2 vCPU da VM) e acrescenta o k6, que só corre com `--profile carga run`. No fim, o k6 mede quanto tempo a API demora a voltar a responder ao `/health` (#196). O resumo por escalão sai no terminal e em `docs/sprintC/carga/resumo.json`; os resultados e a decisão sobre a VM estão em [docs/sprintC/carga.md](../docs/sprintC/carga.md).
 
 ```powershell
 cd DomusCast

@@ -7,9 +7,11 @@
 // enquanto o ecrã está visível (US-03) e cria reportes muito menos vezes. Por isso 90%
 // dos pedidos são GET /reportes e 10% são POST /reportes. Cada escalão mantém um ritmo
 // fixo de pedidos por segundo durante 1 minuto; entre escalões há 15 s de pausa.
+// No fim, o teardown mede quanto tempo a API demora a voltar a responder ao /health (#196).
 import http from 'k6/http';
-import { check } from 'k6';
+import { check, sleep } from 'k6';
 import exec from 'k6/execution';
+import { Trend } from 'k6/metrics';
 
 const API = __ENV.API_URL || 'http://api:8000';
 const ESCALOES = (__ENV.ESCALOES || '10,25,50,100,200').split(',').map(Number);
@@ -23,6 +25,9 @@ const RESIDENTES = 20;
 const REPORTES_INICIAIS = 150;
 const PERCENTAGEM_ESCRITA = 0.1;
 const FRONTEIRA = 'carga-domuscast';
+// #196: antes da correção, a API não respondia ao /health nem duas horas depois do teste.
+const RECUPERACAO_MAX_S = 60;
+const recuperacao = new Trend('recuperacao_health_s');
 
 const cenarios = {};
 const limiares = {};
@@ -46,11 +51,13 @@ ESCALOES.forEach((ritmo, i) => {
   limiares[`http_reqs{escalao:${ritmo}}`] = ['count>=0'];
   limiares[`dropped_iterations{scenario:${nome}}`] = ['count>=0'];
 });
+limiares.recuperacao_health_s = [`max<${RECUPERACAO_MAX_S}`];
 
 export const options = {
   scenarios: cenarios,
   thresholds: limiares,
   setupTimeout: '5m',
+  teardownTimeout: '2m',
   // O k6 não guarda as respostas da carga; o setup pede-as quando precisa delas.
   discardResponseBodies: true,
   summaryTrendStats: ['avg', 'med', 'p(95)', 'p(99)', 'max'],
@@ -129,6 +136,20 @@ export function pedido(dados) {
   }
 }
 
+// Corre depois do último escalão, quando o k6 já não tem pedidos em curso.
+export function teardown() {
+  const inicio = Date.now();
+  while ((Date.now() - inicio) / 1000 < RECUPERACAO_MAX_S) {
+    const r = http.get(`${API}/health`, { timeout: '5s', tags: { rota: 'health' } });
+    if (r.status === 200) {
+      recuperacao.add((Date.now() - inicio) / 1000);
+      return;
+    }
+    sleep(1);
+  }
+  recuperacao.add(RECUPERACAO_MAX_S);
+}
+
 function valor(data, metrica, campo) {
   const m = data.metrics[metrica];
   return m && m.values[campo] !== undefined ? m.values[campo] : null;
@@ -168,6 +189,7 @@ export function handleSummary(data) {
     percentagem_escrita: PERCENTAGEM_ESCRITA,
     duracao_escalao_s: DURACAO_S,
     escaloes,
+    recuperacao_health_s: valor(data, 'recuperacao_health_s', 'max'),
   };
   const cabecalho = 'ritmo/s  obtido/s  p95 POST ms  p95 GET ms  erros   perdidas  p95<1s  disp>=99%';
   const ou = (x) => (x === null ? '-' : String(x));
@@ -181,7 +203,11 @@ export function handleSummary(data) {
     (e.cumpre_p95 ? 'sim' : 'NÃO').padStart(7),
     (e.cumpre_disponibilidade ? 'sim' : 'NÃO').padStart(10),
   ].join(' '));
-  const texto = ['', 'T-04: resultados por escalão', cabecalho, ...linhas, '',
+  const r = resumo.recuperacao_health_s;
+  const recuperou = r === null ? 'Recuperação: sem medida (o teardown não correu).'
+    : r < RECUPERACAO_MAX_S ? `Recuperação: o /health respondeu ${r.toFixed(1)} s depois do fim da carga.`
+      : `Recuperação: o /health não respondeu em ${RECUPERACAO_MAX_S} s depois do fim da carga.`;
+  const texto = ['', 'T-04: resultados por escalão', cabecalho, ...linhas, '', recuperou, '',
     'Um escalão que não cumpre faz o k6 terminar com o código 99: é o limite que o teste procura.', ''].join('\n');
   return {
     stdout: texto,
