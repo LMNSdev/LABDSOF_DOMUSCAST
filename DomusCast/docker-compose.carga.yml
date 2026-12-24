@@ -1,0 +1,33 @@
+# T-04: testes de carga (docs/sprintC/carga.md). Junta-se ao docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.carga.yml up --build -d --force-recreate
+#   docker compose --profile carga -f docker-compose.yml -f docker-compose.carga.yml run --rm k6
+# Com Podman, os mesmos comandos com `podman compose`. O --force-recreate aplica os
+# limites de CPU a contentores que já existiam; o --profile carga é preciso no
+# podman-compose, que não corre um serviço com perfil sem ele.
+#
+# Recursos da VM (8.8: 2 vCPU para toda a stack). A API corre num só processo uvicorn
+# (api/entrypoint.sh), por isso nunca usa mais do que um núcleo; com 1 vCPU para a API
+# e 1 para o PostgreSQL, os dois que fazem o trabalho da carga somam os 2 vCPU da VM.
+services:
+  api:
+    cpus: 1.0
+  postgres:
+    cpus: 1.0
+
+  # Só corre com `--profile carga run`: o perfil impede que o `up` o arranque. Fala com a API pela rede
+  # interna, como o Caddy na VM (sem TLS: o Caddy não entra nesta medição).
+  k6:
+    image: docker.io/grafana/k6:1.8.3
+    profiles: ["carga"]
+    command: ["run", "/carga/carga.js"]
+    # root para escrever o resumo na pasta montada (docs/sprintC/carga).
+    user: "0:0"
+    environment:
+      API_URL: http://api:8000
+      ESCALOES: ${ESCALOES:-10,25,50,100,200}
+    volumes:
+      - ./carga:/carga:ro
+      - ../docs/sprintC/carga:/resultados
+    depends_on:
+      api:
+        condition: service_healthy

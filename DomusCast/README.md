@@ -214,6 +214,20 @@ pytest tests_e2e/ -v
 
 Cada execução cria um condomínio novo; `POST /condominios` aceita 5 por hora por IP, por isso, ao repetir muitas vezes, reinicia a API (`docker compose restart api`).
 
+### Carga (T-04, com a stack em Docker)
+
+Teste de carga de `POST /reportes` e `GET /reportes` com o k6, num contentor na rede interna do Compose: 90% de leituras e 10% de escritas, em escalões de 1 minuto a 10, 25, 50, 100 e 200 pedidos por segundo. O `docker-compose.carga.yml` limita a API e o PostgreSQL a 1 vCPU cada (os 2 vCPU da VM) e acrescenta o k6, que só corre com `--profile carga run`. O resumo por escalão sai no terminal e em `docs/sprintC/carga/resumo.json`; os resultados e a decisão sobre a VM estão em [docs/sprintC/carga.md](../docs/sprintC/carga.md).
+
+```powershell
+cd DomusCast
+docker compose -f docker-compose.yml -f docker-compose.carga.yml up --build -d --force-recreate
+docker compose --profile carga -f docker-compose.yml -f docker-compose.carga.yml run --rm k6
+```
+
+Com Podman, os mesmos comandos com `podman compose`. O `--force-recreate` aplica os limites de CPU a contentores que já existiam; o `--profile carga` é preciso no `podman-compose`, que não corre um serviço com perfil sem ele.
+
+Outros escalões com `$env:ESCALOES = "50,100,150"` antes do `run`. Um escalão que não cumpre o p95 < 1 s ou os 99% de disponibilidade faz o k6 terminar com o código 99: é o limite que o teste procura. Cada execução cria dois condomínios (`POST /condominios` aceita 5 por hora por IP; o `up --build` reinicia a API e o limite).
+
 ### Flutter
 
 ```powershell
