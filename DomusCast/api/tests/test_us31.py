@@ -122,6 +122,63 @@ def test_reuniao_alternativo_e_tentada_uma_vez_por_hora_e_recupera(db, alternati
     assert db.query(models.Job).filter_by(chave_idempotencia=job.chave_idempotencia).count() == 1
 
 
+def test_publicacao_que_resulta_antecipa_as_outras_alternativas(db, alternativa, caplog):
+    caplog.set_level(logging.INFO, logger="domuscast.worker.calendario")
+    primeira, _ = alternativa(proxima=AGORA)
+    outras = [alternativa(proxima=AGORA + timedelta(minutes=m))[0] for m in (30, 59)]
+    servico = Calendario(em_baixo=False)
+
+    # Sem esperar pela hora de cada uma.
+    while _volta(db, servico, AGORA):
+        pass
+
+    assert servico.pedidos == 3
+    for reuniao in (primeira, *outras):
+        db.refresh(reuniao)
+        assert reuniao.estado_sync == models.EstadoSyncReuniao.sincronizada
+    antecipadas = [r for r in map(json.loads, (r.message for r in caplog.records))
+                   if r["evento"] == "alternativas_antecipadas"]
+    assert [r["reunioes"] for r in antecipadas] == [2]
+
+
+def test_publicacao_de_uma_reuniao_nova_tambem_antecipa_as_alternativas(db, alternativa):
+    antiga, _ = alternativa()
+    nova, job = alternativa(proxima=None)
+    nova.estado_sync = models.EstadoSyncReuniao.pendente
+    job.estado, job.tentativas, job.erro = models.EstadoJob.pendente, 0, None
+    db.commit()
+    servico = Calendario(em_baixo=False)
+
+    assert _volta(db, servico, AGORA)
+    assert _volta(db, servico, AGORA)
+    db.refresh(antiga)
+    assert antiga.estado_sync == models.EstadoSyncReuniao.sincronizada
+
+
+@pytest.mark.parametrize("erro", ["atrasado: 429", "recusado: 400"])
+def test_429_e_pedido_recusado_mantem_a_sua_hora(db, alternativa, erro):
+    alternativa(proxima=AGORA)
+    _, job = alternativa()
+    job.erro = erro
+    db.commit()
+    servico = Calendario(em_baixo=False)
+
+    assert _volta(db, servico, AGORA)
+    assert not _volta(db, servico, AGORA)
+    db.refresh(job)
+    assert _utc(job.proxima_tentativa_em) == AGORA + timedelta(hours=1)
+
+
+def test_tentativa_falhada_nao_antecipa_as_outras(db, alternativa):
+    alternativa(proxima=AGORA)
+    alternativa()
+    servico = Calendario()
+
+    assert _volta(db, servico, AGORA)
+    assert not _volta(db, servico, AGORA)
+    assert servico.pedidos == 1
+
+
 def test_reuniao_que_ja_passou_nao_e_tentada(db, alternativa):
     alternativa(data_hora=AGORA + timedelta(minutes=30))
     servico = Calendario(em_baixo=False)

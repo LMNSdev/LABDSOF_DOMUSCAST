@@ -106,6 +106,10 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
   bool _aGravar = false;
   String? _erroEdicao;
 
+  /// US-31: a IA terminou com o editor aberto. Ao contrário de [_erroEdicao], não
+  /// desaparece ao escrever: guardar pode substituir um rascunho que não foi lido.
+  String? _avisoRascunhoIa;
+
   int get _reuniaoId => widget.reuniao['id'] as int;
   bool get _temAlteracoes => _texto.text.trim() != _guardado.trim();
   bool get _excedeLimite => tamanhoTextoAta(_texto.text) > kMaxTextoAta;
@@ -207,6 +211,7 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
           _editando = false;
           _aGravar = false;
           _erroEdicao = null;
+          _avisoRascunhoIa = null;
         }
         if (iaTerminou) _receberRascunhoDaIa();
       });
@@ -243,10 +248,10 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
     _guardado = (_ata?['rascunho'] as String?) ?? '';
     if (_texto.text.trim().isEmpty) {
       _texto.text = _guardado;
-      _erroEdicao = 'O serviço de IA voltou a responder. O editor mostra agora o '
+      _avisoRascunhoIa = 'O serviço de IA voltou a responder. O editor mostra agora o '
           'rascunho da IA: reveja-o antes de aprovar.';
     } else {
-      _erroEdicao = 'O serviço de IA voltou a responder e há um rascunho da IA. '
+      _avisoRascunhoIa = 'O serviço de IA voltou a responder e há um rascunho da IA. '
           'O seu texto continua no editor e, se o guardar, substitui o da IA. '
           'Para ver o da IA, volte e descarte as alterações.';
     }
@@ -401,6 +406,7 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
     setState(() {
       _editando = true;
       _erroEdicao = null;
+      _avisoRascunhoIa = null;
     });
   }
 
@@ -448,6 +454,7 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
   void _aposGuardar(Map<String, dynamic> ata) {
     _ata = ata;
     _guardado = (ata['rascunho'] as String?) ?? '';
+    _avisoRascunhoIa = null;
   }
 
   Future<void> _guardar() async {
@@ -598,6 +605,8 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
     final atual = (ata['rascunho'] as String?) ?? '';
     setState(() {
       _aGravar = false;
+      // O rascunho já não é o da IA: vale o aviso sobre o outro administrador.
+      _avisoRascunhoIa = null;
       _guardado = atual;
       if (atual.trim() == meuTexto.trim()) {
         // O texto guardado já é o deste editor (ex.: um pedido anterior que chegou
@@ -878,6 +887,10 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
               ),
             ),
           ),
+          const SizedBox(height: 12),
+        ],
+        if (_avisoRascunhoIa != null) ...[
+          _Estado(texto: _avisoRascunhoIa!),
           const SizedBox(height: 12),
         ],
         if (_manual) ...[

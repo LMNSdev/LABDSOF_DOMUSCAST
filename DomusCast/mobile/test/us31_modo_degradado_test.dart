@@ -281,6 +281,49 @@ void main() {
       expect(find.text('Transcrição'), findsOneWidget);
     });
 
+    testWidgets('o aviso de que a IA terminou fica até guardar, mesmo a escrever', (tester) async {
+      final servidor = _Servidor(_ata());
+      await _abrirAta(tester, servidor);
+      await _abrirEditor(tester, 'O meu texto');
+      servidor.ata = _rascunhoIa;
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pumpAndSettle();
+
+      final aviso = find.textContaining('há um rascunho da IA');
+      await tester.enterText(find.byType(TextField), 'O meu texto, mais uma frase');
+      await tester.pumpAndSettle();
+      expect(aviso, findsOneWidget);
+      // É um aviso e não um erro.
+      final fundo = tester.widget<Container>(
+          find.ancestor(of: aviso, matching: find.byType(Container)).first);
+      expect((fundo.decoration as BoxDecoration?)?.color, const Color(0xFFFFF2D6));
+
+      await tester.tap(find.text('Guardar rascunho'));
+      await tester.pumpAndSettle();
+      expect(servidor.guardados.last['rascunho'], 'O meu texto, mais uma frase');
+      expect(aviso, findsNothing);
+    });
+
+    testWidgets('ao descartar o texto, vê-se o rascunho da IA e o aviso não volta', (tester) async {
+      final servidor = _Servidor(_ata());
+      await _abrirAta(tester, servidor);
+      await _abrirEditor(tester, 'O meu texto');
+      servidor.ata = _rascunhoIa;
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pumpAndSettle();
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Descartar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Texto da IA'), findsOneWidget);
+
+      await tester.tap(find.text('Editar rascunho'));
+      await tester.pumpAndSettle();
+      expect(_noEditor(tester), 'Texto da IA');
+      expect(find.textContaining('há um rascunho da IA'), findsNothing);
+    });
+
     testWidgets('a IA termina com o editor vazio: mostra o rascunho da IA', (tester) async {
       final servidor = _Servidor(_ata());
       await _abrirAta(tester, servidor);

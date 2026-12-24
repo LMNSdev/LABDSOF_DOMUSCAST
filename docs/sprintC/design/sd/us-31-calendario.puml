@@ -27,6 +27,7 @@ loop de hora a hora, até a publicação resultar ou a reunião acontecer
   alt publicado
     Cal --> Worker : evento
     Worker -> BD : estado_sync = sincronizada
+    Worker -> Jobs : outras reuniões alternativo: próxima tentativa agora
   else falha
     Cal --> Worker : erro
     Worker -> Jobs : falhou, próxima tentativa daqui a 1 hora

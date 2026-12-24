@@ -77,7 +77,7 @@ Invoke-RestMethod http://localhost:8001/calendars/condominio<id>/events         
 docker logs domuscast-worker-calendario-1                                        # tentativas e falhas (JSON)
 ```
 
-Cada falha conta como uma tentativa. O Worker volta a tentar ao fim de 1, 2, 4 e 8 minutos (com `429`, espera pelo menos o `Retry-After`); à 5.ª falha a reunião fica `alternativo` e, enquanto não acontecer, volta a ser tentada de hora a hora (US-31). Para uma demonstração em segundos, arranca com `$env:WORKER_BACKOFF_UNIDADE_S = "1"; docker compose up --build`. Na VM, o simulador não tem porta publicada: `docker compose -f docker-compose.prod.yml exec calendario python -c "import httpx; print(httpx.post('http://localhost:8001/_chaos', json={'modo': 'indisponivel'}).json())"`.
+Cada falha conta como uma tentativa. O Worker volta a tentar ao fim de 1, 2, 4 e 8 minutos (com `429`, espera pelo menos o `Retry-After`); à 5.ª falha a reunião fica `alternativo` e, enquanto não acontecer, volta a ser tentada de hora a hora (US-31). Assim que uma publicação resulta, as outras reuniões `alternativo` são tentadas logo, exceto as que receberam `429` ou um pedido recusado. Para uma demonstração em segundos, arranca com `$env:WORKER_BACKOFF_UNIDADE_S = "1"; docker compose up --build`. Na VM, o simulador não tem porta publicada: `docker compose -f docker-compose.prod.yml exec calendario python -c "import httpx; print(httpx.post('http://localhost:8001/_chaos', json={'modo': 'indisponivel'}).json())"`.
 
 #### IA: provocar falhas (US-31)
 

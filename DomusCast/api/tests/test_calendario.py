@@ -45,10 +45,14 @@ def provider(simulador):
 
 @pytest.fixture
 def sem_outros_jobs(db):
-    # A base de dados dos testes é partilhada: outros testes deixam jobs pendentes.
+    # A base de dados dos testes é partilhada: outros testes deixam jobs pendentes e
+    # reuniões `alternativo`, que voltam à fila quando uma publicação resulta (US-31).
     db.query(models.Job).filter(models.Job.estado == models.EstadoJob.pendente).update(
         {models.Job.estado: models.EstadoJob.concluido}
     )
+    db.query(models.Reuniao).filter(
+        models.Reuniao.estado_sync == models.EstadoSyncReuniao.alternativo
+    ).update({models.Reuniao.estado_sync: models.EstadoSyncReuniao.sincronizada})
     db.commit()
 
 

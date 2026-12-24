@@ -77,6 +77,41 @@ def repor_jobs_interrompidos(db: Session) -> int:
     return resultado.rowcount
 
 
+def _chaves_alternativas(db: Session, agora: datetime) -> list[str]:
+    """Chaves dos jobs das reuniões futuras em `alternativo`."""
+    reunioes = db.scalars(
+        select(models.Reuniao.id).where(
+            models.Reuniao.estado_sync == models.EstadoSyncReuniao.alternativo,
+            models.Reuniao.data_hora > agora,
+        )
+    ).all()
+    return [f"{JOB_PUBLICAR}:{i}" for i in reunioes]
+
+
+def antecipar_alternativas(db: Session, agora: datetime) -> int:
+    """US-31: uma publicação resultou, por isso as outras reuniões não esperam pela sua hora.
+
+    Um `429` mantém a hora, para respeitar o `Retry-After`, e um pedido recusado também:
+    o serviço já respondia, e o que falhou foi essa reunião. Não faz commit.
+    """
+    chaves = _chaves_alternativas(db, agora)
+    if not chaves:
+        return 0
+    resultado = db.execute(
+        update(models.Job)
+        .where(
+            models.Job.chave_idempotencia.in_(chaves),
+            models.Job.estado == models.EstadoJob.falhou,
+            models.Job.proxima_tentativa_em > agora,
+            models.Job.erro.not_like("atrasado: 429%"),
+            models.Job.erro.not_like("recusado%"),
+        )
+        .values(proxima_tentativa_em=agora)
+        .execution_options(synchronize_session=False)
+    )
+    return resultado.rowcount
+
+
 def repor_alternativas(db: Session, agora: datetime) -> int:
     """US-31: volta a pôr na fila as reuniões futuras `alternativo` cuja hora chegou.
 
@@ -85,18 +120,13 @@ def repor_alternativas(db: Session, agora: datetime) -> int:
     hora fica no job e não em memória: reiniciar o Worker não antecipa as tentativas. Um
     job falhado antes da US-31 não tem hora e é tentado logo.
     """
-    reunioes = db.scalars(
-        select(models.Reuniao.id).where(
-            models.Reuniao.estado_sync == models.EstadoSyncReuniao.alternativo,
-            models.Reuniao.data_hora > agora,
-        )
-    ).all()
-    if not reunioes:
+    chaves = _chaves_alternativas(db, agora)
+    if not chaves:
         return 0
     resultado = db.execute(
         update(models.Job)
         .where(
-            models.Job.chave_idempotencia.in_([f"{JOB_PUBLICAR}:{i}" for i in reunioes]),
+            models.Job.chave_idempotencia.in_(chaves),
             models.Job.estado == models.EstadoJob.falhou,
             or_(
                 models.Job.proxima_tentativa_em.is_(None),
@@ -207,6 +237,9 @@ def processar_job(
             tentativa=job.tentativas, evento_id=evento_id,
             estado_anterior=estado_anterior.value,
         )
+        antecipadas = antecipar_alternativas(db, agora)
+        if antecipadas:
+            _registar(logging.INFO, "alternativas_antecipadas", reunioes=antecipadas)
     db.commit()
 
 
