@@ -22,6 +22,9 @@ Future<String> pastaFilaAudio() async => p.join(await getDatabasesPath(), 'fila_
 /// Limite do texto da ata, igual ao da API (`MAX_TEXTO_ATA`).
 const kMaxTextoAta = 20000;
 
+/// Tentativas automáticas da transcrição, igual ao Worker (`MAX_TENTATIVAS`).
+const kMaxTentativasIa = 5;
+
 /// Tamanho do texto como a API o conta: sem espaços nas pontas e em code points
 /// (o `len` do Python), não em grafemas como o `maxLength` do Flutter. Um acento
 /// decomposto ou um emoji composto conta mais de um.
@@ -54,6 +57,8 @@ Future<AudioAta?> escolherAudioAta() async {
 /// US-25 (wireframe `docs/sprintB/design/us-25.html`): sem ata, ou com a
 /// transcrição falhada, o administrador escreve uma ata manual, que segue a mesma
 /// aprovação e fica identificada como manual.
+/// US-31 (wireframe `docs/sprintB/design/us-31.html`): depois de uma tentativa
+/// falhada da IA, mostra quando é a próxima e deixa escrever a ata manual sem esperar.
 class AtaScreen extends StatefulWidget {
   final ApiService api;
   final String credencial;
@@ -105,11 +110,17 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
   bool get _temAlteracoes => _texto.text.trim() != _guardado.trim();
   bool get _excedeLimite => tamanhoTextoAta(_texto.text) > kMaxTextoAta;
 
+  /// US-31: a transcrição continua a ser tentada, mas já falhou pelo menos uma vez.
+  static bool _iaEmBaixo(Map<String, dynamic>? ata) =>
+      ata?['estado'] == 'a_transcrever' && ata?['erro_transcricao'] != null;
+
   /// A ata é (ou vai ser) manual: já é manual, ainda não existe, ou a transcrição
-  /// falhou. Nos dois últimos casos, guardar cria ou converte a ata em manual (US-25).
+  /// falhou (de vez, ou pelo menos uma tentativa: US-31). Fora do primeiro caso,
+  /// guardar cria ou converte a ata em manual (US-25).
   bool get _manual =>
       _ata == null ||
       _ata!['origem'] == 'manual' ||
+      _iaEmBaixo(_ata) ||
       _ata!['estado'] == 'falhou_transcricao';
 
   /// A ata só existe depois da assembleia (a API responde `409 reuniao_futura`).
@@ -181,8 +192,13 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
       // texto não se perder em silêncio. Uma ata manual por criar (sem ata ou com a
       // transcrição falhada) continua no editor (US-25).
       final saiuDoEditor = _editando &&
-          (ata['estado'] == 'aprovada' || ata['estado'] == 'a_transcrever');
+          (ata['estado'] == 'aprovada' ||
+              (ata['estado'] == 'a_transcrever' && !_iaEmBaixo(ata)));
       final textoDoEditor = _texto.text;
+      final iaTerminou = _editando &&
+          _iaEmBaixo(_ata) &&
+          ata['estado'] == 'pendente_revisao' &&
+          ata['origem'] == 'ia';
       setState(() {
         _ata = ata;
         _erro = null;
@@ -192,6 +208,7 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
           _aGravar = false;
           _erroEdicao = null;
         }
+        if (iaTerminou) _receberRascunhoDaIa();
       });
       if (saiuDoEditor && ata['estado'] == 'aprovada') {
         _avisarAprovadaEntretanto(textoDoEditor);
@@ -218,6 +235,21 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
       });
     }
     _agendarConsulta();
+  }
+
+  /// US-31: a IA voltou e acabou o rascunho com a ata manual ainda no editor. O texto
+  /// do administrador nunca é trocado; só um editor vazio recebe o da IA.
+  void _receberRascunhoDaIa() {
+    _guardado = (_ata?['rascunho'] as String?) ?? '';
+    if (_texto.text.trim().isEmpty) {
+      _texto.text = _guardado;
+      _erroEdicao = 'O serviço de IA voltou a responder. O editor mostra agora o '
+          'rascunho da IA: reveja-o antes de aprovar.';
+    } else {
+      _erroEdicao = 'O serviço de IA voltou a responder e há um rascunho da IA. '
+          'O seu texto continua no editor e, se o guardar, substitui o da IA. '
+          'Para ver o da IA, volte e descarte as alterações.';
+    }
   }
 
   Future<void> _selecionar() async {
@@ -538,9 +570,18 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
   Future<void> _rascunhoAlterado() async {
     final meuTexto = _texto.text;
     final tinhaAlteracoes = _temAlteracoes;
+    final iaEstavaEmBaixo = _iaEmBaixo(_ata);
     await _consultar();
     if (!mounted) return;
     final ata = _ata;
+    if (iaEstavaEmBaixo &&
+        _erro == null &&
+        ata?['estado'] == 'pendente_revisao' &&
+        ata?['origem'] == 'ia') {
+      // US-31: não foi outro administrador, foi a IA; `_consultar` já avisou.
+      setState(() => _aGravar = false);
+      return;
+    }
     // Uma ata falhada continua editável: guardar passa-a a manual (US-25).
     if (_erro != null ||
         ata == null ||
@@ -662,7 +703,12 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
                           onPressed: _consultar,
                           child: const Text('Atualizar estado')),
                     ],
-                    if (estado == 'a_transcrever') ...[
+                    if (_iaEmBaixo(_ata)) ...[
+                      _Estado(texto: _avisoIa()),
+                      const SizedBox(height: 12),
+                      const Text('Pode escrever a ata manualmente. Ao guardá-la, a '
+                          'transcrição em curso é cancelada.'),
+                    ] else if (estado == 'a_transcrever') ...[
                       Semantics(
                           liveRegion: true,
                           child: const Text(
@@ -755,6 +801,28 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
               ),
       ),
     );
+  }
+
+  /// US-31: o que falhou e quando é a próxima tentativa.
+  String _avisoIa() {
+    final feitas = (_ata?['tentativas'] as int?) ?? 1;
+    final proxima = _ata?['proxima_tentativa_em'] as String?;
+    // Os outros códigos são respostas que chegaram mas não servem.
+    final falha = {'falha_transcricao', 'falha_rascunho'}
+            .contains(_ata?['erro_transcricao'])
+        ? 'O serviço de IA não respondeu.'
+        : 'A transcrição por IA falhou.';
+    // Sem hora, a tentativa já está a correr e já conta em `tentativas`.
+    if (proxima == null) {
+      return '$falha Nova tentativa em curso (tentativa $feitas de $kMaxTentativasIa).';
+    }
+    final hora = DateTime.parse(proxima).toLocal();
+    final quando = hora.isAfter(DateTime.now())
+        ? 'às ${hora.hour.toString().padLeft(2, '0')}:'
+            '${hora.minute.toString().padLeft(2, '0')}'
+        : 'em breve';
+    return '$falha Nova tentativa $quando '
+        '(tentativa ${feitas + 1} de $kMaxTentativasIa).';
   }
 
   /// US-24: depois da aprovação fica só o texto aprovado.
@@ -858,10 +926,12 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
   }
 
   /// US-25: sem ata (numa reunião que já aconteceu) ou com a transcrição falhada.
+  /// US-31: também entre tentativas da IA, depois da primeira falha.
   bool _podeEscreverManual(String? estado) =>
       !_aCarregar &&
       ((estado == null && _erro == null && !_reuniaoFutura) ||
-          estado == 'falhou_transcricao');
+          estado == 'falhou_transcricao' ||
+          _iaEmBaixo(_ata));
 
   Widget? _botoes(String? estado) {
     final Widget conteudo;

@@ -117,6 +117,11 @@ String estadoPublicacao(String? estado) => switch (estado) {
 /// ser pedida com este intervalo.
 const intervaloAtualizacao = Duration(seconds: 30);
 
+/// US-31: aviso no topo enquanto houver reuniões futuras por publicar.
+const kAvisoCalendarioIndisponivel =
+    'Calendário externo indisponível. As reuniões continuam no feed iCal e a '
+    'publicação volta a ser tentada automaticamente.';
+
 bool _publicacaoPendente(Map<String, dynamic> r) =>
     !const {'sincronizada', 'alternativo'}.contains(r['estado_sync']);
 
@@ -234,7 +239,9 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
     }
     if (atual() &&
         !_pausada &&
-        (_guardadas || _reunioes.any(_publicacaoPendente))) {
+        (_guardadas ||
+            _calendarioIndisponivel ||
+            _reunioes.any(_publicacaoPendente))) {
       _atualizacao =
           Timer(intervaloAtualizacao, () => _carregar(silencioso: true));
     }
@@ -304,6 +311,12 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
   /// futura (`409 reuniao_futura`).
   bool _jaAconteceu(Map<String, dynamic> reuniao) =>
       DateTime.parse(reuniao['data_hora'] as String).isBefore(DateTime.now());
+
+  /// US-31: só contam as reuniões futuras, as únicas que o Worker volta a tentar.
+  /// Com a lista guardada no telemóvel, o estado pode já não ser o atual.
+  bool get _calendarioIndisponivel =>
+      !_guardadas &&
+      _reunioes.any((r) => r['estado_sync'] == 'alternativo' && !_jaAconteceu(r));
 
   Future<void> _abrirAta(Map<String, dynamic> reuniao) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -389,6 +402,16 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
                   'Não foi possível atualizar. A mostrar dados guardados no dispositivo.',
                   avisoFundo,
                   avisoTexto,
+                ),
+              ),
+            if (_calendarioIndisponivel)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Semantics(
+                  container: true,
+                  liveRegion: true,
+                  child: _caixa(Icons.warning_amber_rounded,
+                      kAvisoCalendarioIndisponivel, avisoFundo, avisoTexto),
                 ),
               ),
             for (final r in _reunioes)
