@@ -4,7 +4,13 @@ from sqlalchemy.orm import sessionmaker, DeclarativeBase
 
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://condoapp:condoapp@localhost:5433/condoapp")
 
-engine = create_engine(DATABASE_URL)
+# Os valores por omissão do SQLAlchemy, escritos aqui porque o limite de pedidos da API
+# (app/admissao.py, #196) depende deles: no máximo 15 ligações ao mesmo tempo por processo.
+POOL_SIZE = 5
+MAX_OVERFLOW = 10
+POOL_MAX_LIGACOES = POOL_SIZE + MAX_OVERFLOW
+
+engine = create_engine(DATABASE_URL, pool_size=POOL_SIZE, max_overflow=MAX_OVERFLOW)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 

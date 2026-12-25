@@ -9,6 +9,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
+from .admissao import vaga_na_api
 from .database import get_db
 from .erros import ErroApi, tratar_erro_api
 from .limite_corpo import LimiteCorpo
@@ -23,7 +24,14 @@ async def lifespan(app: FastAPI):
 
 configurar_logs()
 
-app = FastAPI(title="DomusCast API", version="0.1.0", lifespan=lifespan)
+# #196: só entram na API tantos pedidos quantas as ligações à base de dados; os outros
+# esperam pela vez sem ocupar um thread e, ao fim de 2 s, recebem 503 (app/admissao.py).
+app = FastAPI(
+    title="DomusCast API",
+    version="0.1.0",
+    lifespan=lifespan,
+    dependencies=[Depends(vaga_na_api)],
+)
 
 # Limite do corpo antes de o ler (US-10). Registado antes do T-07 para ficar por dentro:
 # o 413 também tem request_id e entra no log e nas métricas.
