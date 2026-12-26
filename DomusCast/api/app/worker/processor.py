@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from .. import models
 from ..database import SessionLocal
-from ..routers.atas import JOB_TRANSCRICAO, caminho_audio
+from ..routers.atas import ERRO_SUBSTITUIDA, JOB_TRANSCRICAO, caminho_audio
 from ..schemas import MAX_TEXTO_ATA
 from .estado import JOB_DURACAO, JOBS_FALHADOS
 from .openai_provider import FalhaProvider, OpenAIProvider
@@ -22,7 +22,8 @@ from .openai_provider import FalhaProvider, OpenAIProvider
 MAX_TENTATIVAS = 5
 # Cinco tentativas totais dão quatro intervalos. O quinto valor (16 min) do
 # refinamento só seria usado se a equipa aprovasse uma sexta tentativa.
-ESPERAS_MINUTOS = (1, 2, 4, 8)
+# Em unidades de `WORKER_BACKOFF_UNIDADE_S` (60 = minutos), como no calendário (US-28).
+ESPERAS = (1, 2, 4, 8)
 FALHAS_DEFINITIVAS = {
     "chave_ia_ausente", "chave_ia_invalida", "pedido_ia_recusado", "credito_ia_esgotado",
     "ferramenta_audio_indisponivel", "audio_invalido", "duracao_audio_invalida", "audio_em_falta",
@@ -43,6 +44,11 @@ class Provider(Protocol):
 
 
 SessionFactory = Callable[[], Session]
+
+
+def _unidade_backoff_s() -> float:
+    """Só para demonstrações: 1 faz as esperas em segundos em vez de minutos."""
+    return float(os.getenv("WORKER_BACKOFF_UNIDADE_S") or "60")
 
 
 def _raiz(media_root: Path | None) -> Path:
@@ -97,7 +103,7 @@ def limpar_audios_aprovados(
 def _log(evento: str, job: models.Job | None = None, **campos: object) -> None:
     logger.info(json.dumps({
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "componente": "worker",
+        "componente": "ia",
         "evento": evento,
         "job_id": job.id if job else None,
         "request_id": job.request_id if job else None,
@@ -111,8 +117,10 @@ def recuperar_jobs(sessoes: SessionFactory = SessionLocal) -> int:
     Há um só processo de transcrição e cada job corre do princípio ao fim
     dentro do ciclo, por isso, entre jobs, um `em_curso` é sempre de um job
     interrompido: por um crash (ao arrancar) ou por uma falha da base de dados
-    que impediu gravar o resultado ou a falha (ver `ciclo`).
+    que impediu gravar o resultado ou a falha (ver `ciclo`). Ficam com hora, para
+    a app não mostrar como "em curso" a tentativa que foi interrompida (US-31).
     """
+    agora = datetime.now(timezone.utc)
     with sessoes() as db:
         jobs = db.query(models.Job).filter(
             models.Job.tipo == JOB_TRANSCRICAO,
@@ -120,7 +128,7 @@ def recuperar_jobs(sessoes: SessionFactory = SessionLocal) -> int:
         ).all()
         for job in jobs:
             job.estado = models.EstadoJob.pendente
-            job.proxima_tentativa_em = None
+            job.proxima_tentativa_em = agora
         db.commit()
         return len(jobs)
 
@@ -159,6 +167,19 @@ def _concluido_sem_alterar(ata: models.Ata) -> bool:
     return ata.estado != models.EstadoAta.a_transcrever or ata.origem != models.OrigemAta.ia
 
 
+def _descartar(db: Session, job: models.Job) -> None:
+    """A ata já não espera pela IA (aprovada, ou manual: US-31): nada se grava nela.
+
+    Um job fechado por uma ata manual fica `falhou` com `substituida_por_ata_manual`. O
+    job é relido porque a API pode tê-lo fechado depois de o Worker o ter lido.
+    """
+    db.refresh(job, with_for_update=True)
+    if job.erro != ERRO_SUBSTITUIDA:
+        job.estado = models.EstadoJob.concluido
+    db.commit()
+    _log("resultado_descartado", job)
+
+
 def _gravar_transcricao(job_id: int, texto: str, sessoes: SessionFactory) -> bool:
     with sessoes() as db:
         ata, job = _ata_e_job(db, job_id)
@@ -166,8 +187,7 @@ def _gravar_transcricao(job_id: int, texto: str, sessoes: SessionFactory) -> boo
         # gravada por outra transação depois da primeira leitura da ata.
         db.refresh(ata, with_for_update=True)
         if _concluido_sem_alterar(ata):
-            job.estado = models.EstadoJob.concluido
-            db.commit()
+            _descartar(db, job)
             return False
         ata.transcricao = texto
         db.commit()
@@ -178,9 +198,11 @@ def _gravar_rascunho(job_id: int, texto: str, sessoes: SessionFactory) -> None:
     with sessoes() as db:
         ata, job = _ata_e_job(db, job_id)
         db.refresh(ata, with_for_update=True)
-        if not _concluido_sem_alterar(ata):
-            ata.rascunho = texto
-            ata.estado = models.EstadoAta.pendente_revisao
+        if _concluido_sem_alterar(ata):
+            _descartar(db, job)
+            return
+        ata.rascunho = texto
+        ata.estado = models.EstadoAta.pendente_revisao
         job.estado = models.EstadoJob.concluido
         job.erro = None
         db.commit()
@@ -203,23 +225,27 @@ def _registar_falha(job_id: int, codigo: str, sessoes: SessionFactory) -> None:
             _log("transcricao_falhou", job, codigo=codigo, tentativas=job.tentativas)
             return
         db.refresh(ata, with_for_update=True)
-        falhou = False
         if _concluido_sem_alterar(ata):
-            job.estado = models.EstadoJob.concluido
-        elif codigo in FALHAS_DEFINITIVAS or job.tentativas >= MAX_TENTATIVAS:
+            _descartar(db, job)
+            return
+        falhou = False
+        proxima_em_s = None
+        if codigo in FALHAS_DEFINITIVAS or job.tentativas >= MAX_TENTATIVAS:
             job.estado = models.EstadoJob.falhou
             ata.estado = models.EstadoAta.falhou_transcricao
             job.proxima_tentativa_em = None
             falhou = True
         else:
             job.estado = models.EstadoJob.pendente
-            espera = ESPERAS_MINUTOS[job.tentativas - 1]
-            job.proxima_tentativa_em = datetime.now(timezone.utc) + timedelta(minutes=espera)
+            proxima_em_s = ESPERAS[job.tentativas - 1] * _unidade_backoff_s()
+            job.proxima_tentativa_em = datetime.now(timezone.utc) + timedelta(seconds=proxima_em_s)
         job.erro = codigo  # nunca guardar a resposta da IA, áudio ou transcrição
         db.commit()
         if falhou:
             JOBS_FALHADOS.labels(JOB_TRANSCRICAO).inc()
-        _log("transcricao_falhou", job, codigo=codigo, tentativas=job.tentativas)
+        # US-31: uma falha intermédia não é o mesmo que a transcrição ter falhado de vez.
+        _log("transcricao_falhou" if falhou else "tentativa_falhou", job, ata_id=ata.id,
+             codigo=codigo, tentativas=job.tentativas, proxima_em_s=proxima_em_s)
 
 
 def processar_job(
@@ -237,8 +263,7 @@ def processar_job(
         with sessoes() as db:
             ata, job = _ata_e_job(db, job_id)
             if _concluido_sem_alterar(ata):
-                job.estado = models.EstadoJob.concluido
-                db.commit()
+                _descartar(db, job)
                 return
             caminho = caminho_audio(ata.audio_path, raiz)
             if caminho is None or not caminho.is_file():

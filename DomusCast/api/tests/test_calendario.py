@@ -45,10 +45,16 @@ def provider(simulador):
 
 @pytest.fixture
 def sem_outros_jobs(db):
-    # A base de dados dos testes é partilhada: outros testes deixam jobs pendentes.
+    # A base de dados dos testes é partilhada: outros testes deixam jobs pendentes e
+    # reuniões `alternativo`, que voltam à fila quando uma publicação resulta (US-31).
     db.query(models.Job).filter(models.Job.estado == models.EstadoJob.pendente).update(
         {models.Job.estado: models.EstadoJob.concluido}
     )
+    db.query(models.Reuniao).filter(
+        models.Reuniao.estado_sync.in_(
+            [models.EstadoSyncReuniao.alternativo, models.EstadoSyncReuniao.degradado]
+        )
+    ).update({models.Reuniao.estado_sync: models.EstadoSyncReuniao.sincronizada})
     db.commit()
 
 
@@ -219,6 +225,13 @@ def test_pedido_usa_timeout_de_10_segundos(db):
         (httpx.Response(503), "indisponivel"),
         (httpx.Response(429, headers={"Retry-After": "30"}), "atrasado"),
         (httpx.Response(400), "recusado"),
+        (httpx.Response(422), "recusado"),
+        # Configuração errada ou serviço com problemas: a culpa não é da reunião.
+        (httpx.Response(401), "indisponivel"),
+        (httpx.Response(403), "indisponivel"),
+        (httpx.Response(404), "indisponivel"),
+        (httpx.Response(408), "indisponivel"),
+        (httpx.Response(302), "indisponivel"),
         (httpx.Response(200, text="não é json"), "invalido"),
         (httpx.Response(200, json={"status": "confirmed"}), "incompleto"),
     ],
@@ -230,6 +243,16 @@ def test_falhas_do_servico_sao_detetadas(db, resposta, motivo):
         _provider_falso(resposta).publicar(reuniao)
 
     assert falha.value.motivo.startswith(motivo)
+
+
+def test_201_tambem_e_sucesso(db):
+    reuniao, _ = _reuniao(db)
+    evento = {
+        "id": f"domuscast{reuniao.id}", "status": "confirmed",
+        "start": {"dateTime": INICIO}, "end": {"dateTime": FIM},
+    }
+
+    assert _provider_falso(httpx.Response(201, json=evento)).publicar(reuniao) == evento["id"]
 
 
 @pytest.mark.parametrize(
@@ -336,7 +359,8 @@ def test_backoff_1_2_4_8_minutos_e_alternativo_a_quinta_falha(db, client):
     assert esperas == [timedelta(minutes=m) for m in (1, 2, 4, 8)]
     assert job.tentativas == 5
     assert job.estado == models.EstadoJob.falhou
-    assert job.proxima_tentativa_em is None
+    # US-31: a reunião volta a ser tentada uma hora depois.
+    assert job.proxima_tentativa_em.replace(tzinfo=timezone.utc) == AGORA + timedelta(hours=1)
     assert reuniao.estado_sync == models.EstadoSyncReuniao.alternativo
     # A reunião continua guardada e disponível na API.
     token = uuid4().hex

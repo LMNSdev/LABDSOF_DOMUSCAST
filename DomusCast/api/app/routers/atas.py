@@ -5,6 +5,8 @@ US-24: o administrador edita o rascunho (`PUT /reunioes/{id}/ata`) e aprova-o
 (`POST /reunioes/{id}/ata/aprovar`); o residente só lê a ata aprovada.
 US-25: sem ata, ou com a transcrição falhada, o mesmo `PUT` cria ou converte a ata
 em manual (`origem=manual`), que segue a mesma aprovação.
+US-31: depois de uma tentativa falhada da IA, o `PUT` também aceita a ata manual e
+fecha o job da transcrição, sem esperar pelas tentativas que faltam.
 
 Só uma ata `pendente_revisao` pode ser editada ou aprovada. As escritas da US-24
 são UPDATEs condicionais ao estado: dois pedidos em simultâneo (ex.: guardar e
@@ -40,6 +42,8 @@ MAX_AUDIO_BYTES = 200_000_000
 EXTENSOES = {".mp3", ".m4a", ".wav"}
 BLOCO = 1024 * 1024
 JOB_TRANSCRICAO = "transcrever"
+# `job.erro` de uma transcrição que o administrador trocou por uma ata manual (US-31).
+ERRO_SUBSTITUIDA = "substituida_por_ata_manual"
 logger = logging.getLogger("domuscast.atas")
 
 
@@ -120,7 +124,11 @@ def _guardar_audio(audio: UploadFile) -> tuple[str, Path, str]:
 
 def _resposta(ata: models.Ata, db: Session) -> dict:
     job = (db.query(models.Job).filter_by(chave_idempotencia=chave_job(ata.id)).first()
-           if ata.estado == models.EstadoAta.falhou_transcricao else None)
+           if ata.estado in (models.EstadoAta.a_transcrever, models.EstadoAta.falhou_transcricao)
+           else None)
+    # Com uma tentativa a correr, a hora guardada é a dela e já passou.
+    proxima = (job.proxima_tentativa_em
+               if job and job.estado == models.EstadoJob.pendente else None)
     return {
         "id": ata.id,
         "reuniao_id": ata.reuniao_id,
@@ -128,6 +136,8 @@ def _resposta(ata: models.Ata, db: Session) -> dict:
         "origem": ata.origem,
         "audio_guardado": ata.audio_path is not None,
         "erro_transcricao": job.erro if job else None,
+        "tentativas": job.tentativas if job else None,
+        "proxima_tentativa_em": proxima,
         "transcricao": ata.transcricao,
         "rascunho": ata.rascunho,
         "texto_aprovado": ata.texto_aprovado,
@@ -366,6 +376,39 @@ def _criar_ata_manual(db: Session, reuniao_id: int, rascunho: str) -> models.Ata
     return ata
 
 
+def _substituir_transcricao(db: Session, ata: models.Ata, dados: schemas.AtaRascunhoIn) -> bool:
+    """US-31: troca por uma ata manual uma transcrição que já falhou pelo menos uma vez.
+
+    Devolve `False`, sem alterar nada, se a ata já não estiver `a_transcrever` ou se a
+    primeira tentativa ainda não tiver falhado (`job.erro` vazio): essa transcrição pode
+    estar a correr bem. Bloqueia a ata e depois o job, pela ordem do Worker, que
+    volta a ler a ata bloqueada antes de gravar e descarta uma resposta tardia.
+    """
+    db.refresh(ata, with_for_update=True)
+    if ata.estado != models.EstadoAta.a_transcrever or ata.origem != models.OrigemAta.ia:
+        return False
+    job = (db.query(models.Job).filter_by(chave_idempotencia=chave_job(ata.id))
+           .populate_existing().with_for_update().first())
+    if job is None or job.erro is None:
+        return False
+    if (ata.rascunho or "") != dados.rascunho_anterior:
+        raise _alterada()
+    job.estado = models.EstadoJob.falhou
+    job.erro = ERRO_SUBSTITUIDA
+    job.proxima_tentativa_em = None
+    ata.origem = models.OrigemAta.manual
+    ata.estado = models.EstadoAta.pendente_revisao
+    ata.transcricao = None
+    ata.rascunho = dados.rascunho
+    db.commit()
+    logger.info(json.dumps({
+        "timestamp": datetime.now(timezone.utc).isoformat(), "componente": "ia",
+        "evento": ERRO_SUBSTITUIDA, "ata_id": ata.id, "job_id": job.id,
+        "tentativas": job.tentativas,
+    }))
+    return True
+
+
 @router.put("/{reuniao_id}/ata", response_model=schemas.AtaOut)
 def guardar_rascunho(
     reuniao_id: int,
@@ -381,7 +424,9 @@ def guardar_rascunho(
       como o upload do áudio.
     - `falhou_transcricao`: passa a manual (US-25). O áudio fica até à aprovação; depois
       o Worker apaga-o, como numa ata da IA (US-10).
-    - `a_transcrever` ou `aprovada`: 409.
+    - `a_transcrever`: depois de uma tentativa falhada passa a manual e fecha o job
+      (US-31); durante a primeira tentativa, 409.
+    - `aprovada`: 409.
 
     Numa ata que já existe, só grava se o rascunho guardado ainda for
     `rascunho_anterior` (US-24): senão, outro administrador gravou entretanto e o texto
@@ -410,6 +455,9 @@ def guardar_rascunho(
             ata = _ata_da_reuniao(db, admin.condominio_id, reuniao_id)
             if ata is None:
                 raise HTTPException(status_code=404, detail="Ata não encontrada.")
+        if _substituir_transcricao(db, ata, dados):
+            db.refresh(ata)
+            return _resposta(ata, db)
         falhada = models.Ata.estado == models.EstadoAta.falhou_transcricao
         alteradas = db.query(models.Ata).filter(
             models.Ata.id == ata.id,
