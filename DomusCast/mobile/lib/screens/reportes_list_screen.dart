@@ -105,11 +105,26 @@ class _ReportesListScreenState extends State<ReportesListScreen>
   bool _detailOpen = false;
   bool _foreground = true;
   int _filterVersion = 0;
+  bool _comissao = false;
+
+  Future<void> _carregarPapel() async {
+    final credencial = widget.credencial;
+    if (!widget.podeReportar || credencial == null || credencial.isEmpty) return;
+    try {
+      final identidade = await _api.getIdentidadeMe(credencial);
+      if (mounted) setState(() => _comissao = identidade['papel'] == 'comissao');
+    } on ApiException catch (e) {
+      if (e.statusCode == 401) widget.onAcessoRemovido?.call();
+    } catch (_) {
+      // Sem ligação: a entrada só aparece depois de confirmar o papel com a API.
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _carregarPapel();
     widget.ativo?.addListener(_onAtivo);
     _updateTimer();
     if (widget.ativo?.value ?? true) {
@@ -189,6 +204,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     _foreground = state == AppLifecycleState.resumed;
     _updateTimer();
     if (_foreground && (widget.ativo?.value ?? true) && !_detailOpen) {
+      _carregarPapel();
       _load();
       _carregarProgresso();
     }
@@ -421,6 +437,13 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     final credencial = widget.credencial;
     final body = Column(
       children: [
+        if (_comissao)
+          const ListTile(
+            leading: Icon(Icons.article_outlined),
+            title: Text('Relatório da comissão'),
+            subtitle: Text('Ainda indisponível'),
+            enabled: false,
+          ),
         if (widget.podeReportar && credencial != null && credencial.isNotEmpty)
           FaixaPorEnviar(
             fila: _fila,
