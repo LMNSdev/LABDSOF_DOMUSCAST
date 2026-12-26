@@ -234,6 +234,26 @@ def test_calendario_indisponivel_passa_a_alternativo_e_recupera(api, calendario,
     assert [e["id"] for e in _eventos(calendario, condominio)].count(f"domuscast{reuniao['id']}") == 1
 
 
+def test_resposta_invalida_fica_degradado_e_recupera(api, calendario, condominio):
+    """US-31: o serviço responde, mas mal. Não é `alternativo`, e recupera com as outras."""
+    assert calendario.post("/_chaos", json={"modo": "invalido"}).status_code == 200
+    reuniao = _agendar(api, condominio)
+    _esperar(
+        lambda: _estado_sync(api, condominio, reuniao["id"]) == "degradado",
+        "a reunião passar a degradado",
+    )
+
+    # Uma publicação que resulta antecipa a nova tentativa desta.
+    assert calendario.post("/_chaos", json={"modo": "ok"}).status_code == 200
+    outra = _agendar(api, condominio)
+    for r in (outra, reuniao):
+        _esperar(
+            lambda r=r: _estado_sync(api, condominio, r["id"]) == "sincronizada",
+            "a reunião ser publicada",
+            limite_s=30,
+        )
+
+
 def test_calendario_recupera_depois_de_falhar(api, calendario, condominio):
     """Condição de falha e recuperação: a primeira tentativa falha e uma seguinte publica."""
     assert calendario.post("/_chaos", json={"modo": "indisponivel"}).status_code == 200

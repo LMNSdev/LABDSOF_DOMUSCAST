@@ -15,6 +15,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from app import models
 from app.security import hash_token
@@ -33,15 +34,16 @@ TEXTO = "Aos dois dias de dezembro, reuniu a assembleia de condóminos."
 class Calendario:
     """Serviço de calendário que falha ou publica, e conta os pedidos."""
 
-    def __init__(self, em_baixo=True, retry_after_s=None):
+    def __init__(self, em_baixo=True, retry_after_s=None, motivo="indisponivel: 503"):
         self.em_baixo = em_baixo
+        self.motivo = motivo
         self.retry_after_s = retry_after_s
         self.pedidos = 0
 
     def publicar(self, reuniao):
         self.pedidos += 1
         if self.em_baixo:
-            raise FalhaCalendario("indisponivel: 503", self.retry_after_s)
+            raise FalhaCalendario(self.motivo, self.retry_after_s)
         return f"domuscast{reuniao.id}"
 
 
@@ -155,11 +157,10 @@ def test_publicacao_de_uma_reuniao_nova_tambem_antecipa_as_alternativas(db, alte
     assert antiga.estado_sync == models.EstadoSyncReuniao.sincronizada
 
 
-@pytest.mark.parametrize("erro", ["atrasado: 429", "recusado: 400"])
-def test_429_e_pedido_recusado_mantem_a_sua_hora(db, alternativa, erro):
+def test_429_mantem_a_sua_hora(db, alternativa):
     alternativa(proxima=AGORA)
     _, job = alternativa()
-    job.erro = erro
+    job.erro = "atrasado: 429"
     db.commit()
     servico = Calendario(em_baixo=False)
 
@@ -167,6 +168,139 @@ def test_429_e_pedido_recusado_mantem_a_sua_hora(db, alternativa, erro):
     assert not _volta(db, servico, AGORA)
     db.refresh(job)
     assert _utc(job.proxima_tentativa_em) == AGORA + timedelta(hours=1)
+
+
+RECUSADO = "recusado: 400"
+RESPOSTAS_MAS = ["invalido: a resposta não é JSON", "incompleto: sem id"]
+
+
+def _quinta_tentativa(db, alternativa):
+    """Uma reunião `pendente` a que só falta a última tentativa."""
+    reuniao, job = alternativa(proxima=None)
+    reuniao.estado_sync = models.EstadoSyncReuniao.pendente
+    job.estado, job.tentativas = models.EstadoJob.pendente, 4
+    db.commit()
+    return reuniao, job
+
+
+def test_pedido_recusado_fica_degradado_sem_novas_tentativas(db, client, alternativa, caplog):
+    """Não é o serviço que está em baixo, e repetir o mesmo pedido não resolve."""
+    caplog.set_level(logging.INFO, logger="domuscast.worker.calendario")
+    outra, _ = alternativa(proxima=AGORA + timedelta(minutes=1))
+    outra_id = outra.id
+    reuniao, job = _quinta_tentativa(db, alternativa)
+    db.get(models.Reuniao, outra_id).estado_sync = models.EstadoSyncReuniao.alternativo
+    db.commit()
+    servico = Calendario(motivo=RECUSADO)
+
+    assert _volta(db, servico, AGORA)
+
+    db.refresh(job)
+    db.refresh(reuniao)
+    assert reuniao.estado_sync == models.EstadoSyncReuniao.degradado
+    assert (job.estado, job.erro) == (models.EstadoJob.falhou, RECUSADO)
+    assert job.proxima_tentativa_em is None
+    # Nem quando outra publicação resulta, nem de hora a hora.
+    assert _volta(db, Calendario(em_baixo=False), AGORA + timedelta(minutes=1))
+    assert not _volta(db, servico, AGORA + timedelta(hours=5))
+    assert servico.pedidos == 1
+    [registo] = [r for r in map(json.loads, (r.message for r in caplog.records))
+                 if r["evento"] == "publicacao_falhou"]
+    assert (registo["estado_sync"], registo["proxima_em_s"]) == ("degradado", None)
+    # A API devolve o estado à app.
+    token = uuid4().hex
+    db.add(models.Administrador(condominio_id=reuniao.condominio_id, nome="Ana",
+                                credencial_hash=hash_token(token)))
+    db.commit()
+    [dados] = client.get("/reunioes", headers={"Authorization": f"Bearer {token}"}).json()
+    assert dados["estado_sync"] == "degradado"
+
+
+@pytest.mark.parametrize("motivo", RESPOSTAS_MAS)
+def test_resposta_ma_fica_degradado_e_recupera_na_hora_seguinte(db, alternativa, motivo):
+    """Pode ser um proxy ou o serviço a voltar: sem o aviso geral, mas volta a tentar."""
+    reuniao, job = _quinta_tentativa(db, alternativa)
+
+    assert _volta(db, Calendario(motivo=motivo), AGORA)
+    db.refresh(job)
+    db.refresh(reuniao)
+    assert reuniao.estado_sync == models.EstadoSyncReuniao.degradado
+    assert _utc(job.proxima_tentativa_em) == AGORA + timedelta(hours=1)
+
+    assert not _volta(db, Calendario(em_baixo=False), AGORA + timedelta(minutes=59))
+    assert _volta(db, Calendario(em_baixo=False), AGORA + timedelta(hours=1))
+    db.refresh(reuniao)
+    assert reuniao.estado_sync == models.EstadoSyncReuniao.sincronizada
+
+
+def test_uma_resposta_ma_a_recuperar_nao_perde_a_reuniao(db, alternativa):
+    """`alternativo` -> resposta estragada -> serviço em baixo -> publicada."""
+    reuniao, _ = alternativa(proxima=AGORA)
+    estados = []
+    for hora, servico in enumerate((
+        Calendario(motivo=RESPOSTAS_MAS[0]), Calendario(), Calendario(em_baixo=False),
+    )):
+        assert _volta(db, servico, AGORA + timedelta(hours=hora))
+        db.refresh(reuniao)
+        estados.append(reuniao.estado_sync.value)
+
+    assert estados == ["degradado", "alternativo", "sincronizada"]
+
+
+def test_publicacao_que_resulta_tambem_antecipa_as_degradadas(db, alternativa):
+    degradada, job = alternativa()
+    degradada.estado_sync = models.EstadoSyncReuniao.degradado
+    job.erro = RESPOSTAS_MAS[0]
+    db.commit()
+    alternativa_id = degradada.id
+    alternativa(proxima=AGORA)
+    db.get(models.Reuniao, alternativa_id).estado_sync = models.EstadoSyncReuniao.degradado
+    db.commit()
+    servico = Calendario(em_baixo=False)
+
+    while _volta(db, servico, AGORA):
+        pass
+
+    db.refresh(degradada)
+    assert degradada.estado_sync == models.EstadoSyncReuniao.sincronizada
+
+
+@pytest.mark.parametrize("motivo", ["indisponivel: 503", "atrasado: 429", "atrasado: sem resposta em 10 s"])
+def test_servico_em_baixo_ou_atrasado_deixa_a_reuniao_alternativo(db, alternativa, motivo):
+    reuniao, job = alternativa(proxima=None)
+    reuniao.estado_sync = models.EstadoSyncReuniao.pendente
+    job.estado, job.tentativas = models.EstadoJob.pendente, 4
+    db.commit()
+
+    assert _volta(db, Calendario(motivo=motivo), AGORA)
+
+    db.refresh(job)
+    db.refresh(reuniao)
+    assert reuniao.estado_sync == models.EstadoSyncReuniao.alternativo
+    assert _utc(job.proxima_tentativa_em) == AGORA + timedelta(hours=1)
+
+
+def test_repor_alternativas_faz_um_so_pedido_a_base_de_dados(db, alternativa):
+    """Corre em cada volta do Worker (2 s): sem nada para repor, não faz commit."""
+    alternativa()
+    comandos, commits = [], []
+
+    def ao_executar(_con, _cursor, comando, *_):
+        comandos.append(comando)
+
+    def ao_gravar(_con):
+        commits.append(1)
+
+    ligacao = db.get_bind()
+    event.listen(ligacao, "before_cursor_execute", ao_executar)
+    event.listen(ligacao, "commit", ao_gravar)
+    try:
+        assert calendario.repor_alternativas(db, AGORA) == 0
+    finally:
+        event.remove(ligacao, "before_cursor_execute", ao_executar)
+        event.remove(ligacao, "commit", ao_gravar)
+    assert [c.split()[0] for c in comandos] == ["UPDATE"]
+    assert commits == []
 
 
 def test_tentativa_falhada_nao_antecipa_as_outras(db, alternativa):
@@ -350,6 +484,24 @@ def test_ata_manual_depois_de_uma_falha_fecha_o_job(db, client, ata, tmp_path):
     # Segue a aprovação da US-24, sem diferenças.
     aprovada = client.post(f"{ata.url}/aprovar", headers=ata.auth, json={"rascunho": TEXTO})
     assert aprovada.json()["estado"] == "aprovada"
+
+
+def test_tentativa_interrompida_por_um_crash_nao_aparece_em_curso(db, client, ata, tmp_path):
+    _tentar(tmp_path, IA())
+    _job(db, ata).proxima_tentativa_em = None
+    db.commit()
+    assert processor.reservar_job(TestingSession) is not None
+
+    antes = datetime.now(timezone.utc)
+    assert processor.recuperar_jobs(TestingSession) >= 1
+    db.expire_all()
+
+    # A 2.ª tentativa já conta; com hora, a app mostra a 3.ª "em breve".
+    dados = client.get(ata.url, headers=ata.auth).json()
+    assert dados["tentativas"] == 2
+    proxima = _utc(datetime.fromisoformat(dados["proxima_tentativa_em"]))
+    assert antes <= proxima <= datetime.now(timezone.utc)
+    assert processor.reservar_job(TestingSession) is not None
 
 
 @pytest.mark.parametrize("falha", [None, "falha_transcricao"])

@@ -17,8 +17,8 @@ http.Response _json(Object body, [int status = 200]) => http.Response(
       headers: {'content-type': 'application/json; charset=utf-8'},
     );
 
-Map<String, dynamic> _reuniao(String estado, {int dias = 30}) => {
-      'id': 7,
+Map<String, dynamic> _reuniao(String estado, {int dias = 30, int id = 7}) => {
+      'id': id,
       'data_hora': DateTime.now().add(Duration(days: dias)).toUtc().toIso8601String(),
       'local': 'Garagem',
       'estado_sync': estado,
@@ -176,6 +176,90 @@ void main() {
       expect(tester.takeAnnouncements(), isEmpty);
     });
 
+    testWidgets('com uma reunião ainda pendente, a recuperação é anunciada logo que ela publica',
+        (tester) async {
+      var estados = ['alternativo'];
+      await abrirLista(
+          tester,
+          () async => _json([
+                for (final (i, e) in estados.indexed) _reuniao(e, id: i + 1),
+              ]));
+
+      estados = ['sincronizada', 'pendente'];
+      await tester.pump(intervaloAtualizacao);
+      await tester.pumpAndSettle();
+      expect(find.text(kAvisoCalendarioIndisponivel), findsNothing);
+      expect(tester.takeAnnouncements(), isEmpty);
+
+      estados = ['sincronizada', 'sincronizada'];
+      await tester.pump(intervaloAtualizacao);
+      await tester.pumpAndSettle();
+      expect(tester.takeAnnouncements().map((a) => a.message), [kAnuncioCalendarioDisponivel]);
+
+      // Só uma vez.
+      await tester.pump(intervaloAtualizacao);
+      await tester.pumpAndSettle();
+      expect(tester.takeAnnouncements(), isEmpty);
+    });
+
+    testWidgets('se o calendário volta a falhar antes do anúncio, não se anuncia nada',
+        (tester) async {
+      var estados = ['alternativo'];
+      await abrirLista(
+          tester,
+          () async => _json([
+                for (final (i, e) in estados.indexed) _reuniao(e, id: i + 1),
+              ]));
+      for (final proximos in [
+        ['sincronizada', 'pendente'],
+        ['sincronizada', 'alternativo'],
+      ]) {
+        estados = proximos;
+        await tester.pump(intervaloAtualizacao);
+        await tester.pumpAndSettle();
+      }
+
+      expect(find.text(kAvisoCalendarioIndisponivel), findsOneWidget);
+      expect(tester.takeAnnouncements(), isEmpty);
+    });
+
+    testWidgets('reunião degradado: mensagem própria, sem aviso geral nem novos pedidos',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      var pedidos = 0;
+      await abrirLista(tester, () async {
+        pedidos++;
+        return _json([_reuniao('degradado')]);
+      });
+
+      expect(find.text('O serviço de calendário não publicou esta reunião. '
+          'Disponível no feed iCal.'), findsOneWidget);
+      expect(find.text(kAvisoCalendarioIndisponivel), findsNothing);
+      expect(find.text('Publicação pendente'), findsNothing);
+      expect(find.text('A sincronização é automática.'), findsNothing);
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+      await tester.pump(intervaloAtualizacao);
+      await tester.pumpAndSettle();
+      expect(pedidos, 1);
+      handle.dispose();
+    });
+
+    testWidgets('com uma reunião degradado, o anúncio não diz que estão todas sincronizadas',
+        (tester) async {
+      var estados = ['alternativo', 'degradado'];
+      await abrirLista(
+          tester,
+          () async => _json([
+                for (final (i, e) in estados.indexed) _reuniao(e, id: i + 1),
+              ]));
+
+      estados = ['sincronizada', 'degradado'];
+      await tester.pump(intervaloAtualizacao);
+      await tester.pumpAndSettle();
+      expect(tester.takeAnnouncements().map((a) => a.message),
+          [kAnuncioCalendarioComFalhas]);
+    });
+
     testWidgets('uma reunião que já passou não mostra o aviso', (tester) async {
       await abrirLista(tester, () async => _json([_reuniao('alternativo', dias: -1)]));
 
@@ -237,6 +321,14 @@ void main() {
       await _abrirAta(tester,
           _Servidor(_ata(proxima: DateTime.now().subtract(const Duration(minutes: 1)))));
       expect(find.textContaining('Nova tentativa em breve (tentativa 2 de 5).'), findsOneWidget);
+
+      // Um crash na 5.ª tentativa: o Worker repete-a, mas nunca é a "6 de 5".
+      await tester.pumpWidget(const SizedBox());
+      await _abrirAta(
+          tester,
+          _Servidor(_ata(
+              tentativas: 5, proxima: DateTime.now().subtract(const Duration(minutes: 1)))));
+      expect(find.textContaining('Nova tentativa em breve (tentativa 5 de 5).'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
       await _abrirAta(tester, _Servidor(_ata(erro: 'transcricao_vazia')));
@@ -302,6 +394,35 @@ void main() {
       await tester.pumpAndSettle();
       expect(servidor.guardados.last['rascunho'], 'O meu texto, mais uma frase');
       expect(aviso, findsNothing);
+    });
+
+    testWidgets('se a IA termina com o diálogo de aprovação aberto, não se publica nada',
+        (tester) async {
+      final servidor =
+          _Servidor(_ata(proxima: DateTime.now().add(const Duration(minutes: 1))));
+      await _abrirAta(tester, servidor);
+      await _abrirEditor(tester, 'Texto manual');
+      await tester.pump();
+      await tester.tap(find.text('Aprovar ata'));
+      await tester.pumpAndSettle();
+
+      servidor.ata = _rascunhoIa;
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Aprovar e publicar'));
+      await tester.pumpAndSettle();
+
+      expect(servidor.guardados, isEmpty);
+      expect(find.textContaining('A ata não foi publicada'), findsOneWidget);
+      expect(find.textContaining('voltou a responder'), findsOneWidget);
+      expect(_noEditor(tester), 'Texto manual');
+
+      // Depois de ler o aviso, aprovar volta a funcionar.
+      await tester.tap(find.text('Aprovar ata'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Aprovar e publicar'));
+      await tester.pumpAndSettle();
+      expect(servidor.guardados.first['rascunho_anterior'], 'Texto da IA');
     });
 
     testWidgets('ao descartar o texto, vê-se o rascunho da IA e o aviso não volta', (tester) async {
