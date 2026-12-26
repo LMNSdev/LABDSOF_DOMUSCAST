@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -478,6 +479,7 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
 
   Future<void> _aprovar() async {
     if (_aGravar || !_textoValido()) return;
+    final revisto = _guardado;
     final confirmado = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -498,6 +500,13 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
       ),
     );
     if (confirmado != true || !mounted) return;
+    if (_guardado != revisto) {
+      // US-31: a IA terminou com o diálogo aberto. O aviso ficou por trás dele, e
+      // publicar agora substituía um rascunho que o administrador não viu.
+      _avisar('A ata não foi publicada: há um rascunho da IA. '
+          'Leia o aviso no editor antes de aprovar.');
+      return;
+    }
     setState(() {
       _aGravar = true;
       _erroEdicao = null;
@@ -830,8 +839,9 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
         ? 'às ${hora.hour.toString().padLeft(2, '0')}:'
             '${hora.minute.toString().padLeft(2, '0')}'
         : 'em breve';
+    // Um crash na última tentativa também conta, e o Worker repete-a.
     return '$falha Nova tentativa $quando '
-        '(tentativa ${feitas + 1} de $kMaxTentativasIa).';
+        '(tentativa ${min(feitas + 1, kMaxTentativasIa)} de $kMaxTentativasIa).';
   }
 
   /// US-24: depois da aprovação fica só o texto aprovado.

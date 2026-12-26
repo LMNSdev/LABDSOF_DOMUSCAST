@@ -117,8 +117,10 @@ def recuperar_jobs(sessoes: SessionFactory = SessionLocal) -> int:
     Há um só processo de transcrição e cada job corre do princípio ao fim
     dentro do ciclo, por isso, entre jobs, um `em_curso` é sempre de um job
     interrompido: por um crash (ao arrancar) ou por uma falha da base de dados
-    que impediu gravar o resultado ou a falha (ver `ciclo`).
+    que impediu gravar o resultado ou a falha (ver `ciclo`). Ficam com hora, para
+    a app não mostrar como "em curso" a tentativa que foi interrompida (US-31).
     """
+    agora = datetime.now(timezone.utc)
     with sessoes() as db:
         jobs = db.query(models.Job).filter(
             models.Job.tipo == JOB_TRANSCRICAO,
@@ -126,7 +128,7 @@ def recuperar_jobs(sessoes: SessionFactory = SessionLocal) -> int:
         ).all()
         for job in jobs:
             job.estado = models.EstadoJob.pendente
-            job.proxima_tentativa_em = None
+            job.proxima_tentativa_em = agora
         db.commit()
         return len(jobs)
 

@@ -4,10 +4,12 @@ calendário externo e atualiza `reuniao.estado_sync`.
 - Sucesso: `sincronizada`, com `calendario_externo_id`.
 - Falha (indisponível, atrasado, incompleto, inválido, 400 ou 429): nova tentativa com
   backoff; com `429`, espera pelo menos o `Retry-After`. Cada falha conta como tentativa.
-- Ao fim de 5 tentativas falhadas: job `falhou` e reunião `alternativo` (fica no feed
-  iCal, US-29).
-- Reunião `alternativo` ainda por acontecer (US-31): o mesmo job volta à fila de hora a
-  hora, com uma só tentativa de cada vez, até a publicação resultar.
+- Ao fim de 5 tentativas falhadas, o job fica `falhou` e a reunião continua no feed iCal
+  (US-29): `alternativo` se o serviço está em baixo ou atrasado, `degradado` se respondeu
+  mas não a publicou (incompleto, inválido, 400 ou 422).
+- Reunião `alternativo` ou `degradado` ainda por acontecer (US-31): o mesmo job volta à
+  fila de hora a hora, com uma só tentativa de cada vez, até a publicação resultar. Só
+  um pedido recusado (400 ou 422) não volta a ser tentado.
 
 Corre num processo próprio, para uma transcrição longa (US-10) não atrasar a publicação:
 `python -m app.worker.calendario` (serviço `worker-calendario` no docker-compose.yml).
@@ -24,7 +26,7 @@ import traceback
 from datetime import datetime, timedelta, timezone
 
 from prometheus_client import generate_latest
-from sqlalchemy import or_, select, text, update
+from sqlalchemy import String, and_, cast, literal, or_, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -40,6 +42,10 @@ ESPERAS = (1, 2, 4, 8)
 # US-31: espera entre tentativas de uma reunião `alternativo`, na mesma unidade (1 hora).
 ESPERA_ALTERNATIVO = 60
 INTERVALO_S = 2.0
+# Categorias de falha em que é o serviço que está em baixo; nas outras, respondeu.
+SERVICO_EM_BAIXO = frozenset({"indisponivel", "atrasado"})
+# O serviço percebeu o pedido e não o aceita: repetir o mesmo pedido não resolve.
+RECUSADO = "recusado"
 
 log = logging.getLogger("domuscast.worker.calendario")
 
@@ -77,34 +83,31 @@ def repor_jobs_interrompidos(db: Session) -> int:
     return resultado.rowcount
 
 
-def _chaves_alternativas(db: Session, agora: datetime) -> list[str]:
-    """Chaves dos jobs das reuniões futuras em `alternativo`."""
-    reunioes = db.scalars(
-        select(models.Reuniao.id).where(
-            models.Reuniao.estado_sync == models.EstadoSyncReuniao.alternativo,
-            models.Reuniao.data_hora > agora,
-        )
-    ).all()
-    return [f"{JOB_PUBLICAR}:{i}" for i in reunioes]
+def _chaves_por_publicar(agora: datetime, *estados: models.EstadoSyncReuniao):
+    """Subconsulta com as chaves dos jobs das reuniões futuras nestes estados."""
+    return select(literal(f"{JOB_PUBLICAR}:") + cast(models.Reuniao.id, String)).where(
+        models.Reuniao.estado_sync.in_(estados),
+        models.Reuniao.data_hora > agora,
+    )
 
 
 def antecipar_alternativas(db: Session, agora: datetime) -> int:
     """US-31: uma publicação resultou, por isso as outras reuniões não esperam pela sua hora.
 
-    Um `429` mantém a hora, para respeitar o `Retry-After`, e um pedido recusado também:
-    o serviço já respondia, e o que falhou foi essa reunião. Não faz commit.
+    Um `429` mantém a hora, para respeitar o `Retry-After`; um pedido recusado não tem
+    hora e fica como está. Não faz commit.
     """
-    chaves = _chaves_alternativas(db, agora)
-    if not chaves:
-        return 0
     resultado = db.execute(
         update(models.Job)
         .where(
-            models.Job.chave_idempotencia.in_(chaves),
+            models.Job.chave_idempotencia.in_(
+                _chaves_por_publicar(
+                    agora, models.EstadoSyncReuniao.alternativo, models.EstadoSyncReuniao.degradado
+                )
+            ),
             models.Job.estado == models.EstadoJob.falhou,
             models.Job.proxima_tentativa_em > agora,
             models.Job.erro.not_like("atrasado: 429%"),
-            models.Job.erro.not_like("recusado%"),
         )
         .values(proxima_tentativa_em=agora)
         .execution_options(synchronize_session=False)
@@ -113,30 +116,40 @@ def antecipar_alternativas(db: Session, agora: datetime) -> int:
 
 
 def repor_alternativas(db: Session, agora: datetime) -> int:
-    """US-31: volta a pôr na fila as reuniões futuras `alternativo` cuja hora chegou.
+    """US-31: volta a pôr na fila as reuniões futuras por publicar cuja hora chegou.
 
     Reutiliza o job da reunião (a mesma chave de idempotência). `tentativas` não volta a
     zero, por isso `processar_job` faz uma só tentativa e agenda a da hora seguinte. A
     hora fica no job e não em memória: reiniciar o Worker não antecipa as tentativas. Um
-    job falhado antes da US-31 não tem hora e é tentado logo.
+    job falhado antes da US-31 não tem hora e é tentado logo; numa reunião `degradado`,
+    não ter hora quer dizer que o pedido foi recusado.
+
+    Corre em cada volta do Worker: é um só UPDATE, com commit só se houver o que repor.
     """
-    chaves = _chaves_alternativas(db, agora)
-    if not chaves:
-        return 0
     resultado = db.execute(
         update(models.Job)
         .where(
-            models.Job.chave_idempotencia.in_(chaves),
+            models.Job.chave_idempotencia.in_(
+                _chaves_por_publicar(
+                    agora, models.EstadoSyncReuniao.alternativo, models.EstadoSyncReuniao.degradado
+                )
+            ),
             models.Job.estado == models.EstadoJob.falhou,
             or_(
-                models.Job.proxima_tentativa_em.is_(None),
                 models.Job.proxima_tentativa_em <= agora,
+                and_(
+                    models.Job.proxima_tentativa_em.is_(None),
+                    models.Job.chave_idempotencia.in_(
+                        _chaves_por_publicar(agora, models.EstadoSyncReuniao.alternativo)
+                    ),
+                ),
             ),
         )
         .values(estado=models.EstadoJob.pendente, proxima_tentativa_em=None)
         .execution_options(synchronize_session=False)
     )
-    db.commit()
+    if resultado.rowcount:
+        db.commit()
     return resultado.rowcount
 
 
@@ -198,23 +211,32 @@ def processar_job(
         JOB_DURACAO.labels(JOB_PUBLICAR).observe(time.perf_counter() - inicio)
         # Só a categoria ("indisponivel: 503" -> "indisponivel"), para as etiquetas não
         # crescerem sem limite.
-        FALHAS_INTEGRACAO.labels("calendario", falha.motivo.split(":", 1)[0]).inc()
+        categoria = falha.motivo.split(":", 1)[0]
+        FALHAS_INTEGRACAO.labels("calendario", categoria).inc()
         job.erro = falha.motivo
         if job.tentativas >= MAX_TENTATIVAS:
-            espera = max(ESPERA_ALTERNATIVO * unidade_backoff_s, falha.retry_after_s or 0.0)
             job.estado = models.EstadoJob.falhou
-            job.proxima_tentativa_em = agora + timedelta(seconds=espera)
-            if estado_anterior == models.EstadoSyncReuniao.alternativo:
-                # US-31: já estava em modo degradado; é só mais uma tentativa falhada.
+            reuniao.estado_sync = (
+                models.EstadoSyncReuniao.alternativo if categoria in SERVICO_EM_BAIXO
+                else models.EstadoSyncReuniao.degradado
+            )
+            if categoria == RECUSADO:
+                espera = None
+                job.proxima_tentativa_em = None
+            else:
+                espera = max(ESPERA_ALTERNATIVO * unidade_backoff_s, falha.retry_after_s or 0.0)
+                job.proxima_tentativa_em = agora + timedelta(seconds=espera)
+            if estado_anterior == models.EstadoSyncReuniao.pendente:
+                JOBS_FALHADOS.labels(JOB_PUBLICAR).inc()
+            if reuniao.estado_sync == estado_anterior:
+                # US-31: já estava por publicar; é só mais uma tentativa falhada.
                 nivel, evento = logging.WARNING, "tentativa_falhou"
             else:
-                JOBS_FALHADOS.labels(JOB_PUBLICAR).inc()
-                reuniao.estado_sync = models.EstadoSyncReuniao.alternativo
                 nivel, evento = logging.ERROR, "publicacao_falhou"
             _registar(
                 nivel, evento, reuniao_id=reuniao.id, job_id=job.id,
-                tentativa=job.tentativas, motivo=falha.motivo, estado_sync="alternativo",
-                proxima_em_s=espera,
+                tentativa=job.tentativas, motivo=falha.motivo,
+                estado_sync=reuniao.estado_sync.value, proxima_em_s=espera,
             )
         else:
             espera = ESPERAS[job.tentativas - 1] * unidade_backoff_s

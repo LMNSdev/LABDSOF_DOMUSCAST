@@ -20,16 +20,25 @@ App --> Admin : "Calendário externo indisponível..."
 
 == Assíncrono: uma tentativa por hora ==
 loop de hora a hora, até a publicação resultar ou a reunião acontecer
-  Worker -> BD : reuniões futuras alternativo
+  Worker -> BD : reuniões futuras alternativo ou degradado
   Worker -> Jobs : repor o mesmo job como pendente
   activate Worker
   Worker -> Cal : POST evento
   alt publicado
     Cal --> Worker : evento
     Worker -> BD : estado_sync = sincronizada
-    Worker -> Jobs : outras reuniões alternativo: próxima tentativa agora
-  else falha
-    Cal --> Worker : erro
+    Worker -> Jobs : outras por publicar: próxima tentativa agora
+  else pedido recusado
+    Cal --> Worker : 400 ou 422
+    Worker -> BD : estado_sync = degradado
+    Worker -> Jobs : falhou, sem nova tentativa
+  else resposta inválida ou incompleta
+    Cal --> Worker : 200 com dados errados
+    Worker -> BD : estado_sync = degradado
+    Worker -> Jobs : falhou, próxima tentativa daqui a 1 hora
+  else serviço em baixo ou atrasado
+    Cal --> Worker : 5xx, 401, 403, 404, 429 ou timeout
+    Worker -> BD : estado_sync = alternativo
     Worker -> Jobs : falhou, próxima tentativa daqui a 1 hora
   end
   deactivate Worker

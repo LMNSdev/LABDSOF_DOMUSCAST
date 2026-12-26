@@ -51,7 +51,9 @@ def sem_outros_jobs(db):
         {models.Job.estado: models.EstadoJob.concluido}
     )
     db.query(models.Reuniao).filter(
-        models.Reuniao.estado_sync == models.EstadoSyncReuniao.alternativo
+        models.Reuniao.estado_sync.in_(
+            [models.EstadoSyncReuniao.alternativo, models.EstadoSyncReuniao.degradado]
+        )
     ).update({models.Reuniao.estado_sync: models.EstadoSyncReuniao.sincronizada})
     db.commit()
 
@@ -223,6 +225,13 @@ def test_pedido_usa_timeout_de_10_segundos(db):
         (httpx.Response(503), "indisponivel"),
         (httpx.Response(429, headers={"Retry-After": "30"}), "atrasado"),
         (httpx.Response(400), "recusado"),
+        (httpx.Response(422), "recusado"),
+        # Configuração errada ou serviço com problemas: a culpa não é da reunião.
+        (httpx.Response(401), "indisponivel"),
+        (httpx.Response(403), "indisponivel"),
+        (httpx.Response(404), "indisponivel"),
+        (httpx.Response(408), "indisponivel"),
+        (httpx.Response(302), "indisponivel"),
         (httpx.Response(200, text="não é json"), "invalido"),
         (httpx.Response(200, json={"status": "confirmed"}), "incompleto"),
     ],
@@ -234,6 +243,16 @@ def test_falhas_do_servico_sao_detetadas(db, resposta, motivo):
         _provider_falso(resposta).publicar(reuniao)
 
     assert falha.value.motivo.startswith(motivo)
+
+
+def test_201_tambem_e_sucesso(db):
+    reuniao, _ = _reuniao(db)
+    evento = {
+        "id": f"domuscast{reuniao.id}", "status": "confirmed",
+        "start": {"dateTime": INICIO}, "end": {"dateTime": FIM},
+    }
+
+    assert _provider_falso(httpx.Response(201, json=evento)).publicar(reuniao) == evento["id"]
 
 
 @pytest.mark.parametrize(

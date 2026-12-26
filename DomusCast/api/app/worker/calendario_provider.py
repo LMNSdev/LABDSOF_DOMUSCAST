@@ -99,10 +99,12 @@ class ServicoCalendarioProvider:
             return corpo["id"]
         if resposta.status_code == 429:
             raise FalhaCalendario("atrasado: 429", _retry_after(resposta))
-        if resposta.status_code >= 500:
-            raise FalhaCalendario(f"indisponivel: {resposta.status_code}")
-        if resposta.status_code != 200:
+        if resposta.status_code in (400, 422):
             raise FalhaCalendario(f"recusado: {resposta.status_code}")
+        if resposta.status_code not in (200, 201):
+            # Também um 401, 403 ou 404: o problema é o serviço ou a configuração dele,
+            # e não esta reunião.
+            raise FalhaCalendario(f"indisponivel: {resposta.status_code}")
         try:
             dados = resposta.json()
         except ValueError as exc:
