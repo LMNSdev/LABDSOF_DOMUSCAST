@@ -63,7 +63,8 @@ def test_lista_identidades_ativas_com_nome_e_data(client, db, fracao_com_marta):
     assert r.status_code == 200
     itens = r.json()
     assert [item["nome"] for item in itens] == ["Marta Silva"]
-    assert set(itens[0]) == {"id", "nome", "criado_em"}
+    assert set(itens[0]) == {"id", "nome", "criado_em", "papel"}
+    assert itens[0]["papel"] == "residente"
     assert itens[0]["id"] == marta["id"]
 
 
