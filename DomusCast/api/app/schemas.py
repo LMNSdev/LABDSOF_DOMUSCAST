@@ -8,7 +8,7 @@ from pydantic import (
     StringConstraints,
     field_validator,
 )
-from .models import EstadoAta, EstadoReporte, EstadoSyncReuniao, OrigemAta
+from .models import EstadoAta, EstadoReporte, EstadoSyncReuniao, OrigemAta, PapelIdentidade
 
 MAX_FRACOES = 200
 
@@ -87,6 +87,23 @@ class IdentidadeResumo(BaseModel):
     id: int
     nome: str
     criado_em: datetime
+    papel: PapelIdentidade
+
+
+class PapelIdentidadeUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    papel: PapelIdentidade
+
+
+class IdentidadePapel(BaseModel):
+    id: int
+    nome: str
+    papel: PapelIdentidade
+
+
+class IdentidadeMe(IdentidadePapel):
+    fracao: str
 
 
 class ReporteCreate(BaseModel):

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from .. import feed_ical, models, rate_limit, schemas
 from ..database import get_db
 from ..erros import ErroApi
-from ..security import admin_do_pedido, gerar_token, hash_token
+from ..security import admin_do_pedido, gerar_token, hash_token, residente_atual
 
 router = APIRouter()
 
@@ -25,6 +25,44 @@ JANELA_S = 3600
 TENTATIVAS_POR_QR = 30
 TOKENS_INVALIDOS_POR_IP = 20
 MENSAGEM_NOME_DUPLICADO = "Já existe alguém com este nome na sua fração."
+
+
+@router.get("/me", response_model=schemas.IdentidadeMe)
+def identidade_atual(
+    identidade: Annotated[models.Identidade, Depends(residente_atual)],
+):
+    return schemas.IdentidadeMe(
+        id=identidade.id,
+        nome=identidade.nome,
+        fracao=identidade.fracao.designacao,
+        papel=identidade.papel,
+    )
+
+
+@router.put("/{identidade_id}/papel", response_model=schemas.IdentidadePapel)
+def alterar_papel(
+    identidade_id: int,
+    dados: schemas.PapelIdentidadeUpdate,
+    admin: Annotated[models.Administrador, Depends(admin_do_pedido)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    identidade = (
+        db.query(models.Identidade)
+        .join(models.Fracao)
+        .filter(
+            models.Identidade.id == identidade_id,
+            models.Identidade.removida_em.is_(None),
+            models.Fracao.condominio_id == admin.condominio_id,
+        )
+        .first()
+    )
+    if identidade is None:
+        raise HTTPException(status_code=404, detail="Identidade não encontrada.")
+    identidade.papel = dados.papel
+    db.commit()
+    return schemas.IdentidadePapel(
+        id=identidade.id, nome=identidade.nome, papel=identidade.papel
+    )
 
 
 def normalizar_nome(nome: str) -> str:
