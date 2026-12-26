@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../services/sessao_admin.dart';
 
-/// US-23: residentes ativos da fração, com remover quem saiu.
+/// US-23/US-33: residentes ativos da fração, remoção e papel de comissão.
 ///
 /// Remover apaga o nome, tira o acesso ao telemóvel dessa pessoa e deixa os
 /// reportes como "Residente removido". Pede sempre confirmação.
@@ -32,6 +32,7 @@ String _dia(String iso) {
 
 class _ResidentesFracaoState extends State<ResidentesFracao> {
   List<Map<String, dynamic>> _residentes = [];
+  final Set<int> _aAlterar = {};
   bool _aCarregar = true;
   String? _erro;
 
@@ -47,8 +48,8 @@ class _ResidentesFracaoState extends State<ResidentesFracao> {
       _erro = null;
     });
     try {
-      final residentes =
-          await widget.api.getIdentidadesFracao(widget.fracaoId, widget.sessao.credencial);
+      final residentes = await widget.api
+          .getIdentidadesFracao(widget.fracaoId, widget.sessao.credencial);
       if (!mounted) return;
       setState(() {
         _residentes = residentes;
@@ -68,6 +69,40 @@ class _ResidentesFracaoState extends State<ResidentesFracao> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(texto)));
   }
 
+  Future<void> _alterarPapel(Map<String, dynamic> residente) async {
+    final id = residente['id'] as int;
+    if (_aAlterar.contains(id)) return;
+    final nome = residente['nome'] as String;
+    final dar = residente['papel'] != 'comissao';
+    setState(() => _aAlterar.add(id));
+    try {
+      final atualizado = await widget.api.alterarPapelIdentidade(
+        id,
+        dar ? 'comissao' : 'residente',
+        widget.sessao.credencial,
+      );
+      if (!mounted) return;
+      setState(() {
+        final indice = _residentes.indexWhere((r) => r['id'] == id);
+        if (indice != -1) {
+          _residentes[indice] = {..._residentes[indice], ...atualizado};
+        }
+      });
+      _mensagem(dar
+          ? '$nome passou a ter acesso de comissão.'
+          : '$nome deixou de ter acesso de comissão.');
+    } on ApiException catch (e) {
+      _mensagem(e.statusCode == 404
+          ? 'Esta pessoa já não tem acesso.'
+          : 'Não foi possível alterar o papel. Tente novamente.');
+      if (e.statusCode == 404 && mounted) await _carregar();
+    } catch (_) {
+      _mensagem('Sem ligação. O papel não foi alterado.');
+    } finally {
+      if (mounted) setState(() => _aAlterar.remove(id));
+    }
+  }
+
   Future<void> _remover(Map<String, dynamic> residente) async {
     final nome = residente['nome'] as String;
     final ok = await showDialog<bool>(
@@ -80,10 +115,13 @@ class _ResidentesFracaoState extends State<ResidentesFracao> {
           'condomínio muda: partilhe o novo com os residentes. Não se pode desfazer.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: TextButton.styleFrom(foregroundColor: Theme.of(ctx).colorScheme.error),
+            style: TextButton.styleFrom(
+                foregroundColor: Theme.of(ctx).colorScheme.error),
             child: const Text('Remover'),
           ),
         ],
@@ -92,7 +130,8 @@ class _ResidentesFracaoState extends State<ResidentesFracao> {
     if (ok != true) return;
 
     try {
-      await widget.api.removerIdentidade(residente['id'] as int, widget.sessao.credencial);
+      await widget.api
+          .removerIdentidade(residente['id'] as int, widget.sessao.credencial);
       _mensagem('$nome já não tem acesso.');
     } on ApiException catch (e) {
       _mensagem(e.statusCode == 404
@@ -109,7 +148,8 @@ class _ResidentesFracaoState extends State<ResidentesFracao> {
     final scheme = Theme.of(context).colorScheme;
     final titulo = Text(
       'Residentes',
-      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: scheme.primary),
+      style: TextStyle(
+          fontSize: 15, fontWeight: FontWeight.w700, color: scheme.primary),
     );
 
     final Widget corpo;
@@ -144,13 +184,41 @@ class _ResidentesFracaoState extends State<ResidentesFracao> {
                 r['nome'] as String,
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
-              subtitle: Text('entrou a ${_dia(r['criado_em'] as String)}'),
-              // A etiqueta vai no texto: um Semantics com excludeSemantics tirava
-              // ao botão a ação de toque e o TalkBack não o conseguia ativar.
-              trailing: TextButton(
-                onPressed: () => _remover(r),
-                style: TextButton.styleFrom(foregroundColor: scheme.error),
-                child: Text('Remover', semanticsLabel: 'Remover ${r['nome']}'),
+              subtitle: r['papel'] == 'comissao'
+                  ? Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text('entrou a ${_dia(r['criado_em'] as String)}'),
+                        const Chip(
+                          label: Text('Comissão'),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ],
+                    )
+                  : Text('entrou a ${_dia(r['criado_em'] as String)}'),
+              // O tooltip do ícone dá um nome à ação para o TalkBack.
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    onPressed: _aAlterar.contains(r['id'])
+                        ? null
+                        : () => _alterarPapel(r),
+                    tooltip: r['papel'] == 'comissao'
+                        ? 'Retirar acesso de comissão a ${r['nome']}'
+                        : 'Dar acesso de comissão a ${r['nome']}',
+                    icon: Icon(r['papel'] == 'comissao'
+                        ? Icons.person_remove_outlined
+                        : Icons.person_add_alt_outlined),
+                  ),
+                  TextButton(
+                    onPressed: () => _remover(r),
+                    style: TextButton.styleFrom(foregroundColor: scheme.error),
+                    child:
+                        Text('Remover', semanticsLabel: 'Remover ${r['nome']}'),
+                  ),
+                ],
               ),
             ),
         ]),
