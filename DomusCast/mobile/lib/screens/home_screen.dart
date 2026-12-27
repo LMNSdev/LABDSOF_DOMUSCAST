@@ -13,6 +13,7 @@ import '../services/sessao_admin.dart';
 import '../services/sessao_residente.dart';
 import 'acesso_removido_screen.dart';
 import 'condominio_screen.dart';
+import 'entrar_convite_screen.dart';
 import 'reportes_list_screen.dart';
 import 'reunioes_screen.dart';
 
@@ -46,6 +47,9 @@ class HomeScreen extends StatefulWidget {
   /// Lista de reuniões guardada no telemóvel (US-28); o SQLite, se nula.
   final CacheReunioes? cacheReunioes;
 
+  /// Onde fica a sessão de administrador de quem usar um convite (US-19).
+  final SessaoAdminStore? storeAdmin;
+
   const HomeScreen({
     super.key,
     required this.api,
@@ -57,6 +61,7 @@ class HomeScreen extends StatefulWidget {
     this.separadorInicial = Separador.reportes,
     this.lembretes,
     this.cacheReunioes,
+    this.storeAdmin,
   });
 
   @override
@@ -178,6 +183,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             cache: _cacheReportes,
             onAcessoRemovido: widget.sessao == null ? _acessoRemovido : null,
             ativo: _reportesAtivos,
+            onCodigoConvite: widget.sessao == null ? _codigoConvite : null,
           ),
         Separador.reunioes => ReunioesScreen(
             api: widget.api,
@@ -251,6 +257,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
       (_) => false,
     );
+  }
+
+  /// US-19: o residente usa um código de convite e passa a administrador.
+  void _codigoConvite() {
+    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
+      builder: (_) => EntrarConviteScreen(
+        api: widget.api,
+        store: widget.storeAdmin ?? SeguraSessaoAdminStore(),
+        storeResidente: widget.storeResidente ?? SeguraSessaoResidenteStore(),
+        temSessaoResidente: widget.sessaoResidente != null,
+        lembretes: _lembretes,
+      ),
+    ));
   }
 
   void _escolher(int i) {

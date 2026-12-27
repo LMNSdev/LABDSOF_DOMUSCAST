@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
 import '../services/sessao_admin.dart';
+import 'administradores_screen.dart';
 import 'calendario_screen.dart';
 import 'fracoes_screen.dart';
 
@@ -28,10 +29,13 @@ class CondominioScreen extends StatelessWidget {
             )),
           ),
           const SizedBox(height: 8),
-          const _Opcao(
+          _Opcao(
             icon: Icons.admin_panel_settings_outlined,
             titulo: 'Administradores',
-            subtitulo: 'Em breve: convidar e remover administradores',
+            subtitulo: 'Ver quem gere o condomínio e convidar outro administrador',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => AdministradoresScreen(api: api, sessao: sessao),
+            )),
           ),
           const SizedBox(height: 8),
           _Opcao(
