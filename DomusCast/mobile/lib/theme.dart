@@ -11,6 +11,10 @@ const sucessoTexto = Color(0xFF1C6B2C);
 const avisoFundo = Color(0xFFFFF2D6);
 const avisoTexto = Color(0xFF5C4000);
 
+/// US-08: texto secundário (datas, contadores, estados vazios) com contraste de
+/// pelo menos 4,5:1 sobre o branco e sobre o fundo da app (WCAG 2.1 AA).
+const kTextoSecundario = Color(0xFF616161);
+
 final appTheme = ThemeData(
   useMaterial3: true,
   colorScheme: ColorScheme.fromSeed(

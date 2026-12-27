@@ -17,7 +17,8 @@ class EstadoBadge extends StatelessWidget {
         ),
         'em_curso' => (
           bg: const Color(0xFFFFF3E0),
-          fg: const Color(0xFFE65100),
+          // US-08: 5,1:1 sobre o fundo (o laranja anterior tinha 3,5:1).
+          fg: const Color(0xFFBF360C),
           label: 'Em curso',
           icon: Icons.autorenew,
         ),
