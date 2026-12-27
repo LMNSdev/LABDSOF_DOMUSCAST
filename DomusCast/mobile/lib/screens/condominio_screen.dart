@@ -11,7 +11,17 @@ class CondominioScreen extends StatelessWidget {
   final ApiService api;
   final SessaoAdmin sessao;
 
-  const CondominioScreen({super.key, required this.api, required this.sessao});
+  /// US-30: a credencial deixou de ser aceite (401) ou o administrador saiu.
+  final VoidCallback? onAcessoRemovido;
+  final VoidCallback? onSaiu;
+
+  const CondominioScreen({
+    super.key,
+    required this.api,
+    required this.sessao,
+    this.onAcessoRemovido,
+    this.onSaiu,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -32,9 +42,14 @@ class CondominioScreen extends StatelessWidget {
           _Opcao(
             icon: Icons.admin_panel_settings_outlined,
             titulo: 'Administradores',
-            subtitulo: 'Ver quem gere o condomínio e convidar outro administrador',
+            subtitulo: 'Ver quem gere o condomínio, convidar e remover administradores',
             onTap: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => AdministradoresScreen(api: api, sessao: sessao),
+              builder: (_) => AdministradoresScreen(
+                api: api,
+                sessao: sessao,
+                onAcessoRemovido: onAcessoRemovido,
+                onSaiu: onSaiu,
+              ),
             )),
           ),
           const SizedBox(height: 8),

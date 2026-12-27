@@ -12,6 +12,7 @@ import '../services/api_service.dart';
 import '../services/sessao_admin.dart';
 import '../services/sessao_residente.dart';
 import 'acesso_removido_screen.dart';
+import 'admin_removido_screen.dart';
 import 'condominio_screen.dart';
 import 'entrar_convite_screen.dart';
 import 'reportes_list_screen.dart';
@@ -47,7 +48,8 @@ class HomeScreen extends StatefulWidget {
   /// Lista de reuniões guardada no telemóvel (US-28); o SQLite, se nula.
   final CacheReunioes? cacheReunioes;
 
-  /// Onde fica a sessão de administrador de quem usar um convite (US-19).
+  /// Onde fica a sessão de administrador: a de quem usar um convite (US-19) e a
+  /// que é apagada quando o administrador é removido (US-30).
   final SessaoAdminStore? storeAdmin;
 
   const HomeScreen({
@@ -117,7 +119,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final resultado = await envio.enviar();
     if (!mounted) return;
     if (resultado.acessoRemovido) {
-      if (widget.sessao == null) await _acessoRemovido();
+      if (widget.sessao == null) {
+        await _acessoRemovido();
+      } else {
+        await _adminRemovido();
+      }
       return;
     }
     bool pendentes;
@@ -181,7 +187,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             podeMudarEstado: widget.sessao != null,
             fila: _fila,
             cache: _cacheReportes,
-            onAcessoRemovido: widget.sessao == null ? _acessoRemovido : null,
+            onAcessoRemovido: widget.sessao == null ? _acessoRemovido : _adminRemovido,
             ativo: _reportesAtivos,
             onCodigoConvite: widget.sessao == null ? _codigoConvite : null,
           ),
@@ -193,11 +199,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             fila: _fila,
             cache: _cacheReunioes,
             lembretes: _lembretes,
-            onAcessoRemovido: widget.sessao == null ? _acessoRemovido : null,
+            onAcessoRemovido: widget.sessao == null ? _acessoRemovido : _adminRemovido,
             ativo: _reunioesAtivas,
           ),
         Separador.avisos => const SizedBox.shrink(),
-        Separador.condominio => CondominioScreen(api: widget.api, sessao: widget.sessao!),
+        Separador.condominio => CondominioScreen(
+            api: widget.api,
+            sessao: widget.sessao!,
+            onAcessoRemovido: _adminRemovido,
+            onSaiu: () => _adminRemovido(saiu: true),
+          ),
       };
 
   NavigationDestination _destino(Separador s) => switch (s) {
@@ -255,6 +266,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       MaterialPageRoute(
         builder: (_) => AcessoRemovidoScreen(api: widget.api, store: store, itensGuardados: itens),
       ),
+      (_) => false,
+    );
+  }
+
+  /// US-30: outro administrador removeu este (401), ou foi ele que saiu da gestão
+  /// ([saiu]). Apaga a credencial e mostra o aviso em vez da app. Como na US-23, os
+  /// itens por enviar desta sessão ficam recusados e a lista guardada é apagada.
+  Future<void> _adminRemovido({bool saiu = false}) async {
+    if (_removido) return;
+    _removido = true;
+    _novaTentativa?.cancel();
+    await (widget.storeAdmin ?? SeguraSessaoAdminStore()).apagar();
+    final sessao = _sessaoEnvio;
+    if (sessao != null) {
+      unawaited(_cacheReportes.apagarSessao(sessao.autor));
+      try {
+        await recusarDoAutor(_fila, sessao);
+      } catch (_) {
+        // Sem armazenamento local: não há fila a recusar.
+      }
+    }
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => AdminRemovidoScreen(api: widget.api, saiu: saiu)),
       (_) => false,
     );
   }

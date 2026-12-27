@@ -260,6 +260,16 @@ class ApiService {
     return _corpo(r, 201) as Map<String, dynamic>;
   }
 
+  /// US-30: remove um administrador (também o próprio). 204; erros 404 já
+  /// removido ou de outro condomínio, 409 `ultimo_administrador`.
+  Future<void> removerAdministrador(int administradorId, String credencial) async {
+    final r = await _client.delete(
+      Uri.parse('$baseUrl/administradores/$administradorId'),
+      headers: _auth(credencial),
+    );
+    if (r.statusCode != 204) throw _apiException(r);
+  }
+
   /// Entra como administrador com o código de convite. Devolve
   /// `{id, nome, condominio_id, condominio_nome, credencial}`.
   /// Erros: 404 `convite_invalido`, 409 `limite_administradores`, 429.

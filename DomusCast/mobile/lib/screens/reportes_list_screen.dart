@@ -29,7 +29,8 @@ class ReportesListScreen extends StatefulWidget {
   /// US-18: a última lista recebida, por sessão e filtros, para quando a API não responde.
   final CacheReportes? cache;
 
-  /// US-23: chamado quando a credencial do residente deixou de ser aceite (401).
+  /// US-23 e US-30: chamado quando a credencial deixou de ser aceite (401), do
+  /// residente removido ou do administrador removido.
   final VoidCallback? onAcessoRemovido;
   final ValueListenable<bool>? ativo;
 
@@ -168,7 +169,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     } on ApiException catch (e) {
       if (!mounted || version != _filterVersion) return;
       final aoRemover = widget.onAcessoRemovido;
-      if (e.statusCode == 401 && widget.podeReportar && aoRemover != null) {
+      if (e.statusCode == 401 && aoRemover != null) {
         aoRemover();
         return;
       }

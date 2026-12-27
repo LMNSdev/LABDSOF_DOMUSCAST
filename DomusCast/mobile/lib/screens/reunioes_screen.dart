@@ -66,6 +66,7 @@ class ReunioesScreen extends StatelessWidget {
           condominioId: condominioId,
           cache: cache,
           fila: fila,
+          onAcessoRemovido: onAcessoRemovido,
           ativo: ativo);
     }
     final credencialResidente = this.credencialResidente;
@@ -146,12 +147,16 @@ class _ReunioesAdmin extends StatefulWidget {
   final FilaLocal? fila;
   final ValueListenable<bool>? ativo;
 
+  /// US-30: a credencial do administrador deixou de ser aceite (401).
+  final VoidCallback? onAcessoRemovido;
+
   const _ReunioesAdmin(
       {required this.api,
       required this.credencial,
       this.condominioId,
       this.cache,
       this.fila,
+      this.onAcessoRemovido,
       this.ativo});
 
   @override
@@ -250,6 +255,11 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
       if (atual()) await _semApi();
     } on ApiException catch (e) {
       if (!atual()) return;
+      final aoRemover = widget.onAcessoRemovido;
+      if (e.statusCode == 401 && aoRemover != null) {
+        aoRemover();
+        return;
+      }
       if (e.statusCode >= 500) {
         await _semApi();
       } else {
