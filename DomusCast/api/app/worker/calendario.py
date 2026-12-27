@@ -4,8 +4,12 @@ calendário externo e atualiza `reuniao.estado_sync`.
 - Sucesso: `sincronizada`, com `calendario_externo_id`.
 - Falha (indisponível, atrasado, incompleto, inválido, 400 ou 429): nova tentativa com
   backoff; com `429`, espera pelo menos o `Retry-After`. Cada falha conta como tentativa.
-- Ao fim de 5 tentativas falhadas: job `falhou` e reunião `alternativo` (fica no feed
-  iCal, US-29).
+- Ao fim de 5 tentativas falhadas, o job fica `falhou` e a reunião continua no feed iCal
+  (US-29): `alternativo` se o serviço está em baixo ou atrasado, `degradado` se respondeu
+  mas não a publicou (incompleto, inválido, 400 ou 422).
+- Reunião `alternativo` ou `degradado` ainda por acontecer (US-31): o mesmo job volta à
+  fila de hora a hora, com uma só tentativa de cada vez, até a publicação resultar. Só
+  um pedido recusado (400 ou 422) não volta a ser tentado.
 
 Corre num processo próprio, para uma transcrição longa (US-10) não atrasar a publicação:
 `python -m app.worker.calendario` (serviço `worker-calendario` no docker-compose.yml).
@@ -18,10 +22,11 @@ import json
 import logging
 import os
 import time
+import traceback
 from datetime import datetime, timedelta, timezone
 
 from prometheus_client import generate_latest
-from sqlalchemy import or_, select, text, update
+from sqlalchemy import String, and_, cast, literal, or_, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -46,7 +51,13 @@ from .estado import (
 MAX_TENTATIVAS = 5
 # Espera depois da 1.ª, 2.ª, 3.ª e 4.ª falha (8.5); a 5.ª falha termina o job.
 ESPERAS = (1, 2, 4, 8)
+# US-31: espera entre tentativas de uma reunião `alternativo`, na mesma unidade (1 hora).
+ESPERA_ALTERNATIVO = 60
 INTERVALO_S = 2.0
+# Categorias de falha em que é o serviço que está em baixo; nas outras, respondeu.
+SERVICO_EM_BAIXO = frozenset({"indisponivel", "atrasado"})
+# O serviço percebeu o pedido e não o aceita: repetir o mesmo pedido não resolve.
+RECUSADO = "recusado"
 
 log = logging.getLogger("domuscast.worker.calendario")
 
@@ -81,6 +92,76 @@ def repor_jobs_interrompidos(db: Session) -> int:
         .values(estado=models.EstadoJob.pendente)
     )
     db.commit()
+    return resultado.rowcount
+
+
+def _chaves_por_publicar(agora: datetime, *estados: models.EstadoSyncReuniao):
+    """Subconsulta com as chaves dos jobs das reuniões futuras nestes estados."""
+    return select(literal(f"{JOB_PUBLICAR}:") + cast(models.Reuniao.id, String)).where(
+        models.Reuniao.estado_sync.in_(estados),
+        models.Reuniao.data_hora > agora,
+    )
+
+
+def antecipar_alternativas(db: Session, agora: datetime) -> int:
+    """US-31: uma publicação resultou, por isso as outras reuniões não esperam pela sua hora.
+
+    Um `429` mantém a hora, para respeitar o `Retry-After`; um pedido recusado não tem
+    hora e fica como está. Não faz commit.
+    """
+    resultado = db.execute(
+        update(models.Job)
+        .where(
+            models.Job.chave_idempotencia.in_(
+                _chaves_por_publicar(
+                    agora, models.EstadoSyncReuniao.alternativo, models.EstadoSyncReuniao.degradado
+                )
+            ),
+            models.Job.estado == models.EstadoJob.falhou,
+            models.Job.proxima_tentativa_em > agora,
+            models.Job.erro.not_like("atrasado: 429%"),
+        )
+        .values(proxima_tentativa_em=agora)
+        .execution_options(synchronize_session=False)
+    )
+    return resultado.rowcount
+
+
+def repor_alternativas(db: Session, agora: datetime) -> int:
+    """US-31: volta a pôr na fila as reuniões futuras por publicar cuja hora chegou.
+
+    Reutiliza o job da reunião (a mesma chave de idempotência). `tentativas` não volta a
+    zero, por isso `processar_job` faz uma só tentativa e agenda a da hora seguinte. A
+    hora fica no job e não em memória: reiniciar o Worker não antecipa as tentativas. Um
+    job falhado antes da US-31 não tem hora e é tentado logo; numa reunião `degradado`,
+    não ter hora quer dizer que o pedido foi recusado.
+
+    Corre em cada volta do Worker: é um só UPDATE, com commit só se houver o que repor.
+    """
+    resultado = db.execute(
+        update(models.Job)
+        .where(
+            models.Job.chave_idempotencia.in_(
+                _chaves_por_publicar(
+                    agora, models.EstadoSyncReuniao.alternativo, models.EstadoSyncReuniao.degradado
+                )
+            ),
+            models.Job.estado == models.EstadoJob.falhou,
+            or_(
+                models.Job.proxima_tentativa_em <= agora,
+                and_(
+                    models.Job.proxima_tentativa_em.is_(None),
+                    models.Job.chave_idempotencia.in_(
+                        _chaves_por_publicar(agora, models.EstadoSyncReuniao.alternativo)
+                    ),
+                ),
+            ),
+        )
+        .values(estado=models.EstadoJob.pendente, proxima_tentativa_em=None)
+        .execution_options(synchronize_session=False)
+    )
+    if resultado.rowcount:
+        db.commit()
     return resultado.rowcount
 
 
@@ -133,6 +214,7 @@ def processar_job(
         db.commit()
         return
 
+    estado_anterior = reuniao.estado_sync
     job.tentativas += 1
     inicio = time.perf_counter()
     try:
@@ -141,16 +223,32 @@ def processar_job(
         JOB_DURACAO.labels(JOB_PUBLICAR).observe(time.perf_counter() - inicio)
         # Só a categoria ("indisponivel: 503" -> "indisponivel"), para as etiquetas não
         # crescerem sem limite.
-        FALHAS_INTEGRACAO.labels("calendario", falha.motivo.split(":", 1)[0]).inc()
+        categoria = falha.motivo.split(":", 1)[0]
+        FALHAS_INTEGRACAO.labels("calendario", categoria).inc()
         job.erro = falha.motivo
         if job.tentativas >= MAX_TENTATIVAS:
-            JOBS_FALHADOS.labels(JOB_PUBLICAR).inc()
             job.estado = models.EstadoJob.falhou
-            job.proxima_tentativa_em = None
-            reuniao.estado_sync = models.EstadoSyncReuniao.alternativo
+            reuniao.estado_sync = (
+                models.EstadoSyncReuniao.alternativo if categoria in SERVICO_EM_BAIXO
+                else models.EstadoSyncReuniao.degradado
+            )
+            if categoria == RECUSADO:
+                espera = None
+                job.proxima_tentativa_em = None
+            else:
+                espera = max(ESPERA_ALTERNATIVO * unidade_backoff_s, falha.retry_after_s or 0.0)
+                job.proxima_tentativa_em = agora + timedelta(seconds=espera)
+            if estado_anterior == models.EstadoSyncReuniao.pendente:
+                JOBS_FALHADOS.labels(JOB_PUBLICAR).inc()
+            if reuniao.estado_sync == estado_anterior:
+                # US-31: já estava por publicar; é só mais uma tentativa falhada.
+                nivel, evento = logging.WARNING, "tentativa_falhou"
+            else:
+                nivel, evento = logging.ERROR, "publicacao_falhou"
             _registar(
-                logging.ERROR, "publicacao_falhou", reuniao_id=reuniao.id, job_id=job.id,
-                tentativa=job.tentativas, motivo=falha.motivo, estado_sync="alternativo",
+                nivel, evento, reuniao_id=reuniao.id, job_id=job.id,
+                tentativa=job.tentativas, motivo=falha.motivo,
+                estado_sync=reuniao.estado_sync.value, proxima_em_s=espera,
             )
         else:
             espera = ESPERAS[job.tentativas - 1] * unidade_backoff_s
@@ -171,7 +269,11 @@ def processar_job(
         _registar(
             logging.INFO, "publicada", reuniao_id=reuniao.id, job_id=job.id,
             tentativa=job.tentativas, evento_id=evento_id,
+            estado_anterior=estado_anterior.value,
         )
+        antecipadas = antecipar_alternativas(db, agora)
+        if antecipadas:
+            _registar(logging.INFO, "alternativas_antecipadas", reunioes=antecipadas)
     db.commit()
 
 
@@ -180,6 +282,7 @@ def executar_um(
 ) -> bool:
     """Processa um job, se houver algum pronto. Devolve se processou."""
     agora = datetime.now(timezone.utc)
+    repor_alternativas(db, agora)
     job = reservar_job(db, agora)
     if job is None:
         return False
@@ -223,12 +326,12 @@ def main() -> None:  # pragma: no cover (ciclo do container)
                 trabalhou = executar_um(db, provider, unidade)
         except SQLAlchemyError as exc:
             # Base de dados em baixo ou migrações ainda por correr: os jobs esperam.
-            log.warning(json.dumps({"componente": "worker", "evento": "bd_indisponivel",
-                                    "erro": type(exc).__name__}))
+            _registar(logging.WARNING, "bd_indisponivel", erro=type(exc).__name__)
             trabalhou = False
-        except Exception:
+        except Exception as exc:
             # Um erro inesperado num job não pode parar a publicação dos outros.
-            log.exception(json.dumps({"componente": "worker", "evento": "erro_inesperado"}))
+            _registar(logging.ERROR, "erro_inesperado", erro=type(exc).__name__,
+                      detalhe=traceback.format_exc())
             trabalhou = False
         if not trabalhou:
             time.sleep(INTERVALO_S)

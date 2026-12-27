@@ -41,6 +41,7 @@ class EstadoSyncReuniao(str, enum.Enum):
     pendente = "pendente"
     sincronizada = "sincronizada"
     alternativo = "alternativo"
+    # US-31: o serviço responde, mas não publicou esta reunião.
     degradado = "degradado"
 
 

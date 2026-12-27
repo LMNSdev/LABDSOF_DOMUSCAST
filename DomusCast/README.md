@@ -80,7 +80,20 @@ Invoke-RestMethod http://localhost:8001/calendars/condominio<id>/events         
 docker logs domuscast-worker-calendario-1                                        # tentativas e falhas (JSON)
 ```
 
-Cada falha conta como uma tentativa. O Worker volta a tentar ao fim de 1, 2, 4 e 8 minutos (com `429`, espera pelo menos o `Retry-After`); à 5.ª falha a reunião fica `alternativo`. Para uma demonstração em segundos, arranca com `$env:WORKER_BACKOFF_UNIDADE_S = "1"; docker compose up --build`. Na VM, o simulador não tem porta publicada: `docker compose -f docker-compose.prod.yml exec calendario python -c "import httpx; print(httpx.post('http://localhost:8001/_chaos', json={'modo': 'indisponivel'}).json())"`.
+Cada falha conta como uma tentativa. O Worker volta a tentar ao fim de 1, 2, 4 e 8 minutos (com `429`, espera pelo menos o `Retry-After`); à 5.ª falha, se o serviço está em baixo ou atrasado, a reunião fica `alternativo` e, enquanto não acontecer, volta a ser tentada de hora a hora (US-31). Se o serviço respondeu mas não a publicou, fica `degradado`, sem o aviso geral na app: com `incompleto` ou `invalido` também volta a ser tentada de hora a hora; com um pedido recusado (`400` ou `422`) não. Um `401`, `403` ou `404` conta como serviço em baixo. Assim que uma publicação resulta, as outras por publicar são tentadas logo, exceto as que receberam `429` ou um pedido recusado. Para uma demonstração em segundos, arranca com `$env:WORKER_BACKOFF_UNIDADE_S = "1"; docker compose up --build`. Na VM, o simulador não tem porta publicada: `docker compose -f docker-compose.prod.yml exec calendario python -c "import httpx; print(httpx.post('http://localhost:8001/_chaos', json={'modo': 'indisponivel'}).json())"`.
+
+#### IA: provocar falhas (US-31)
+
+O simulador também imita os pedidos à OpenAI em `/ia`, com o mesmo `/_chaos`. Para demonstrar a IA em baixo sem usar a OpenAI, com as esperas em segundos:
+
+```powershell
+$env:OPENAI_BASE_URL = "http://calendario:8001/ia"; $env:OPENAI_API_KEY = "demo"; $env:WORKER_BACKOFF_UNIDADE_S = "1"
+docker compose up --build
+Invoke-RestMethod -Method Post http://localhost:8001/_chaos -ContentType 'application/json' -Body '{"modo":"indisponivel"}'
+docker logs domuscast-worker-1     # tentativa_falhou e transcricao_falhou, com "componente": "ia"
+```
+
+No modo `ok`, o simulador devolve sempre a mesma transcrição e o mesmo rascunho, identificados como simulados. Com a unidade a 1 segundo, a nova tentativa de hora a hora do calendário passa a 60 segundos. Para voltar à OpenAI, remove as três variáveis e volta a arrancar.
 
 #### Dashboard operacional (T-05)
 
@@ -103,7 +116,7 @@ Com a stack a correr, o dashboard abre em http://localhost:3000, sem login e só
 | `POST /reunioes/{id}/ata/audio` | Enviar áudio para transcrição assíncrona (administrador; MP3, M4A ou WAV até 200 MB) |
 | `POST /reunioes/{id}/ata/repetir` | Repetir uma transcrição falhada com o áudio já guardado, sem novo upload |
 | `GET /reunioes/{id}/ata` | Consultar a ata: o administrador vê o estado, a transcrição e o rascunho; o residente só recebe a ata aprovada (US-24) |
-| `PUT /reunioes/{id}/ata` | Guardar o rascunho sem o publicar (administrador, US-24); sem ata, ou com a transcrição falhada, cria ou converte a ata em manual (US-25) |
+| `PUT /reunioes/{id}/ata` | Guardar o rascunho sem o publicar (administrador, US-24); sem ata, ou com a transcrição falhada, cria ou converte a ata em manual (US-25), também entre tentativas da IA depois da primeira falha (US-31) |
 | `POST /reunioes/{id}/ata/aprovar` | Publicar o rascunho guardado e registar quem aprovou (administrador, US-24 e US-25) |
 | `GET /reunioes/{id}/ata/audio` | Consultar o áudio original antes da aprovação (administrador) |
 | `GET  /docs` | Documentação interativa (Swagger UI) |
@@ -366,7 +379,7 @@ docs/                              ← Documentação do projeto (Sprint A, back
 | `GET /health` | Verifica ligação à BD; devolve `{"status":"ok","db":"ok"}` ou 503 em modo degradado |
 | `GET /metrics` | T-07: métricas Prometheus (`pedidos_total{metodo, rota, codigo}`, `pedido_duracao_segundos{metodo, rota}`, `erros_total`). Os workers têm o seu na porta do `/health`, com as mesmas métricas e o tipo de job em `tipo`: o do calendário em `:8082/metrics` (`jobs_pendentes`, `jobs_falhados_total`, `job_duracao_segundos`, `integracao_falhas_total{provider, motivo}`) e o da transcrição em `:8081/metrics` (`jobs_pendentes`, `jobs_falhados_total`, `job_duracao_segundos`, `job_pendente_mais_antigo_segundos`). Só na rede interna: o Caddy responde 404 a `/metrics` |
 | Logs | T-07: uma linha JSON por pedido em stdout (`timestamp`, `nivel`, `componente`, `request_id`, `metodo`, `rota` com o modelo e não o caminho, `status`, `duracao_ms`, `identidade_id` ou `administrador_id`), sem nomes, tokens nem query string; exceções não tratadas com stack trace. O `X-Request-ID` da app é reutilizado se for válido. Ver com `docker compose logs -f api` |
-| Worker do calendário (`python -m app.worker.calendario`) | US-28: consome o job `publicar_calendario` criado por `POST /reunioes` e publica a reunião no simulador com o id `domuscast<reuniao_id>` (repetir não duplica o evento: `409` conta como já publicado); timeout de 10 s, 5 tentativas com esperas de 1, 2, 4 e 8 min, `Retry-After` respeitado; `estado_sync` passa a `sincronizada` ou, à 5.ª falha, a `alternativo` |
+| Worker do calendário (`python -m app.worker.calendario`) | US-28: consome o job `publicar_calendario` criado por `POST /reunioes` e publica a reunião no simulador com o id `domuscast<reuniao_id>` (repetir não duplica o evento: `409` conta como já publicado); timeout de 10 s, 5 tentativas com esperas de 1, 2, 4 e 8 min, `Retry-After` respeitado; `estado_sync` passa a `sincronizada` ou, à 5.ª falha, a `alternativo` (serviço em baixo) ou `degradado` (o serviço respondeu mas não a publicou) |
 | `GET /reunioes?desde=` | US-28: devolve as reuniões criadas ou alteradas desde essa data (`reuniao.atualizado_em`, migração `0008`), para a app ver a mudança de `estado_sync` |
 | Migrações Alembic | `0001_initial` - cria tabela `reporte` + enum `estado_reporte` no PostgreSQL |
 | Swagger UI | Documentação interativa automática em `/docs` |

@@ -65,7 +65,8 @@ class ReunioesScreen extends StatelessWidget {
           credencial: credencial,
           condominioId: condominioId,
           cache: cache,
-          fila: fila);
+          fila: fila,
+          ativo: ativo);
     }
     final credencialResidente = this.credencialResidente;
     if (api != null && credencialResidente != null) {
@@ -110,6 +111,8 @@ String formatarReuniao(String iso) {
 String estadoPublicacao(String? estado) => switch (estado) {
       'sincronizada' => 'Sincronizada com o calendário',
       'alternativo' => 'Serviço externo indisponível. Disponível no feed iCal.',
+      'degradado' =>
+        'O serviço de calendário não publicou esta reunião. Disponível no feed iCal.',
       _ => 'Publicação pendente',
     };
 
@@ -117,8 +120,21 @@ String estadoPublicacao(String? estado) => switch (estado) {
 /// ser pedida com este intervalo.
 const intervaloAtualizacao = Duration(seconds: 30);
 
+/// US-31: aviso no topo enquanto houver reuniões futuras por publicar.
+const kAvisoCalendarioIndisponivel =
+    'Calendário externo indisponível. As reuniões continuam no feed iCal e a '
+    'publicação volta a ser tentada automaticamente.';
+
+/// US-31: lido pelo TalkBack quando o aviso desaparece, o que não se ouve.
+const kAnuncioCalendarioDisponivel =
+    'O calendário externo voltou a estar disponível. As reuniões estão sincronizadas.';
+
+/// O mesmo anúncio, se o serviço responde mas não publicou alguma das reuniões futuras.
+const kAnuncioCalendarioComFalhas =
+    'O calendário externo voltou a estar disponível.';
+
 bool _publicacaoPendente(Map<String, dynamic> r) =>
-    !const {'sincronizada', 'alternativo'}.contains(r['estado_sync']);
+    !const {'sincronizada', 'alternativo', 'degradado'}.contains(r['estado_sync']);
 
 class _ReunioesAdmin extends StatefulWidget {
   final ApiService api;
@@ -128,13 +144,15 @@ class _ReunioesAdmin extends StatefulWidget {
   final int? condominioId;
   final CacheReunioes? cache;
   final FilaLocal? fila;
+  final ValueListenable<bool>? ativo;
 
   const _ReunioesAdmin(
       {required this.api,
       required this.credencial,
       this.condominioId,
       this.cache,
-      this.fila});
+      this.fila,
+      this.ativo});
 
   @override
   State<_ReunioesAdmin> createState() => _ReunioesAdminState();
@@ -152,6 +170,9 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
   /// A API não respondeu e a lista vem do telemóvel (ecrã 4 do wireframe).
   bool _guardadas = false;
   Timer? _atualizacao;
+
+  /// O calendário recuperou, mas o anúncio espera que não haja reuniões pendentes.
+  bool _recuperacaoPorAnunciar = false;
 
   /// Em segundo plano não se pede a lista; ao voltar, pede-se logo.
   bool _pausada = false;
@@ -202,12 +223,23 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
         incluirPassadas: incluirPassadas,
       );
       if (!atual()) return;
+      final porPublicar = _porPublicar.map((r) => r['id']).toSet();
       setState(() {
         _reunioes = reunioes;
         _guardadas = false;
         _erro = null;
         _aCarregar = false;
       });
+      if (_calendarioIndisponivel) {
+        _recuperacaoPorAnunciar = false;
+      } else if (silencioso &&
+          // O aviso também desaparece quando a hora da reunião passa sem ela ter
+          // sido publicada, e isso não é uma recuperação.
+          reunioes.any((r) =>
+              porPublicar.contains(r['id']) && r['estado_sync'] != 'alternativo')) {
+        _recuperacaoPorAnunciar = true;
+      }
+      if (_recuperacaoPorAnunciar) _anunciarRecuperacao();
       final condominio = widget.condominioId;
       // A cache é a lista das próximas reuniões que se mostra sem API; com as
       // passadas, as assembleias antigas apareceriam como se ainda fossem acontecer.
@@ -234,10 +266,28 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
     }
     if (atual() &&
         !_pausada &&
-        (_guardadas || _reunioes.any(_publicacaoPendente))) {
+        (_guardadas ||
+            _calendarioIndisponivel ||
+            _reunioes.any(_publicacaoPendente))) {
       _atualizacao =
           Timer(intervaloAtualizacao, () => _carregar(silencioso: true));
     }
+  }
+
+  /// Só com o separador à vista. Com uma reunião ainda pendente, espera pela
+  /// atualização seguinte.
+  void _anunciarRecuperacao() {
+    final futuras = _reunioes.where((r) => !_jaAconteceu(r));
+    if (futuras.any(_publicacaoPendente)) return;
+    _recuperacaoPorAnunciar = false;
+    if (!(widget.ativo?.value ?? true)) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    unawaited(SemanticsService.sendAnnouncement(
+        View.of(context),
+        futuras.any((r) => r['estado_sync'] == 'degradado')
+            ? kAnuncioCalendarioComFalhas
+            : kAnuncioCalendarioDisponivel,
+        TextDirection.ltr));
   }
 
   Future<void> _semApi() async {
@@ -305,6 +355,14 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
   bool _jaAconteceu(Map<String, dynamic> reuniao) =>
       DateTime.parse(reuniao['data_hora'] as String).isBefore(DateTime.now());
 
+  /// US-31: só contam as reuniões futuras, as únicas que o Worker volta a tentar.
+  /// Com a lista guardada no telemóvel, o estado pode já não ser o atual.
+  Iterable<Map<String, dynamic>> get _porPublicar => _guardadas
+      ? const []
+      : _reunioes.where((r) => r['estado_sync'] == 'alternativo' && !_jaAconteceu(r));
+
+  bool get _calendarioIndisponivel => _porPublicar.isNotEmpty;
+
   Future<void> _abrirAta(Map<String, dynamic> reuniao) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => AtaScreen(
@@ -333,7 +391,7 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
   Widget _estado(String? estado) => switch (estado) {
         'sincronizada' => _caixa(Icons.event_available,
             estadoPublicacao(estado), sucessoFundo, sucessoTexto),
-        'alternativo' => _caixa(Icons.warning_amber_rounded,
+        'alternativo' || 'degradado' => _caixa(Icons.warning_amber_rounded,
             estadoPublicacao(estado), avisoFundo, avisoTexto),
         _ => _caixa(
             Icons.schedule, estadoPublicacao(estado), avisoFundo, avisoTexto),
@@ -391,8 +449,21 @@ class _ReunioesAdminState extends State<_ReunioesAdmin>
                   avisoTexto,
                 ),
               ),
+            if (_calendarioIndisponivel)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Semantics(
+                  container: true,
+                  liveRegion: true,
+                  child: _caixa(Icons.warning_amber_rounded,
+                      kAvisoCalendarioIndisponivel, avisoFundo, avisoTexto),
+                ),
+              ),
             for (final r in _reunioes)
               Card(
+                // Sem chave, o TalkBack perde o foco do cartão quando o aviso
+                // acima aparece ou desaparece.
+                key: ValueKey(r['id']),
                 margin: const EdgeInsets.only(bottom: 10),
                 child: InkWell(
                   onTap: _jaAconteceu(r) ? () => _abrirAta(r) : null,
