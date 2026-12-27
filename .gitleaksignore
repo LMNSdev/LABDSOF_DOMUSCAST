@@ -3,3 +3,6 @@
 # O texto foi corrigido no commit seguinte; estas linhas só ignoram esse commit.
 9cb4f1d2cb3f3ea12a6f5b03caa00f0e28640624:docs/sprintB/us-15.md:generic-api-key:34
 9cb4f1d2cb3f3ea12a6f5b03caa00f0e28640624:docs/sprintB/us-15.md:generic-api-key:35
+# O mesmo falso positivo na página da US-19 ("API:" seguido do nome de um teste). O texto
+# passou a dizer "pytest:" no commit seguinte; esta linha só ignora esse commit.
+c86cccc478e4ac74ebb5be3197d681767fe6501a:docs/sprintC/us/us-19.md:generic-api-key:37
