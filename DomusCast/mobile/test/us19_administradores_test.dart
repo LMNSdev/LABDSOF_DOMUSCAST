@@ -124,6 +124,22 @@ void main() {
       expect(find.textContaining('Envie-o só a quem confia.'), findsOneWidget);
     });
 
+    testWidgets('ao voltar do código, a lista é atualizada', (tester) async {
+      final s = _Servidor();
+      await tester.pumpWidget(_app(AdministradoresScreen(api: s.api, sessao: _sessao)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Convidar administrador'));
+      await tester.pumpAndSettle();
+      s.admins = [
+        ...s.admins,
+        {'id': 3, 'nome': 'Paula', 'criado_em': '2026-12-27T10:00:00Z', 'eu': false},
+      ];
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Paula'), findsOneWidget);
+      expect(s.pedidos.where((p) => p == 'GET /condominios/7/administradores'), hasLength(2));
+    });
+
     testWidgets('409 do limite mostra a mensagem', (tester) async {
       final s = _Servidor()..estadoConvite = 409;
       await tester.pumpWidget(_app(AdministradoresScreen(api: s.api, sessao: _sessao)));

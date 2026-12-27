@@ -86,6 +86,8 @@ class _AdministradoresScreenState extends State<AdministradoresScreen> {
           nomeCondominio: widget.sessao.nomeCondominio,
         ),
       ));
+      // Quem recebeu o código pode já ter entrado enquanto o ecrã estava aberto.
+      if (mounted) await _carregar();
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _erro = e.codigo == 'limite_administradores'
