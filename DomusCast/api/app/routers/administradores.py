@@ -1,4 +1,4 @@
-"""US-19: vários administradores no mesmo condomínio, por convite.
+"""US-19 e US-30: vários administradores no mesmo condomínio, por convite, e remover quem sai.
 
 Um administrador gera um código de convite (8 caracteres, 48 h, uso único) e quem o
 recebe entra como administrador do mesmo condomínio, com as mesmas permissões. Só o
@@ -8,19 +8,24 @@ vê na resposta que o gera.
 Código errado, expirado ou já usado dá sempre o mesmo `404 convite_invalido` (TM-01).
 Só as tentativas falhadas contam para o limite por IP, porque os vizinhos partilham o
 IP do prédio (a mesma razão da US-15).
+
+US-30: qualquer administrador remove outro ou a si próprio, exceto o último. A credencial
+removida deixa de ser aceite em qualquer pedido (401), porque `utilizador_atual` só
+procura administradores com `removido_em` nulo.
 """
 
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from .. import models, rate_limit, schemas
 from ..database import get_db
-from ..erros import ErroApi
+from ..erros import ErroApi, indisponivel
 from ..security import admin_do_pedido, gerar_token, hash_token
 
 router = APIRouter()
@@ -34,6 +39,7 @@ CONVITES_INVALIDOS_POR_IP = 20
 JANELA_S = 3600
 MENSAGEM_LIMITE = "O condomínio já tem 5 administradores."
 MENSAGEM_CONVITE_INVALIDO = "Código inválido ou expirado. Peça um novo ao administrador."
+MENSAGEM_ULTIMO = "Não pode remover o último administrador do condomínio."
 
 
 def gerar_codigo() -> str:
@@ -175,3 +181,38 @@ def entrar_com_convite(
         condominio_nome=novo.condominio.nome,
         credencial=credencial,
     )
+
+
+@router.delete("/administradores/{administrador_id}", status_code=204)
+def remover_administrador(
+    administrador_id: int,
+    admin: Annotated[models.Administrador, Depends(admin_do_pedido)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """US-30: remove um administrador do mesmo condomínio, também o próprio.
+
+    As linhas `administrador` do condomínio ficam bloqueadas antes de contar os ativos:
+    com dois administradores a removerem-se um ao outro ao mesmo tempo, o segundo pedido
+    espera pelo primeiro, conta só um e recebe 409. O condomínio nunca fica sem nenhum.
+    404 se não existir, já foi removido ou é de outro condomínio (não revela qual).
+    """
+    try:
+        ativos = n_ativos(db, admin.condominio_id, bloquear=True)
+        alvo = (
+            _ativos(db, admin.condominio_id)
+            .filter(models.Administrador.id == administrador_id)
+            .first()
+        )
+        if alvo is None:
+            db.rollback()
+            raise ErroApi(404, "nao_encontrado", "Administrador não encontrado.")
+        if ativos <= 1:
+            db.rollback()
+            raise ErroApi(409, "ultimo_administrador", MENSAGEM_ULTIMO)
+        alvo.removido_em = datetime.now(timezone.utc)
+        alvo.removido_por = admin.id
+        db.commit()
+    except OperationalError as exc:
+        db.rollback()
+        raise indisponivel() from exc
+    return Response(status_code=204)

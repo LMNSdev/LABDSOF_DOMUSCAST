@@ -105,6 +105,8 @@ class Administrador(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     removido_em = Column(DateTime(timezone=True), nullable=True)
+    # US-30: quem removeu (outro administrador ou o próprio).
+    removido_por = Column(Integer, ForeignKey("administrador.id"), nullable=True)
 
     condominio = relationship("Condominio", back_populates="administradores")
     convites = relationship(
