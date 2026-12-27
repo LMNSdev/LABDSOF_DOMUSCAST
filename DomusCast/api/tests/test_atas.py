@@ -42,6 +42,7 @@ CAMPOS_ADMIN = {
     "texto_aprovado",
     "aprovada_em",
     "aprovada_por",
+    "aprovada_por_nome",
 }
 CAMPOS_PUBLICOS = {"reuniao_id", "origem", "texto_aprovado", "aprovada_em"}
 # Limite do texto da ata. Escrito à mão de propósito:

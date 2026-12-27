@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError, OperationalError
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, joinedload, object_session, selectinload
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -537,12 +537,31 @@ def marcar_duplicado(
     return _detalhe(_reporte_do_condominio(db, reporte_id, admin), admin)
 
 
+def _nomes_admins(
+    reporte: models.Reporte, quem: models.Administrador | models.Identidade
+) -> dict[int, str]:
+    """US-19: nome de cada administrador do histórico; os residentes só veem "administração"."""
+    if not isinstance(quem, models.Administrador):
+        return {}
+    ids = {h.autor_id for h in reporte.historico if h.autor_tipo == "administrador" and h.autor_id}
+    if not ids:
+        return {}
+    session = object_session(reporte)
+    linhas = session.query(models.Administrador.id, models.Administrador.nome).filter(
+        models.Administrador.id.in_(ids),
+        models.Administrador.condominio_id == reporte.condominio_id,
+    )
+    return dict(linhas.all())
+
+
 def _detalhe(
     reporte: models.Reporte, quem: models.Administrador | models.Identidade
 ) -> schemas.ReporteDetalheOut:
+    nomes = _nomes_admins(reporte, quem)
     historico = [schemas.ReporteHistoricoOut.model_validate({
         "estado_anterior": h.estado_anterior, "estado_novo": h.estado_novo,
         "nota": h.nota, "autor_tipo": h.autor_tipo, "criado_em": h.criado_em,
+        "autor_nome": nomes.get(h.autor_id) if h.autor_tipo == "administrador" else None,
     }) for h in sorted(reporte.historico, key=lambda h: (h.criado_em, h.id))]
     if not any(h.estado_anterior is None for h in historico):
         historico.insert(0, schemas.ReporteHistoricoOut(

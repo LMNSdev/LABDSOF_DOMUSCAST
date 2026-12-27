@@ -143,6 +143,8 @@ def _resposta(ata: models.Ata, db: Session) -> dict:
         "texto_aprovado": ata.texto_aprovado,
         "aprovada_em": ata.aprovada_em,
         "aprovada_por": ata.aprovada_por,
+        "aprovada_por_nome": db.get(models.Administrador, ata.aprovada_por).nome
+        if ata.aprovada_por else None,
     }
 
 
