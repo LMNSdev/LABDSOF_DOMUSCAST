@@ -47,10 +47,6 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
   bool _refreshing = false;
   Timer? _timer;
 
-  /// Confirmação depois de a API guardar uma alteração (US-05, ecrã 3) ou uma
-  /// marcação como duplicado (US-22, ecrã 4). Nunca aparece sem confirmação.
-  String? _confirmacao;
-
   /// «Atualizar reporte» está aberto por cima deste ecrã.
   bool _formularioAberto = false;
 
@@ -179,15 +175,15 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
   /// confirmou, mostra logo o reporte devolvido e a [confirmacao]. Sem
   /// confirmação, volta a carregar o detalhe.
   ///
-  /// Com [emBarra], a confirmação aparece numa barra no fundo do ecrã em vez de
-  /// ficar por baixo do histórico, onde uma foto a pode deixar fora do ecrã.
-  Future<void> _abrirAcao(Widget ecra, String confirmacao, {bool emBarra = false}) async {
+  /// A confirmação aparece numa barra no fundo do ecrã: por baixo do histórico,
+  /// uma foto podia deixá-la fora do ecrã e o TalkBack não a anunciava.
+  Future<void> _abrirAcao(Widget ecra, String confirmacao) async {
     _timer?.cancel();
     _timer = null;
     _formularioAberto = true;
     // A confirmação anterior deixa de valer: só volta a aparecer se a API
     // confirmar esta nova ação.
-    setState(() => _confirmacao = null);
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     final resultado = await Navigator.of(context).push<Object>(
       MaterialPageRoute(builder: (_) => ecra),
     );
@@ -198,15 +194,10 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
       await _load();
       return;
     }
-    setState(() {
-      _reporte = resultado;
-      _confirmacao = emBarra ? null : confirmacao;
-    });
-    if (emBarra) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(confirmacao), duration: const Duration(seconds: 6)));
-    }
+    setState(() => _reporte = resultado);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(confirmacao), duration: const Duration(seconds: 6)));
   }
 
   /// US-05: «Atualizar reporte».
@@ -241,7 +232,6 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
     ocultar
         ? 'Reporte ocultado. Os residentes deixaram de o ver.'
         : 'Reporte reposto. Os residentes voltam a vê-lo.',
-    emBarra: true,
   );
 
   /// US-22: abre o original de um duplicado.
@@ -473,14 +463,8 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
                         : _data(item['criado_em']),
                     nota: item['nota'] as String?,
                   ),
-                if (_confirmacao != null)
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(_confirmacao!, style: _secundario),
-                  ),
                 if (acoesAdmin) ...[
-                  // US-32: em qualquer estado, também num reporte Resolvido. Depois da
-                  // confirmação, para não a empurrar para fora do ecrã.
+                  // US-32: em qualquer estado, também num reporte Resolvido.
                   const SizedBox(height: 16),
                   OutlinedButton(
                     onPressed: () => _ocultar(!oculto),

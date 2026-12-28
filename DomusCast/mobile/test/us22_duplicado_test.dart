@@ -72,6 +72,7 @@ Future<void> escolherOriginal(WidgetTester tester, String titulo) async {
 
 void main() {
   testWidgets('administrador escolhe o original, confirma e vê a ligação', (tester) async {
+    final semantics = tester.ensureSemantics();
     final pedidos = <http.Request>[];
     final api = ApiService(
       baseUrl: 'http://api.test',
@@ -122,6 +123,15 @@ void main() {
     expect(find.text('Reporte duplicado do #104'), findsOneWidget);
     expect(find.textContaining('Reporte marcado como duplicado'), findsOneWidget);
     expect(find.text('Marcar como duplicado'), findsNothing);
+
+    // Num ecrã baixo, a confirmação continua visível e é anunciada.
+    tester.view.physicalSize = const Size(2400, 1200);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pump();
+    final confirmacao = find.textContaining('Reporte marcado como duplicado');
+    expect(confirmacao.hitTestable(), findsOneWidget);
+    expect(tester.getSemantics(confirmacao), isSemantics(isLiveRegion: true));
+    semantics.dispose();
   });
 
   testWidgets('pesquisa por texto e por número', (tester) async {
