@@ -562,6 +562,11 @@ class _ReportesListScreenState extends State<ReportesListScreen>
                 'Criado: $data · Atualizado: $atualizacao',
                 style: const TextStyle(fontSize: 12, color: Colors.grey),
               ),
+              if (r['oculto'] == true) ...[
+                // US-32: só o administrador recebe reportes ocultos.
+                const SizedBox(height: 8),
+                const OcultoBadge(),
+              ],
               if (r['duplicado_de_id'] != null) ...[
                 // US-22: a ligação ao original, no mesmo estilo do detalhe, mas
                 // discreta; o original abre-se a partir do detalhe deste reporte.

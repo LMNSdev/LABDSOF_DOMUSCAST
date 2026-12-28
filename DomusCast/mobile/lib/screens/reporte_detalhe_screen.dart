@@ -7,6 +7,7 @@ import '../services/api_service.dart';
 import '../widgets/estado_badge.dart';
 import 'marcar_duplicado_screen.dart';
 import 'mudar_estado_screen.dart';
+import 'ocultar_reporte_screen.dart';
 
 class ReporteDetalheScreen extends StatefulWidget {
   final ApiService api;
@@ -14,7 +15,7 @@ class ReporteDetalheScreen extends StatefulWidget {
   final int reporteId;
   final VoidCallback? onAcessoRemovido;
 
-  /// US-05: só o administrador vê «Mudar estado».
+  /// US-05: só o administrador vê «Mudar estado» e as outras ações (US-22, US-32).
   final bool podeMudarEstado;
 
   /// US-18: o reporte tal como veio na lista (talvez a guardada). Sem ligação,
@@ -133,6 +134,19 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
         widget.onAcessoRemovido!();
         return;
       }
+      if (e.statusCode == 404) {
+        // US-32: o administrador pode ocultar o reporte com o detalhe aberto. Os
+        // dados e a foto saem do ecrã, em vez de ficarem como «sem ligação».
+        setState(() {
+          _reporte = null;
+          _foto = null;
+          _fotoCarregadaUrl = null;
+          _fotoAltCarregado = null;
+          _erro = 'Este reporte já não está disponível.';
+          _loading = false;
+        });
+        return;
+      }
       if (_reporte != null && e.statusCode != 401) {
         _avisarFalha();
         return;
@@ -141,8 +155,6 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
       setState(() {
         _erro = e.statusCode == 401
             ? 'A sua sessão já não é válida.'
-            : e.statusCode == 404
-            ? 'Reporte não encontrado.'
             : 'Não foi possível carregar o reporte. Verifique a ligação.';
         _loading = false;
       });
@@ -163,7 +175,7 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
     }
   }
 
-  /// Abre um ecrã de ação do administrador (US-05 ou US-22) e, se a API
+  /// Abre um ecrã de ação do administrador (US-05, US-22 ou US-32) e, se a API
   /// confirmou, mostra logo o reporte devolvido e a [confirmacao]. Sem
   /// confirmação, volta a carregar o detalhe.
   Future<void> _abrirAcao(Widget ecra, String confirmacao) async {
@@ -208,6 +220,19 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
       reporte: reporte,
     ),
     'Reporte marcado como duplicado. O autor passou a co-reporter do original.',
+  );
+
+  /// US-32: ocultar ou repor, com o motivo.
+  Future<void> _ocultar(bool ocultar) => _abrirAcao(
+    OcultarReporteScreen(
+      api: widget.api,
+      credencial: widget.credencial!,
+      reporteId: widget.reporteId,
+      ocultar: ocultar,
+    ),
+    ocultar
+        ? 'Reporte ocultado. Os residentes deixaram de o ver.'
+        : 'Reporte reposto. Os residentes voltam a vê-lo.',
   );
 
   /// US-22: abre o original de um duplicado.
@@ -263,6 +288,13 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
     _ => 'Aberto',
   };
 
+  /// US-32: ocultar e repor não mudam o estado; a entrada mostra a ação.
+  String _tituloHistorico(Map<String, dynamic> item) => switch (item['acao']) {
+    'ocultado' => 'Ocultado',
+    'reposto' => 'Reposto',
+    _ => _estado(item['estado_novo']),
+  };
+
   String _autor(Map<String, dynamic> r) {
     if (r['meu'] == true) return 'O meu reporte';
     if (r['autor_removido'] == true) {
@@ -278,6 +310,8 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
   @override
   Widget build(BuildContext context) {
     final r = _reporte;
+    final oculto = r?['oculto'] == true;
+    final acoesAdmin = !_daLista && widget.podeMudarEstado && widget.credencial != null;
     return Scaffold(
       appBar: AppBar(title: Text('Reporte #${widget.reporteId}')),
       body: _loading
@@ -310,7 +344,14 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
                 const SizedBox(height: 12),
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: EstadoBadge(r['estado'] as String?, tamanho: 14),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      EstadoBadge(r['estado'] as String?, tamanho: 14),
+                      if (oculto) const OcultoBadge(tamanho: 14),
+                    ],
+                  ),
                 ),
                 if (r['duplicado_de_id'] != null) ...[
                   const SizedBox(height: 8),
@@ -415,7 +456,7 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
                 for (final item
                     in (r['historico'] as List<dynamic>? ?? []).reversed)
                   _EntradaHistorico(
-                    estado: _estado((item as Map<String, dynamic>)['estado_novo']),
+                    titulo: _tituloHistorico(item as Map<String, dynamic>),
                     quando: item['estado_anterior'] == null &&
                             item['autor_tipo'] == 'sistema'
                         ? '${_data(item['criado_em'])}, estado inicial'
@@ -427,13 +468,23 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
                     liveRegion: true,
                     child: Text(_confirmacao!, style: _secundario),
                   ),
+                if (acoesAdmin) ...[
+                  // US-32: em qualquer estado, também num reporte Resolvido. Depois da
+                  // confirmação, para não a empurrar para fora do ecrã.
+                  const SizedBox(height: 16),
+                  OutlinedButton(
+                    onPressed: () => _ocultar(!oculto),
+                    style: _estiloSecundario,
+                    child: Text(oculto ? 'Repor reporte' : 'Ocultar reporte'),
+                  ),
+                ],
               ],
             ),
       bottomNavigationBar: r != null &&
               _erro == null &&
-              !_daLista &&
-              widget.podeMudarEstado &&
-              widget.credencial != null &&
+              acoesAdmin &&
+              // Enquanto está oculto, a única ação é «Repor reporte» (US-32, ecrã 3).
+              !oculto &&
               proximoEstado(r['estado'] as String?) != null
           ? SafeArea(
               // Ações do administrador, fixas no fundo, enquanto o reporte não
@@ -451,10 +502,7 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
                     const SizedBox(height: 10),
                     OutlinedButton(
                       onPressed: () => _marcarDuplicado(r),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
+                      style: _estiloSecundario,
                       child: const Text('Marcar como duplicado'),
                     ),
                   ],
@@ -468,15 +516,20 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
 
 const _secundario = TextStyle(fontSize: 13, color: Color(0xFF5F6B7A));
 
+final _estiloSecundario = OutlinedButton.styleFrom(
+  padding: const EdgeInsets.symmetric(vertical: 16),
+  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+);
+
 /// Uma entrada do histórico com a linha à esquerda do wireframe (ecrãs 1 e 3).
-/// O TalkBack lê o estado, a data e a nota de uma só vez.
+/// O TalkBack lê o título (o estado, ou a ação da US-32), a data e a nota de uma só vez.
 class _EntradaHistorico extends StatelessWidget {
-  final String estado;
+  final String titulo;
   final String quando;
   final String? nota;
 
   const _EntradaHistorico({
-    required this.estado,
+    required this.titulo,
     required this.quando,
     this.nota,
   });
@@ -493,7 +546,7 @@ class _EntradaHistorico extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            estado,
+            titulo,
             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 2),

@@ -17,6 +17,10 @@ typedef ListaGuardada = ({List<Map<String, dynamic>> reportes, DateTime recebida
 ///
 /// A cache é só uma alternativa: nunca lança erros. Se o armazenamento local
 /// falhar, [guardar] e [apagarSessao] não fazem nada e [ler] devolve `null`.
+///
+/// US-32: a lista sem filtros traz todos os reportes que a sessão pode ver. Ao
+/// guardá-la, os que já não estão nela (ocultados) saem também das listas dos
+/// outros filtros, para não continuarem no telemóvel.
 abstract class CacheReportes {
   Future<void> guardar(String sessao, String filtro, String? estado,
       List<Map<String, dynamic>> reportes, DateTime recebidaEm);
@@ -26,6 +30,13 @@ abstract class CacheReportes {
 
   /// A identidade foi removida (401): deixa de ter acesso aos reportes.
   Future<void> apagarSessao(String sessao);
+}
+
+/// Os reportes de [lista] que continuam em [visiveis] (US-32).
+List<Map<String, dynamic>> _soVisiveis(
+    List<Map<String, dynamic>> lista, List<Map<String, dynamic>> visiveis) {
+  final ids = {for (final r in visiveis) r['id']};
+  return [for (final r in lista) if (ids.contains(r['id'])) r];
 }
 
 class SqliteCacheReportes implements CacheReportes {
@@ -68,17 +79,36 @@ class SqliteCacheReportes implements CacheReportes {
   Future<void> guardar(String sessao, String filtro, String? estado,
       List<Map<String, dynamic>> reportes, DateTime recebidaEm) async {
     try {
-      await (await _db).insert(
-        'ultima_lista',
-        {
-          'sessao': sessao,
-          'filtro': filtro,
-          'estado': estado ?? '',
-          'json': jsonEncode(reportes),
-          'recebida_em': recebidaEm.millisecondsSinceEpoch,
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await (await _db).transaction((txn) async {
+        await txn.insert(
+          'ultima_lista',
+          {
+            'sessao': sessao,
+            'filtro': filtro,
+            'estado': estado ?? '',
+            'json': jsonEncode(reportes),
+            'recebida_em': recebidaEm.millisecondsSinceEpoch,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        if (filtro != 'todos' || estado != null) return;
+        final outras = await txn.query(
+          'ultima_lista',
+          where: "sessao = ? AND NOT (filtro = 'todos' AND estado = '')",
+          whereArgs: [sessao],
+        );
+        for (final l in outras) {
+          final lista = (jsonDecode(l['json'] as String) as List<dynamic>).cast<Map<String, dynamic>>();
+          final filtrada = _soVisiveis(lista, reportes);
+          if (filtrada.length == lista.length) continue;
+          await txn.update(
+            'ultima_lista',
+            {'json': jsonEncode(filtrada)},
+            where: 'sessao = ? AND filtro = ? AND estado = ?',
+            whereArgs: [sessao, l['filtro'], l['estado']],
+          );
+        }
+      });
     } catch (_) {
       return;
     }
@@ -121,9 +151,14 @@ class MemoriaCacheReportes implements CacheReportes {
 
   @override
   Future<void> guardar(String sessao, String filtro, String? estado,
-          List<Map<String, dynamic>> reportes, DateTime recebidaEm) async =>
-      _listas[_chave(sessao, filtro, estado)] =
-          (reportes: List.of(reportes), recebidaEm: recebidaEm);
+          List<Map<String, dynamic>> reportes, DateTime recebidaEm) async {
+    _listas[_chave(sessao, filtro, estado)] =
+        (reportes: List.of(reportes), recebidaEm: recebidaEm);
+    if (filtro != 'todos' || estado != null) return;
+    _listas.updateAll((chave, l) => chave.startsWith('$sessao|')
+        ? (reportes: _soVisiveis(l.reportes, reportes), recebidaEm: l.recebidaEm)
+        : l);
+  }
 
   @override
   Future<ListaGuardada?> ler(String sessao, String filtro, String? estado) async =>

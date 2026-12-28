@@ -126,6 +126,26 @@ class ApiService {
     return _corpo(r, 200) as Map<String, dynamic>;
   }
 
+  /// US-32: o administrador oculta o reporte aos residentes, ou repõe-no, com um
+  /// motivo (1 a 500 caracteres). Devolve o detalhe atualizado.
+  /// Erros: 403 residente, 404 reporte de outro condomínio, 409 com `codigo`
+  /// `ja_oculto` ou `nao_oculto`, 422 motivo inválido, 503 base de dados.
+  Future<Map<String, dynamic>> ocultarReporte({
+    required String credencial,
+    required int reporteId,
+    required bool oculto,
+    required String motivo,
+  }) async {
+    final r = await _client
+        .put(
+          Uri.parse('$baseUrl/reportes/$reporteId/oculto'),
+          headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+          body: jsonEncode({'oculto': oculto, 'motivo': motivo}),
+        )
+        .timeout(timeoutMudarEstado);
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
   Future<Uint8List> getReporteFoto(int id, {String? credencial}) async {
     final r = await _client.get(
       Uri.parse('$baseUrl/reportes/$id/foto'),
