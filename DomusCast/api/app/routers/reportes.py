@@ -43,6 +43,21 @@ def _erro_validacao(mensagem: str) -> HTTPException:
     return HTTPException(status_code=422, detail=mensagem)
 
 
+def _nota_duplicado(original_id: int) -> str:
+    return f"Reporte duplicado do #{original_id}"
+
+
+def _original_escondido(
+    reporte: models.Reporte, quem: models.Administrador | models.Identidade
+) -> bool:
+    """US-32: o residente não fica a saber qual é o original enquanto este está oculto."""
+    return (
+        not isinstance(quem, models.Administrador)
+        and reporte.duplicado_de is not None
+        and reporte.duplicado_de.oculto_em is not None
+    )
+
+
 def _vista(
     reporte: models.Reporte, quem: models.Administrador | models.Identidade
 ) -> schemas.ReporteOut:
@@ -72,7 +87,7 @@ def _vista(
         fracao=fracao,
         meu=meu,
         autor_removido=autor_removido,
-        duplicado_de_id=reporte.duplicado_de_id,
+        duplicado_de_id=None if _original_escondido(reporte, quem) else reporte.duplicado_de_id,
         oculto=isinstance(quem, models.Administrador) and reporte.oculto_em is not None,
     )
 
@@ -319,7 +334,10 @@ def listar_reportes(
     if filtro == "meus" and isinstance(quem, models.Administrador):
         raise HTTPException(status_code=422, detail="O filtro 'meus' é só para residentes.")
     try:
-        query = db.query(models.Reporte).options(joinedload(models.Reporte.autor).joinedload(models.Identidade.fracao))
+        query = db.query(models.Reporte).options(
+            joinedload(models.Reporte.autor).joinedload(models.Identidade.fracao),
+            joinedload(models.Reporte.duplicado_de),
+        )
         query = query.filter(models.Reporte.condominio_id == condominio_id)
         if not isinstance(quem, models.Administrador):
             query = query.filter(models.Reporte.oculto_em.is_(None))
@@ -345,6 +363,7 @@ def _reporte_do_condominio(db: Session, reporte_id: int, quem: models.Administra
         reporte = (db.query(models.Reporte)
             .options(
                 joinedload(models.Reporte.autor).joinedload(models.Identidade.fracao),
+                joinedload(models.Reporte.duplicado_de),
                 joinedload(models.Reporte.historico),
                 selectinload(models.Reporte.seguidores)
                 .joinedload(models.ReporteSeguidor.identidade)
@@ -536,7 +555,7 @@ def marcar_duplicado(
         db.flush()
         if not registar_mudanca_estado(
             db, reporte.id, estado_anterior, models.EstadoReporte.resolvido,
-            f"Reporte duplicado do #{original.id}", admin,
+            _nota_duplicado(original.id), admin,
         ):
             # Só acontece sem bloqueio de linhas (SQLite): o estado mudou entretanto.
             db.rollback()
@@ -591,12 +610,20 @@ def _detalhe(
     reporte: models.Reporte, quem: models.Administrador | models.Identidade
 ) -> schemas.ReporteDetalheOut:
     ve_motivos = isinstance(quem, models.Administrador)
-    historico = [schemas.ReporteHistoricoOut.model_validate({
-        "acao": h.acao, "estado_anterior": h.estado_anterior, "estado_novo": h.estado_novo,
+    nota_escondida = _nota_duplicado(reporte.duplicado_de_id) if _original_escondido(reporte, quem) else None
+
+    def nota(h: models.ReporteHistorico) -> str | None:
         # US-32: o motivo pode identificar o terceiro que a ocultação protege. Depois
         # de repor, os residentes veem a ação, mas não o motivo.
-        "nota": h.nota if ve_motivos or h.acao == models.AcaoHistorico.estado else None,
-        "autor_tipo": h.autor_tipo, "criado_em": h.criado_em,
+        if not ve_motivos and h.acao != models.AcaoHistorico.estado:
+            return None
+        if nota_escondida is not None and h.nota == nota_escondida:
+            return "Reporte duplicado de outro reporte"
+        return h.nota
+
+    historico = [schemas.ReporteHistoricoOut.model_validate({
+        "acao": h.acao, "estado_anterior": h.estado_anterior, "estado_novo": h.estado_novo,
+        "nota": nota(h), "autor_tipo": h.autor_tipo, "criado_em": h.criado_em,
     }) for h in sorted(reporte.historico, key=lambda h: (h.criado_em, h.id))]
     if not any(h.estado_anterior is None for h in historico):
         historico.insert(0, schemas.ReporteHistoricoOut(

@@ -243,6 +243,31 @@ def test_falha_da_base_de_dados_devolve_503_sem_ocultar(client, db, monkeypatch)
     assert _estado_bd(db, reporte_id) == antes
 
 
+def test_duplicado_nao_revela_o_original_oculto_aos_residentes(client):
+    admin, marta, rui, original = _preparar(client)
+    repetido = reportar(client, rui, "Carro a tapar a saída").json()["id"]
+    assert client.post(
+        f"/reportes/{repetido}/duplicado", headers=auth(admin), json={"original_id": original}
+    ).status_code == 200
+
+    def ver(credencial):
+        detalhe = client.get(f"/reportes/{repetido}", headers=auth(credencial)).json()
+        lista = client.get("/reportes", headers=auth(credencial)).json()
+        na_lista = next(r for r in lista if r["id"] == repetido)["duplicado_de_id"]
+        return detalhe["estado"], detalhe["duplicado_de_id"], na_lista, detalhe["historico"][-1]["nota"]
+
+    com_ligacao = ("resolvido", original, original, f"Reporte duplicado do #{original}")
+    assert ver(rui) == com_ligacao
+
+    assert _ocultar(client, admin, original).status_code == 200
+    for residente in (marta, rui):
+        assert ver(residente) == ("resolvido", None, None, "Reporte duplicado de outro reporte")
+    assert ver(admin) == com_ligacao
+
+    assert _ocultar(client, admin, original, oculto=False).status_code == 200
+    assert ver(rui) == com_ligacao
+
+
 def test_residentes_nao_recebem_o_motivo(client):
     admin, marta, rui, reporte_id = _preparar(client)
     client.patch(

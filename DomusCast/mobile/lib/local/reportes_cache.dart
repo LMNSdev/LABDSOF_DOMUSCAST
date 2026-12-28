@@ -30,13 +30,9 @@ abstract class CacheReportes {
 
   /// A identidade foi removida (401): deixa de ter acesso aos reportes.
   Future<void> apagarSessao(String sessao);
-}
 
-/// Os reportes de [lista] que continuam em [visiveis] (US-32).
-List<Map<String, dynamic>> _soVisiveis(
-    List<Map<String, dynamic>> lista, List<Map<String, dynamic>> visiveis) {
-  final ids = {for (final r in visiveis) r['id']};
-  return [for (final r in lista) if (ids.contains(r['id'])) r];
+  /// US-32: tira um reporte que deixou de estar disponível de todas as listas da sessão.
+  Future<void> retirar(String sessao, int reporteId);
 }
 
 class SqliteCacheReportes implements CacheReportes {
@@ -92,25 +88,37 @@ class SqliteCacheReportes implements CacheReportes {
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
         if (filtro != 'todos' || estado != null) return;
-        final outras = await txn.query(
-          'ultima_lista',
-          where: "sessao = ? AND NOT (filtro = 'todos' AND estado = '')",
-          whereArgs: [sessao],
-        );
-        for (final l in outras) {
-          final lista = (jsonDecode(l['json'] as String) as List<dynamic>).cast<Map<String, dynamic>>();
-          final filtrada = _soVisiveis(lista, reportes);
-          if (filtrada.length == lista.length) continue;
-          await txn.update(
-            'ultima_lista',
-            {'json': jsonEncode(filtrada)},
-            where: 'sessao = ? AND filtro = ? AND estado = ?',
-            whereArgs: [sessao, l['filtro'], l['estado']],
-          );
-        }
+        final ids = {for (final r in reportes) r['id']};
+        await _filtrar(txn, sessao, (r) => ids.contains(r['id']));
       });
     } catch (_) {
       return;
+    }
+  }
+
+  @override
+  Future<void> retirar(String sessao, int reporteId) async {
+    try {
+      await (await _db).transaction((txn) => _filtrar(txn, sessao, (r) => r['id'] != reporteId));
+    } catch (_) {
+      return;
+    }
+  }
+
+  /// Deixa nas listas da sessão só os reportes que passam em [manter].
+  Future<void> _filtrar(
+      Transaction txn, String sessao, bool Function(Map<String, dynamic>) manter) async {
+    final linhas = await txn.query('ultima_lista', where: 'sessao = ?', whereArgs: [sessao]);
+    for (final l in linhas) {
+      final lista = (jsonDecode(l['json'] as String) as List<dynamic>).cast<Map<String, dynamic>>();
+      final filtrada = lista.where(manter).toList();
+      if (filtrada.length == lista.length) continue;
+      await txn.update(
+        'ultima_lista',
+        {'json': jsonEncode(filtrada)},
+        where: 'sessao = ? AND filtro = ? AND estado = ?',
+        whereArgs: [sessao, l['filtro'], l['estado']],
+      );
     }
   }
 
@@ -155,10 +163,18 @@ class MemoriaCacheReportes implements CacheReportes {
     _listas[_chave(sessao, filtro, estado)] =
         (reportes: List.of(reportes), recebidaEm: recebidaEm);
     if (filtro != 'todos' || estado != null) return;
-    _listas.updateAll((chave, l) => chave.startsWith('$sessao|')
-        ? (reportes: _soVisiveis(l.reportes, reportes), recebidaEm: l.recebidaEm)
-        : l);
+    final ids = {for (final r in reportes) r['id']};
+    _filtrar(sessao, (r) => ids.contains(r['id']));
   }
+
+  @override
+  Future<void> retirar(String sessao, int reporteId) async =>
+      _filtrar(sessao, (r) => r['id'] != reporteId);
+
+  void _filtrar(String sessao, bool Function(Map<String, dynamic>) manter) =>
+      _listas.updateAll((chave, l) => chave.startsWith('$sessao|')
+          ? (reportes: l.reportes.where(manter).toList(), recebidaEm: l.recebidaEm)
+          : l);
 
   @override
   Future<ListaGuardada?> ler(String sessao, String filtro, String? estado) async =>

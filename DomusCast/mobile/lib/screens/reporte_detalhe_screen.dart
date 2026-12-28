@@ -22,6 +22,10 @@ class ReporteDetalheScreen extends StatefulWidget {
   /// o detalhe mostra estes dados, sem o histórico, que não é guardado.
   final Map<String, dynamic>? reporteGuardado;
 
+  /// US-32: a API respondeu que o reporte já não está disponível; quem tiver
+  /// uma cópia (a lista) retira-a.
+  final void Function(int reporteId)? onIndisponivel;
+
   const ReporteDetalheScreen({
     super.key,
     required this.api,
@@ -30,6 +34,7 @@ class ReporteDetalheScreen extends StatefulWidget {
     this.onAcessoRemovido,
     this.podeMudarEstado = false,
     this.reporteGuardado,
+    this.onIndisponivel,
   });
 
   @override
@@ -45,6 +50,9 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
   String? _erro;
   bool _loading = true;
   bool _refreshing = false;
+
+  /// US-32: depois de um 404, a cópia da lista não volta ao ecrã sem ligação.
+  bool _indisponivel = false;
   Timer? _timer;
 
   /// «Atualizar reporte» está aberto por cima deste ecrã.
@@ -123,6 +131,7 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
         }
         _loading = false;
         _daLista = false;
+        _indisponivel = false;
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -133,7 +142,9 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
       if (e.statusCode == 404) {
         // US-32: o administrador pode ocultar o reporte com o detalhe aberto. Os
         // dados e a foto saem do ecrã, em vez de ficarem como «sem ligação».
+        widget.onIndisponivel?.call(widget.reporteId);
         setState(() {
+          _indisponivel = true;
           _reporte = null;
           _foto = null;
           _fotoCarregadaUrl = null;
@@ -244,6 +255,7 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
           reporteId: id,
           onAcessoRemovido: widget.onAcessoRemovido,
           podeMudarEstado: widget.podeMudarEstado,
+          onIndisponivel: widget.onIndisponivel,
         ),
       ),
     );
@@ -257,7 +269,7 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
   /// da lista, se houver. Um 4xx não o usa.
   bool _usarDaLista() {
     final guardado = widget.reporteGuardado;
-    if (guardado == null) return false;
+    if (guardado == null || _indisponivel) return false;
     setState(() {
       _reporte = guardado;
       _daLista = true;

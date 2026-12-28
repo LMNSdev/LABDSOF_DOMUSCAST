@@ -262,6 +262,35 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('depois de ocultado, não reaparece sem ligação no detalhe nem na lista', (tester) async {
+    final cache = MemoriaCacheReportes();
+    var fase = 'visivel';
+    await tester.pumpWidget(MaterialApp(home: ReportesListScreen(
+      api: _api((request) async {
+        if (fase == 'sem rede') throw http.ClientException('sem rede');
+        if (request.url.path == '/reportes') return _json([_reporte(), {..._reporte(id: 16), 'descricao': 'Luz fundida'}]);
+        return fase == 'oculto' ? _json({'detail': 'Reporte não encontrado.'}, 404) : _json(_reporte());
+      }),
+      credencial: 'residente',
+      fila: MemoriaFilaLocal(),
+      cache: cache,
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fotografia com a matrícula'));
+    await tester.pumpAndSettle();
+
+    for (fase in ['oculto', 'sem rede']) {
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pumpAndSettle();
+      expect(find.text('Fotografia com a matrícula'), findsNothing, reason: fase);
+    }
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Luz fundida'), findsOneWidget);
+    expect(find.text('Fotografia com a matrícula'), findsNothing);
+  });
+
   testWidgets('a lista do administrador mostra a etiqueta Oculto', (tester) async {
     await tester.pumpWidget(MaterialApp(home: ReportesListScreen(
       api: _api((_) async => _json([_ocultado, _reporte(id: 16)])),
@@ -303,6 +332,13 @@ void main() {
       for (final (filtro, estado) in [('meus', null), ('todos', 'aberto'), ('todos', null)]) {
         final lista = (await cache.ler('marta', filtro, estado))!.reportes;
         expect(lista.map((r) => r['id']), [16], reason: '$filtro/$estado');
+      }
+      expect((await cache.ler('rui', 'meus', null))!.reportes, hasLength(1));
+
+      // O detalhe recebeu um 404: sai de todas as listas dessa sessão.
+      await cache.retirar('marta', 16);
+      for (final (filtro, estado) in [('meus', null), ('todos', 'aberto'), ('todos', null)]) {
+        expect((await cache.ler('marta', filtro, estado))!.reportes, isEmpty, reason: '$filtro/$estado');
       }
       expect((await cache.ler('rui', 'meus', null))!.reportes, hasLength(1));
     }
