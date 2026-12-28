@@ -48,8 +48,8 @@ class _ResidentesFracaoState extends State<ResidentesFracao> {
       _erro = null;
     });
     try {
-      final residentes = await widget.api
-          .getIdentidadesFracao(widget.fracaoId, widget.sessao.credencial);
+      final residentes =
+          await widget.api.getIdentidadesFracao(widget.fracaoId, widget.sessao.credencial);
       if (!mounted) return;
       setState(() {
         _residentes = residentes;
@@ -115,13 +115,10 @@ class _ResidentesFracaoState extends State<ResidentesFracao> {
           'condomínio muda: partilhe o novo com os residentes. Não se pode desfazer.',
         ),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: TextButton.styleFrom(
-                foregroundColor: Theme.of(ctx).colorScheme.error),
+            style: TextButton.styleFrom(foregroundColor: Theme.of(ctx).colorScheme.error),
             child: const Text('Remover'),
           ),
         ],
@@ -130,8 +127,7 @@ class _ResidentesFracaoState extends State<ResidentesFracao> {
     if (ok != true) return;
 
     try {
-      await widget.api
-          .removerIdentidade(residente['id'] as int, widget.sessao.credencial);
+      await widget.api.removerIdentidade(residente['id'] as int, widget.sessao.credencial);
       _mensagem('$nome já não tem acesso.');
     } on ApiException catch (e) {
       _mensagem(e.statusCode == 404
@@ -148,8 +144,7 @@ class _ResidentesFracaoState extends State<ResidentesFracao> {
     final scheme = Theme.of(context).colorScheme;
     final titulo = Text(
       'Residentes',
-      style: TextStyle(
-          fontSize: 15, fontWeight: FontWeight.w700, color: scheme.primary),
+      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: scheme.primary),
     );
 
     final Widget corpo;
@@ -179,48 +174,59 @@ class _ResidentesFracaoState extends State<ResidentesFracao> {
         margin: EdgeInsets.zero,
         child: Column(children: [
           for (final r in _residentes)
-            ListTile(
-              title: Text(
-                r['nome'] as String,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              subtitle: r['papel'] == 'comissao'
-                  ? Wrap(
-                      spacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text('entrou a ${_dia(r['criado_em'] as String)}'),
-                        const Chip(
-                          label: Text('Comissão'),
-                          visualDensity: VisualDensity.compact,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ListTile(
+                  title: Text(r['nome'] as String,
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: r['papel'] == 'comissao'
+                      ? Wrap(
+                          spacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text('entrou a ${_dia(r['criado_em'] as String)}'),
+                            const Chip(
+                              label: Text('Comissão'),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ],
+                        )
+                      : Text('entrou a ${_dia(r['criado_em'] as String)}'),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: _aAlterar.contains(r['id'])
+                            ? null
+                            : () => _alterarPapel(r),
+                        child: Text(
+                          r['papel'] == 'comissao'
+                              ? 'Retirar acesso de comissão'
+                              : 'Dar acesso de comissão',
+                          semanticsLabel: r['papel'] == 'comissao'
+                              ? 'Retirar acesso de comissão a ${r['nome']}'
+                              : 'Dar acesso de comissão a ${r['nome']}',
                         ),
-                      ],
-                    )
-                  : Text('entrou a ${_dia(r['criado_em'] as String)}'),
-              // O tooltip do ícone dá um nome à ação para o TalkBack.
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    onPressed: _aAlterar.contains(r['id'])
-                        ? null
-                        : () => _alterarPapel(r),
-                    tooltip: r['papel'] == 'comissao'
-                        ? 'Retirar acesso de comissão a ${r['nome']}'
-                        : 'Dar acesso de comissão a ${r['nome']}',
-                    icon: Icon(r['papel'] == 'comissao'
-                        ? Icons.person_remove_outlined
-                        : Icons.person_add_alt_outlined),
+                      ),
+                      TextButton(
+                        onPressed: () => _remover(r),
+                        style: TextButton.styleFrom(foregroundColor: scheme.error),
+                        child: Text('Remover', semanticsLabel: 'Remover ${r['nome']}'),
+                      ),
+                    ],
                   ),
-                  TextButton(
-                    onPressed: () => _remover(r),
-                    style: TextButton.styleFrom(foregroundColor: scheme.error),
-                    child:
-                        Text('Remover', semanticsLabel: 'Remover ${r['nome']}'),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: Text('A comissão só consulta o relatório de reportes.'),
+          ),
         ]),
       );
     }

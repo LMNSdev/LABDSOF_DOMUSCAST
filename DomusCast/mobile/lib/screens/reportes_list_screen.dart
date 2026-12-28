@@ -438,7 +438,10 @@ class _ReportesListScreenState extends State<ReportesListScreen>
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
-            onPressed: _load,
+            onPressed: () {
+              _carregarPapel();
+              _load();
+            },
             tooltip: 'Atualizar',
           ),
         ],
