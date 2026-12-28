@@ -1,10 +1,11 @@
 """US-02/US-09: reportes de avarias com as regras de visibilidade do autor (10.2).
 
-US-03 consulta-os, a US-05 permite ao administrador mudar o estado com histórico e
-a US-22 marcar um reporte como duplicado de outro.
+US-03 consulta-os, a US-05 permite ao administrador mudar o estado com histórico, a
+US-22 marcar um reporte como duplicado de outro e a US-32 ocultá-lo e repô-lo.
 
 O administrador vê sempre o nome e a fração do autor. Os residentes nunca recebem
-a fração e só recebem o nome quando o autor escolheu mostrá-lo nesse reporte.
+a fração e só recebem o nome quando o autor escolheu mostrá-lo nesse reporte. Um
+reporte oculto não existe para os residentes, incluindo o autor.
 """
 
 import io
@@ -72,6 +73,7 @@ def _vista(
         meu=meu,
         autor_removido=autor_removido,
         duplicado_de_id=reporte.duplicado_de_id,
+        oculto=isinstance(quem, models.Administrador) and reporte.oculto_em is not None,
     )
 
 
@@ -319,6 +321,8 @@ def listar_reportes(
     try:
         query = db.query(models.Reporte).options(joinedload(models.Reporte.autor).joinedload(models.Identidade.fracao))
         query = query.filter(models.Reporte.condominio_id == condominio_id)
+        if not isinstance(quem, models.Administrador):
+            query = query.filter(models.Reporte.oculto_em.is_(None))
         if filtro == "meus":
             query = query.filter(
                 (models.Reporte.autor_id == quem.id)
@@ -350,7 +354,10 @@ def _reporte_do_condominio(db: Session, reporte_id: int, quem: models.Administra
             .first())
     except OperationalError as exc:
         raise indisponivel() from exc
-    if reporte is None:
+    # US-32: para um residente, um reporte oculto dá a mesma resposta de um que não existe.
+    if reporte is None or (
+        reporte.oculto_em is not None and not isinstance(quem, models.Administrador)
+    ):
         raise HTTPException(status_code=404, detail="Reporte não encontrado.")
     return reporte
 
@@ -537,11 +544,48 @@ def marcar_duplicado(
     return _detalhe(_reporte_do_condominio(db, reporte_id, admin), admin)
 
 
+@router.put("/{reporte_id}/oculto", response_model=schemas.ReporteDetalheOut)
+def ocultar_reporte(
+    reporte_id: int,
+    dados: schemas.OcultarReporteIn,
+    admin: Annotated[models.Administrador, Depends(admin_do_pedido)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """US-32: oculta o reporte aos residentes, ou repõe-no, e regista o motivo no histórico."""
+    _reporte_do_condominio(db, reporte_id, admin)
+    try:
+        # O bloqueio impede duas ocultações em simultâneo e garante que o histórico
+        # fica com o estado atual do reporte.
+        reporte = _bloquear(db, [reporte_id], admin.condominio_id)[reporte_id]
+        if dados.oculto == (reporte.oculto_em is not None):
+            db.rollback()
+            if dados.oculto:
+                raise ErroApi(409, "ja_oculto", "O reporte já está oculto.")
+            raise ErroApi(409, "nao_oculto", "O reporte não está oculto.")
+        reporte.oculto_em = func.now() if dados.oculto else None
+        reporte.oculto_por = admin.id if dados.oculto else None
+        db.add(models.ReporteHistorico(
+            reporte_id=reporte.id,
+            acao=models.AcaoHistorico.ocultado if dados.oculto else models.AcaoHistorico.reposto,
+            estado_anterior=reporte.estado,
+            estado_novo=reporte.estado,
+            nota=dados.motivo,
+            autor_tipo="administrador",
+            autor_id=admin.id,
+        ))
+        db.commit()
+    except OperationalError as exc:
+        db.rollback()
+        raise indisponivel() from exc
+    db.expire_all()
+    return _detalhe(_reporte_do_condominio(db, reporte_id, admin), admin)
+
+
 def _detalhe(
     reporte: models.Reporte, quem: models.Administrador | models.Identidade
 ) -> schemas.ReporteDetalheOut:
     historico = [schemas.ReporteHistoricoOut.model_validate({
-        "estado_anterior": h.estado_anterior, "estado_novo": h.estado_novo,
+        "acao": h.acao, "estado_anterior": h.estado_anterior, "estado_novo": h.estado_novo,
         "nota": h.nota, "autor_tipo": h.autor_tipo, "criado_em": h.criado_em,
     }) for h in sorted(reporte.historico, key=lambda h: (h.criado_em, h.id))]
     if not any(h.estado_anterior is None for h in historico):

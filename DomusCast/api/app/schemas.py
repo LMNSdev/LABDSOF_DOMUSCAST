@@ -5,10 +5,11 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     StringConstraints,
     field_validator,
 )
-from .models import EstadoAta, EstadoReporte, EstadoSyncReuniao, OrigemAta
+from .models import AcaoHistorico, EstadoAta, EstadoReporte, EstadoSyncReuniao, OrigemAta
 
 MAX_FRACOES = 200
 
@@ -130,9 +131,12 @@ class ReporteOut(BaseModel):
     # US-23: só na vista do administrador, para mostrar "Residente removido, fração A".
     autor_removido: bool = False
     duplicado_de_id: Optional[int] = None
+    # US-32: só o administrador recebe reportes ocultos.
+    oculto: bool = False
 
 
 class ReporteHistoricoOut(BaseModel):
+    acao: AcaoHistorico = AcaoHistorico.estado
     estado_anterior: Optional[EstadoReporte] = None
     estado_novo: EstadoReporte
     nota: Optional[str] = None
@@ -175,6 +179,16 @@ class MudarEstadoIn(BaseModel):
 
     estado: EstadoReporte
     nota: NotaHistorico
+
+
+# --- US-32: ocultar e repor ---
+
+
+class OcultarReporteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    oculto: StrictBool
+    motivo: NotaHistorico
 
 
 def _em_utc(value: datetime | None) -> datetime | None:
