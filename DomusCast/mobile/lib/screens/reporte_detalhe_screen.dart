@@ -178,7 +178,10 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
   /// Abre um ecrã de ação do administrador (US-05, US-22 ou US-32) e, se a API
   /// confirmou, mostra logo o reporte devolvido e a [confirmacao]. Sem
   /// confirmação, volta a carregar o detalhe.
-  Future<void> _abrirAcao(Widget ecra, String confirmacao) async {
+  ///
+  /// Com [emBarra], a confirmação aparece numa barra no fundo do ecrã em vez de
+  /// ficar por baixo do histórico, onde uma foto a pode deixar fora do ecrã.
+  Future<void> _abrirAcao(Widget ecra, String confirmacao, {bool emBarra = false}) async {
     _timer?.cancel();
     _timer = null;
     _formularioAberto = true;
@@ -197,8 +200,13 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
     }
     setState(() {
       _reporte = resultado;
-      _confirmacao = confirmacao;
+      _confirmacao = emBarra ? null : confirmacao;
     });
+    if (emBarra) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(confirmacao), duration: const Duration(seconds: 6)));
+    }
   }
 
   /// US-05: «Atualizar reporte».
@@ -233,6 +241,7 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
     ocultar
         ? 'Reporte ocultado. Os residentes deixaram de o ver.'
         : 'Reporte reposto. Os residentes voltam a vê-lo.',
+    emBarra: true,
   );
 
   /// US-22: abre o original de um duplicado.
@@ -321,7 +330,8 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(_erro!),
+                  // US-32: o reporte pode desaparecer com o detalhe aberto; o TalkBack anuncia-o.
+                  Semantics(liveRegion: true, child: Text(_erro!)),
                   const SizedBox(height: 12),
                   OutlinedButton(
                     onPressed: _load,

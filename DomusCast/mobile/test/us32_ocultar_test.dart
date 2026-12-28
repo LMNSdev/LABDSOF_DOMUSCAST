@@ -157,6 +157,27 @@ void main() {
     expect(find.text('Mudar estado'), findsOneWidget);
   });
 
+  testWidgets('a confirmação fica no ecrã e é anunciada mesmo com uma foto grande', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final png = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+    await _abrir(tester, _api((request) async {
+      if (request.url.path.endsWith('/foto')) return http.Response.bytes(png, 200);
+      return _json(_reporte(oculto: request.method != 'PUT', fotoUrl: '/reportes/15/foto'));
+    }));
+    // Um ecrã baixo: a foto ocupa-o todo e o fim da lista fica de fora.
+    tester.view.physicalSize = const Size(900, 1200);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Repor reporte'), 200,
+        scrollable: find.byType(Scrollable).first);
+    await _submeter(tester, ocultar: false);
+
+    final confirmacao = find.text('Reporte reposto. Os residentes voltam a vê-lo.');
+    expect(confirmacao.hitTestable(), findsOneWidget);
+    expect(tester.getSemantics(confirmacao), isSemantics(isLiveRegion: true));
+    semantics.dispose();
+  });
+
   testWidgets('um reporte resolvido também pode ser ocultado; o residente não vê a ação', (tester) async {
     await _abrir(tester, _api((_) async => _json(_reporte(estado: 'resolvido'))));
     expect(find.text('Ocultar reporte'), findsOneWidget);
@@ -216,6 +237,7 @@ void main() {
   });
 
   testWidgets('ocultado com o detalhe aberto: o texto e a foto saem do ecrã do residente', (tester) async {
+    final semantics = tester.ensureSemantics();
     var oculto = false;
     final png = base64Decode(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
@@ -233,6 +255,11 @@ void main() {
     expect(find.text('Este reporte já não está disponível.'), findsOneWidget);
     expect(find.text('Fotografia com a matrícula'), findsNothing);
     expect(find.byType(Image), findsNothing);
+    expect(
+      tester.getSemantics(find.text('Este reporte já não está disponível.')),
+      isSemantics(isLiveRegion: true),
+    );
+    semantics.dispose();
   });
 
   testWidgets('a lista do administrador mostra a etiqueta Oculto', (tester) async {
