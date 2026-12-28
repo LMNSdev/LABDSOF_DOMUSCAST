@@ -38,11 +38,15 @@ void main() {
     expect(find.text('Relatório da comissão'), findsNothing);
 
     papel = 'comissao';
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpWidget(ecra());
+    await tester.tap(find.byTooltip('Atualizar'));
     await tester.pumpAndSettle();
     expect(find.text('Relatório da comissão'), findsOneWidget);
     expect(find.text('Ainda indisponível'), findsOneWidget);
+
+    papel = 'residente';
+    await tester.tap(find.byTooltip('Atualizar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Relatório da comissão'), findsNothing);
   });
 
   testWidgets('administrador dá e retira comissão; etiqueta e ação acessíveis',
@@ -90,14 +94,21 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    expect(find.text('Dar acesso de comissão'), findsOneWidget);
+    expect(find.text('A comissão só consulta o relatório de reportes.'), findsOneWidget);
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Dar acesso de comissão a Marta')),
+      isSemantics(label: 'Dar acesso de comissão a Marta', isButton: true, hasTapAction: true),
+    );
 
-    await tester.tap(find.byTooltip('Dar acesso de comissão a Marta'));
+    await tester.tap(find.bySemanticsLabel('Dar acesso de comissão a Marta'));
     await tester.pumpAndSettle();
     expect(papel, 'comissao');
     expect(find.textContaining('Comissão'), findsOneWidget);
+    expect(find.text('Retirar acesso de comissão'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.byTooltip('Retirar acesso de comissão a Marta'));
+    await tester.tap(find.bySemanticsLabel('Retirar acesso de comissão a Marta'));
     await tester.pumpAndSettle();
     expect(papel, 'residente');
     expect(tester.takeException(), isNull);

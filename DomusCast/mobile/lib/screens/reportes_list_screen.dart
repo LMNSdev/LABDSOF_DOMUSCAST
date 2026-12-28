@@ -180,7 +180,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
   }
 
   Future<void> _atualizar() async {
-    await Future.wait([_load(), _carregarProgresso()]);
+    await Future.wait([_load(), _carregarProgresso(), _carregarPapel()]);
   }
 
   Future<void> _abrirDefinicoes() async {
