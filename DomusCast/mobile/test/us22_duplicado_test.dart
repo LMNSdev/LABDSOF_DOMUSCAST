@@ -179,6 +179,7 @@ void main() {
   });
 
   for (final (codigo, mensagem) in [
+    ('original_oculto', 'O reporte escolhido está oculto aos residentes.'),
     ('original_resolvido', 'O reporte escolhido já está resolvido.'),
     ('original_ja_duplicado', 'O reporte escolhido é um duplicado.'),
     ('reporte_ja_duplicado', 'Este reporte já foi marcado como duplicado.'),

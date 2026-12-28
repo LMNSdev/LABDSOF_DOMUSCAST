@@ -278,6 +278,8 @@ class _ConfirmarDuplicadoScreenState extends State<ConfirmarDuplicadoScreen> {
         (409, 'reporte_ja_duplicado') => 'Este reporte já foi marcado como duplicado.',
         (409, 'original_ja_duplicado') =>
           'O reporte escolhido é um duplicado. Escolha o reporte original dele.',
+        (409, 'original_oculto') =>
+          'O reporte escolhido está oculto aos residentes. Escolha outro original.',
         (409, 'reporte_resolvido') => 'Este reporte já está resolvido.',
         (409, 'original_resolvido') =>
           'O reporte escolhido já está resolvido. Escolha um reporte aberto ou em curso.',

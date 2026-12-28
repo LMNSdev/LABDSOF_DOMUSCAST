@@ -98,6 +98,7 @@ void main() {
     await tester.tap(find.text('Ocultar reporte'));
     await tester.pumpAndSettle();
     expect(find.textContaining('incluindo quem o fez'), findsOneWidget);
+    expect(find.textContaining('só a administração o vê'), findsOneWidget);
     expect(
       tester.getSemantics(find.byType(EditableText)).label,
       contains('Motivo (obrigatório)'),
@@ -163,6 +164,17 @@ void main() {
 
     await _abrir(tester, _api((_) async => _json(_reporte())), admin: false);
     expect(find.text('Ocultar reporte'), findsNothing);
+  });
+
+  testWidgets('o residente vê a ação no histórico sem o motivo', (tester) async {
+    // A API não envia o motivo aos residentes.
+    await _abrir(tester, _api((_) async => _json(_reporte(extra: [
+      {..._entrada('ocultado', 'aberto', 'x'), 'nota': null},
+      {..._entrada('reposto', 'aberto', 'x'), 'nota': null},
+    ]))), admin: false);
+    expect(find.text('Ocultado'), findsOneWidget);
+    expect(find.text('Reposto'), findsOneWidget);
+    expect(find.textContaining('estado inicial'), findsOneWidget);
   });
 
   for (final (nome, resposta, texto) in <(String, http.Response Function(), String)>[

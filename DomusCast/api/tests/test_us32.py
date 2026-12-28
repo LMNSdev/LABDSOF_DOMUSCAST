@@ -1,13 +1,18 @@
 """US-32: o administrador oculta e repõe um reporte com dados de terceiros."""
 
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
-from sqlalchemy import event
+from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from app import models, rate_limit
+from app.database import get_db
+from app.main import app
 from app.routers import reportes as router
 from app.security import hash_token
-from tests.conftest import TEST_DATABASE_URL, engine_test
+from tests.conftest import TEST_DATABASE_URL, TestingSession, engine_test
 from tests.test_reportes import (
     _form,
     _headers,
@@ -238,21 +243,76 @@ def test_falha_da_base_de_dados_devolve_503_sem_ocultar(client, db, monkeypatch)
     assert _estado_bd(db, reporte_id) == antes
 
 
+def test_residentes_nao_recebem_o_motivo(client):
+    admin, marta, rui, reporte_id = _preparar(client)
+    client.patch(
+        f"/reportes/{reporte_id}/estado", headers=auth(admin), json={"estado": "em_curso", "nota": "A ver"}
+    )
+    assert _ocultar(client, admin, reporte_id).status_code == 200
+    assert _ocultar(client, admin, reporte_id, oculto=False, motivo="Já não se vê o vizinho").status_code == 200
+
+    for residente in (marta, rui):
+        historico = client.get(f"/reportes/{reporte_id}", headers=auth(residente)).json()["historico"]
+        # As notas das mudanças de estado (US-05) continuam visíveis.
+        assert [(h["acao"], h["nota"]) for h in historico] == [
+            ("estado", None), ("estado", "A ver"), ("ocultado", None), ("reposto", None),
+        ]
+    historico = client.get(f"/reportes/{reporte_id}", headers=auth(admin)).json()["historico"]
+    assert [h["nota"] for h in historico[2:]] == [MOTIVO, "Já não se vê o vizinho"]
+
+
+def test_original_oculto_e_recusado_ao_marcar_duplicado(client, db):
+    admin, _, rui, original = _preparar(client)
+    repetido = reportar(client, rui, "Carro a tapar a saída").json()["id"]
+    assert _ocultar(client, admin, original).status_code == 200
+    antes = _estado_bd(db, repetido)
+
+    def marcar():
+        return client.post(
+            f"/reportes/{repetido}/duplicado", headers=auth(admin), json={"original_id": original}
+        )
+
+    resposta = marcar()
+    assert resposta.status_code == 409
+    assert resposta.json()["codigo"] == "original_oculto"
+    assert _estado_bd(db, repetido) == antes
+    assert db.query(models.ReporteSeguidor).filter_by(reporte_id=original).count() == 0
+
+    assert _ocultar(client, admin, original, oculto=False).status_code == 200
+    assert marcar().status_code == 200
+
+
 @pytest.mark.skipif(
     not TEST_DATABASE_URL.startswith("postgresql"),
     reason="O SQLite não tem SELECT ... FOR UPDATE; o job de PostgreSQL do PR corre este teste.",
 )
-def test_bloqueia_o_reporte_antes_de_ocultar(client):
+def test_dois_pedidos_em_simultaneo_ocultam_uma_so_vez(client, db):
     admin, _, _, reporte_id = _preparar(client)
-    instrucoes = []
 
-    def guardar(_conn, _cursor, sql, _params, _context, _many):
-        instrucoes.append(sql)
+    def sessao_por_pedido():
+        with TestingSession() as sessao:
+            yield sessao
 
-    event.listen(engine_test, "before_cursor_execute", guardar)
-    try:
-        assert _ocultar(client, admin, reporte_id).status_code == 200
-    finally:
-        event.remove(engine_test, "before_cursor_execute", guardar)
+    app.dependency_overrides[get_db] = sessao_por_pedido
+    a_espera = text(
+        "SELECT count(*) FROM pg_stat_activity"
+        " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    )
+    with ThreadPoolExecutor(2) as executor, TestingSession() as bloqueio:
+        # Com a linha bloqueada, os dois pedidos leem o reporte ainda visível e ficam à espera.
+        bloqueio.query(models.Reporte).filter_by(id=reporte_id).with_for_update().one()
+        pedidos = [executor.submit(_ocultar, client, admin, reporte_id) for _ in range(2)]
+        try:
+            limite = time.monotonic() + 10
+            with engine_test.connect().execution_options(isolation_level="AUTOCOMMIT") as ligacao:
+                while ligacao.scalar(a_espera) < 2:
+                    assert time.monotonic() < limite, "Os dois pedidos não ficaram à espera da linha."
+                    time.sleep(0.05)
+        finally:
+            bloqueio.rollback()
+        respostas = [p.result(timeout=10) for p in pedidos]
 
-    assert len([s for s in instrucoes if "FOR UPDATE" in s]) == 1
+    assert sorted(r.status_code for r in respostas) == [200, 409]
+    assert next(r for r in respostas if r.status_code == 409).json()["codigo"] == "ja_oculto"
+    _, _, _, historico = _estado_bd(db, reporte_id)
+    assert [h[0] for h in historico] == [models.AcaoHistorico.estado, models.AcaoHistorico.ocultado]

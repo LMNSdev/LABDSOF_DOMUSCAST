@@ -485,6 +485,12 @@ def _validar_duplicado(reporte: models.Reporte, original: models.Reporte) -> Non
             409, "original_ja_duplicado",
             f"O reporte #{original.id} é um duplicado do #{original.duplicado_de_id}; escolha esse como original.",
         )
+    if original.oculto_em is not None:
+        # US-32: o autor passaria a co-reporter de um reporte que não pode ver.
+        raise ErroApi(
+            409, "original_oculto",
+            f"O reporte #{original.id} está oculto aos residentes; reponha-o ou escolha outro original.",
+        )
     if reporte.estado == models.EstadoReporte.resolvido:
         raise ErroApi(409, "reporte_resolvido", f"O reporte #{reporte.id} já está resolvido.")
     if original.estado == models.EstadoReporte.resolvido:
@@ -584,9 +590,13 @@ def ocultar_reporte(
 def _detalhe(
     reporte: models.Reporte, quem: models.Administrador | models.Identidade
 ) -> schemas.ReporteDetalheOut:
+    ve_motivos = isinstance(quem, models.Administrador)
     historico = [schemas.ReporteHistoricoOut.model_validate({
         "acao": h.acao, "estado_anterior": h.estado_anterior, "estado_novo": h.estado_novo,
-        "nota": h.nota, "autor_tipo": h.autor_tipo, "criado_em": h.criado_em,
+        # US-32: o motivo pode identificar o terceiro que a ocultação protege. Depois
+        # de repor, os residentes veem a ação, mas não o motivo.
+        "nota": h.nota if ve_motivos or h.acao == models.AcaoHistorico.estado else None,
+        "autor_tipo": h.autor_tipo, "criado_em": h.criado_em,
     }) for h in sorted(reporte.historico, key=lambda h: (h.criado_em, h.id))]
     if not any(h.estado_anterior is None for h in historico):
         historico.insert(0, schemas.ReporteHistoricoOut(

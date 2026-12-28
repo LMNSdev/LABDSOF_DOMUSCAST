@@ -206,8 +206,7 @@ class _OcultarReporteScreenState extends State<OcultarReporteScreen> {
         ),
         const SizedBox(height: 6),
         const Text(
-          'O motivo fica no histórico, que os residentes veem se o reporte estiver visível. '
-          'Não escreva nomes nem outros dados pessoais.',
+          'O motivo fica no histórico e só a administração o vê.',
           style: _secundario,
         ),
         const SizedBox(height: 16),

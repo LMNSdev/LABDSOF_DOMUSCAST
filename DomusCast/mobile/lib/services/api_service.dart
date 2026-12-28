@@ -110,7 +110,8 @@ class ApiService {
   /// Devolve o detalhe do reporte, já Resolvido e ligado ao original.
   /// Erros: 403 residente, 404 reporte ou original inexistente ou de outro
   /// condomínio, 409 com `codigo` `reporte_igual`, `reporte_ja_duplicado`,
-  /// `original_ja_duplicado`, `reporte_resolvido` ou `original_resolvido`, 503.
+  /// `original_ja_duplicado`, `original_oculto`, `reporte_resolvido` ou
+  /// `original_resolvido`, 503.
   Future<Map<String, dynamic>> marcarDuplicado({
     required String credencial,
     required int reporteId,
