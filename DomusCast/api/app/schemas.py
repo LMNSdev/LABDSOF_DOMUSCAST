@@ -238,6 +238,31 @@ class ReuniaoOut(BaseModel):
         return _em_utc(value)
 
 
+# --- US-06: quadro de avisos ---
+
+
+class AvisoCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    titulo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    texto: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class AvisoOut(BaseModel):
+    id: int
+    titulo: str
+    texto: str
+    publicado_em: datetime
+    arquivado_em: datetime | None
+
+    model_config = {"from_attributes": True}
+
+    @field_validator("publicado_em", "arquivado_em")
+    @classmethod
+    def com_fuso(cls, value: datetime | None) -> datetime | None:
+        return _em_utc(value)
+
+
 # --- US-10 e US-24: ata da reunião ---
 
 # Limite do texto da ata (US-24)
