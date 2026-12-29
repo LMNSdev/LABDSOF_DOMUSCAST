@@ -87,6 +87,11 @@ Future<void> _abrir(
   await tester.pumpAndSettle();
 }
 
+/// O que foi anunciado ao leitor de ecrã desde a última chamada.
+List<String> _anuncios(WidgetTester tester) => [
+  for (final a in tester.takeAnnouncements()) a.message,
+];
+
 Finder _campo(int i) => find.byType(TextFormField).at(i);
 
 Future<void> _preencher(WidgetTester tester, {String titulo = 'Corte de água', String texto = 'Quinta'}) async {
@@ -168,6 +173,11 @@ void main() {
     final erro = find.textContaining('Não foi possível carregar os avisos.');
     expect(tester.getSemantics(erro), isSemantics(isLiveRegion: true));
     expect(find.text('Ainda não há avisos.'), findsNothing);
+
+    // A mesma falha outra vez: é anunciada na mesma, uma só vez.
+    await _tocar(tester, 'Tentar novamente');
+    expect(_anuncios(tester), [contains('Não foi possível carregar os avisos.')]);
+    expect(tester.getSemantics(erro), isSemantics(isLiveRegion: false));
 
     api.desvio = null;
     await _tocar(tester, 'Tentar novamente');
@@ -259,10 +269,18 @@ void main() {
     expect(find.text('Indique um título.'), findsOneWidget);
     expect(find.text('Escreva o texto do aviso.'), findsOneWidget);
     expect(api.posts, isEmpty);
+    // O TalkBack ouve os dois erros, e ouve-os outra vez ao repetir.
+    const ambos = 'Indique um título. Escreva o texto do aviso.';
+    expect(_anuncios(tester), contains(ambos));
+    await _tocar(tester, 'Publicar');
+    expect(_anuncios(tester), contains(ambos));
 
     await tester.enterText(_campo(0), 'Corte');
     await tester.pump();
     expect(find.text('Indique um título.'), findsNothing);
+    await _tocar(tester, 'Publicar');
+    expect(_anuncios(tester), contains('Escreva o texto do aviso.'));
+    expect(api.posts, isEmpty);
     semantics.dispose();
   });
 
@@ -283,10 +301,16 @@ void main() {
     await _tocar(tester, 'Publicar');
 
     final erro = find.textContaining('Não foi possível publicar o aviso. Verifique a ligação');
-    expect(tester.getSemantics(erro), isSemantics(isLiveRegion: true));
+    final falha = [contains('Não foi possível publicar o aviso. Verifique a ligação')];
+    expect(erro, findsOneWidget);
+    expect(_anuncios(tester), falha);
     expect(find.textContaining('Aviso publicado'), findsNothing);
     expect(find.text('Corte de água'), findsOneWidget);
     expect(find.text('Quinta'), findsOneWidget);
+
+    // A mesma falha outra vez: é anunciada na mesma.
+    await _tocar(tester, 'Tentar novamente');
+    expect(_anuncios(tester), falha);
 
     api.desvio = null;
     await _tocar(tester, 'Tentar novamente');

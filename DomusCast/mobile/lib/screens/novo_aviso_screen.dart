@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
+import '../widgets/anunciar.dart';
 
 /// O que está escrito no formulário e ainda não foi publicado.
 class RascunhoAviso {
@@ -62,6 +63,11 @@ class _NovoAvisoScreenState extends State<NovoAvisoScreen> {
     if (!_form.currentState!.validate()) {
       // A partir daqui o aviso desaparece assim que se escreve.
       setState(() => _validarAoEscrever = true);
+      anunciar(context, [
+        // Com os dois campos vazios, o TalkBack só lia o erro do último.
+        if (_titulo.text.trim().isEmpty) _faltaTitulo,
+        if (_texto.text.trim().isEmpty) _faltaTexto,
+      ].join(' '));
       return;
     }
     setState(() {
@@ -102,7 +108,11 @@ class _NovoAvisoScreenState extends State<NovoAvisoScreen> {
       _aEnviar = false;
       _erro = erro;
     });
+    anunciar(context, erro);
   }
+
+  static const _faltaTitulo = 'Indique um título.';
+  static const _faltaTexto = 'Escreva o texto do aviso.';
 
   /// O pedido saiu, mas a resposta não chegou: repetir às cegas podia duplicar o aviso.
   static const _semConfirmacao =
@@ -131,7 +141,7 @@ class _NovoAvisoScreenState extends State<NovoAvisoScreen> {
                   rotulo: 'Título',
                   controlador: _titulo,
                   max: _maxTitulo,
-                  vazio: 'Indique um título.',
+                  vazio: _faltaTitulo,
                 ),
                 const SizedBox(height: 12),
                 _campo(
@@ -139,7 +149,7 @@ class _NovoAvisoScreenState extends State<NovoAvisoScreen> {
                   rotulo: 'Texto',
                   controlador: _texto,
                   max: _maxTexto,
-                  vazio: 'Escreva o texto do aviso.',
+                  vazio: _faltaTexto,
                   linhas: 5,
                 ),
                 const SizedBox(height: 8),
@@ -150,9 +160,9 @@ class _NovoAvisoScreenState extends State<NovoAvisoScreen> {
                 const SizedBox(height: 16),
                 if (_erro case final erro?) ...[
                   // Junto ao botão, para se ver sem subir no formulário.
+                  // Sem `liveRegion`: é anunciado em `_publicar`, também ao repetir.
                   Semantics(
                     container: true,
-                    liveRegion: true,
                     child: Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
 import '../theme.dart';
+import '../widgets/anunciar.dart';
 import 'novo_aviso_screen.dart';
 
 /// Separador "Avisos" (US-06): o quadro com os avisos ativos e o histórico com os
@@ -42,6 +43,9 @@ class _AvisosScreenState extends State<AvisosScreen> with WidgetsBindingObserver
   List<Map<String, dynamic>>? _avisos;
   bool _historico = false;
   String? _erro;
+
+  /// Depois de «Tentar novamente», o erro é anunciado à parte (ver [anunciar]).
+  bool _repetido = false;
 
   /// A última atualização falhou e a lista no ecrã pode já não ser a atual.
   bool _desatualizada = false;
@@ -100,6 +104,7 @@ class _AvisosScreenState extends State<AvisosScreen> with WidgetsBindingObserver
       setState(() {
         _avisos = avisos;
         _erro = null;
+        _repetido = false;
         _desatualizada = false;
       });
     } catch (e) {
@@ -123,15 +128,21 @@ class _AvisosScreenState extends State<AvisosScreen> with WidgetsBindingObserver
     }
   }
 
-  void _tentarNovamente() {
-    setState(() => _erro = null);
-    _carregar();
+  Future<void> _tentarNovamente() async {
+    setState(() {
+      _erro = null;
+      _repetido = true;
+    });
+    await _carregar();
+    if (!mounted) return;
+    if (_erro case final erro?) anunciar(context, erro);
   }
 
   void _escolherLista(bool historico) {
     if (historico == _historico) return;
     setState(() {
       _historico = historico;
+      _repetido = false;
       _avisos = null;
       _erro = null;
       _desatualizada = false;
@@ -284,7 +295,7 @@ class _AvisosScreenState extends State<AvisosScreen> with WidgetsBindingObserver
   Widget _conteudo() {
     if (_erro case final erro?) {
       return _centrado([
-        Semantics(liveRegion: true, child: Text(erro, textAlign: TextAlign.center)),
+        Semantics(liveRegion: !_repetido, child: Text(erro, textAlign: TextAlign.center)),
         const SizedBox(height: 8),
         TextButton(onPressed: _tentarNovamente, child: const Text('Tentar novamente')),
       ]);
