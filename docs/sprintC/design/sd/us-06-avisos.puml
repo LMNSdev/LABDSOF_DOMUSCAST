@@ -1,0 +1,59 @@
+@startuml
+title US-06: publicar, consultar e arquivar avisos
+autonumber
+actor Administrador as Admin
+actor Residente
+participant App
+participant API
+database PostgreSQL as BD
+
+== Síncrono: publicar ==
+Admin -> App : Publicar aviso (título e texto)
+activate App
+App -> API : POST /avisos {titulo, texto}
+activate API
+alt a API confirma
+  API -> BD : INSERT aviso
+  API --> App : 201 aviso
+  App --> Admin : "Aviso publicado." e aviso no topo do quadro
+else sem ligação ou 503
+  API --> App : erro, ou nenhuma resposta
+  App --> Admin : "Não foi possível publicar o aviso."\n(o texto fica no formulário)
+end
+deactivate API
+deactivate App
+
+== Síncrono: consultar ==
+Residente -> App : abrir Avisos
+activate App
+App -> API : GET /avisos?arquivados=false
+activate API
+API -> BD : SELECT aviso do condomínio\n(arquivado_em IS NULL, mais recentes primeiro)
+API --> App : 200 avisos ativos
+deactivate API
+App --> Residente : quadro
+deactivate App
+opt Histórico
+  Residente -> App : Histórico
+  App -> API : GET /avisos?arquivados=true
+  API --> App : 200 avisos arquivados
+  App --> Residente : avisos com as duas datas
+end
+
+== Síncrono: arquivar ==
+Admin -> App : Arquivar, e confirmar
+activate App
+App -> API : POST /avisos/{id}/arquivar
+activate API
+API -> BD : SELECT aviso FOR UPDATE
+alt está ativo
+  API -> BD : UPDATE aviso (arquivado_em)
+  API --> App : 200 aviso arquivado
+  App --> Admin : "Aviso arquivado."
+else já está arquivado
+  API --> App : 409 aviso_ja_arquivado
+  App --> Admin : "Este aviso já tinha sido arquivado."
+end
+deactivate API
+deactivate App
+@enduml
