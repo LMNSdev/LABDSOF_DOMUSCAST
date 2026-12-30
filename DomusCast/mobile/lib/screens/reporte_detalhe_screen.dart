@@ -227,6 +227,7 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
       credencial: widget.credencial!,
       reporteId: widget.reporteId,
       estadoAtual: reporte['estado'] as String,
+      temAviso: reporte['aviso_ativo_id'] != null,
     ),
     'Alteração guardada. O histórico não pode ser editado.',
   );
@@ -260,6 +261,7 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
       credencial: widget.credencial!,
       reporteId: widget.reporteId,
       ocultar: ocultar,
+      temAviso: _reporte?['aviso_ativo_id'] != null,
     ),
     ocultar
         ? 'Reporte ocultado. Os residentes deixaram de o ver.'
@@ -383,6 +385,10 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
                     children: [
                       EstadoBadge(r['estado'] as String?, tamanho: 14),
                       if (oculto) const OcultoBadge(tamanho: 14),
+                      // US-14: no topo, porque o histórico pode empurrar o resto para
+                      // fora do ecrã. A API só o indica ao administrador.
+                      if (r['aviso_ativo_id'] != null)
+                        const RiscoBadge(texto: 'Com aviso de risco', tamanho: 14),
                     ],
                   ),
                 ),

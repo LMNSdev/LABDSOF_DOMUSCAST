@@ -166,6 +166,7 @@ void main() {
     expect(find.text('Buraco junto à porta da garagem'), findsOneWidget);
     expect(find.textContaining('Marta Silva'), findsOneWidget);
     expect(find.text(_ativo), findsOneWidget);
+    expect(find.widgetWithText(RiscoBadge, 'Com aviso de risco'), findsOneWidget);
     expect(find.text(_acao), findsNothing);
     expect(
       tester.getSemantics(find.text('Aviso publicado. Todos os residentes o podem ver em Avisos.')),
@@ -185,6 +186,7 @@ void main() {
     testWidgets('reporte $nome: a ação ${visivel ? 'aparece' : 'não aparece'}', (tester) async {
       await _abrir(tester, _Api(reporte: reporte), admin: admin);
       expect(find.text(_acao), visivel ? findsOneWidget : findsNothing);
+      expect(find.byType(RiscoBadge), reporte['aviso_ativo_id'] == null ? findsNothing : findsOneWidget);
     });
   }
 
@@ -192,6 +194,35 @@ void main() {
     await _abrir(tester, _Api(reporte: _reporte(oculto: true, aviso: 7)));
     expect(find.textContaining('sem o número do reporte'), findsOneWidget);
   });
+
+  testWidgets('com um histórico longo, a etiqueta do aviso continua visível no topo', (tester) async {
+    final reporte = _reporte(aviso: 7);
+    final entrada = (reporte['historico'] as List).single as Map<String, dynamic>;
+    reporte['historico'] = [
+      entrada,
+      for (var i = 0; i < 20; i++) {...entrada, 'estado_anterior': 'em_curso', 'nota': 'Nota $i'},
+    ];
+    await _abrir(tester, _Api(reporte: reporte));
+    expect(find.text(_ativo).hitTestable(), findsNothing);
+    expect(find.text('Com aviso de risco').hitTestable(), findsOneWidget);
+  });
+
+  // O que cada ação faz ao aviso, dito antes de confirmar.
+  for (final (nome, reporte, acao, texto, esperado) in [
+    ('resolver', _reporte(aviso: 7), 'Mudar estado', 'passa para o Histórico', true),
+    ('resolver sem aviso', _reporte(), 'Mudar estado', 'passa para o Histórico', false),
+    ('passar a Em curso', _reporte(estado: 'aberto', aviso: 7), 'Mudar estado', 'passa para o Histórico', false),
+    ('ocultar', _reporte(aviso: 7), 'Ocultar reporte', 'arquive-o em Avisos', true),
+    ('ocultar sem aviso', _reporte(), 'Ocultar reporte', 'arquive-o em Avisos', false),
+    ('repor', _reporte(oculto: true, aviso: 7), 'Repor reporte', 'arquive-o em Avisos', false),
+  ]) {
+    testWidgets('$nome: ${esperado ? 'diz' : 'não diz'} o que acontece ao aviso', (tester) async {
+      await _abrir(tester, _Api(reporte: reporte));
+      await _tocar(tester, acao);
+      expect(find.byType(TextFormField), findsOneWidget);
+      expect(find.textContaining(texto), esperado ? findsOneWidget : findsNothing);
+    });
+  }
 
   testWidgets('campos vazios: nada é enviado e os três erros são anunciados', (tester) async {
     final semantics = tester.ensureSemantics();

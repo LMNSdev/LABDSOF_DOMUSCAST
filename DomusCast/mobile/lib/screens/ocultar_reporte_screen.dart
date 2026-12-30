@@ -15,12 +15,16 @@ class OcultarReporteScreen extends StatefulWidget {
   /// `true` para ocultar, `false` para repor.
   final bool ocultar;
 
+  /// US-14: o reporte tem um aviso de risco ativo, que continua no quadro.
+  final bool temAviso;
+
   const OcultarReporteScreen({
     super.key,
     required this.api,
     required this.credencial,
     required this.reporteId,
     required this.ocultar,
+    this.temAviso = false,
   });
 
   @override
@@ -210,6 +214,14 @@ class _OcultarReporteScreenState extends State<OcultarReporteScreen> {
           style: _secundario,
         ),
         const SizedBox(height: 16),
+        if (widget.temAviso && widget.ocultar) ...[
+          const Text(
+            'O aviso de risco continua no quadro, sem o número do reporte. Se o texto do '
+            'aviso identificar alguém, arquive-o em Avisos.',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 16),
+        ],
         FilledButton(
           onPressed: _aEnviar ? null : _guardar,
           style: widget.ocultar
