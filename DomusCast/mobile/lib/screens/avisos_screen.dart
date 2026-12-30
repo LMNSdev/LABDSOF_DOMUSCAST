@@ -6,10 +6,12 @@ import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../theme.dart';
 import '../widgets/anunciar.dart';
+import '../widgets/estado_badge.dart';
 import 'novo_aviso_screen.dart';
 
 /// Separador "Avisos" (US-06): o quadro com os avisos ativos e o histórico com os
-/// arquivados, os dois do mais recente para o mais antigo.
+/// arquivados, os dois do mais recente para o mais antigo. Um aviso ligado a um
+/// reporte (US-14) tem a etiqueta «Risco», o local e o número do reporte.
 ///
 /// O administrador ([podeGerir]) também publica e arquiva. Um 401 ao residente
 /// chama [onAcessoRemovido] (US-23).
@@ -346,6 +348,14 @@ class _AvisosScreenState extends State<AvisosScreen> with WidgetsBindingObserver
     final id = aviso['id'] as int;
     final titulo = aviso['titulo'] as String;
     final arquivadoEm = aviso['arquivado_em'] as String?;
+    // US-14: só um aviso de risco tem local. O número do reporte pode faltar, se o
+    // reporte estiver oculto aos residentes.
+    final local = aviso['local'] as String?;
+    final reporteId = aviso['reporte_id'] as int?;
+    final secundario = TextStyle(
+      fontSize: 13,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
     final datas = 'Publicado a ${_data(aviso['publicado_em'] as String)}'
         '${arquivadoEm == null ? '' : ', arquivado a ${_data(arquivadoEm)}'}';
     return Card(
@@ -363,17 +373,30 @@ class _AvisosScreenState extends State<AvisosScreen> with WidgetsBindingObserver
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(titulo, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-                  const SizedBox(height: 2),
-                  Text(
-                    datas,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (local != null)
+                        arquivadoEm != null && aviso['reporte_resolvido'] == true
+                            ? const EstadoBadge('resolvido')
+                            : const RiscoBadge(),
+                      Text(
+                        titulo,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: 2),
+                  if (local != null) Text('Local: $local'),
+                  Text(datas, style: secundario),
                   const SizedBox(height: 8),
                   Text(aviso['texto'] as String),
+                  if (reporteId != null) ...[
+                    const SizedBox(height: 8),
+                    Text('Reporte #$reporteId', style: secundario),
+                  ],
                 ],
               ),
             ),

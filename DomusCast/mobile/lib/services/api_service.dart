@@ -398,7 +398,9 @@ class ApiService {
   static const timeoutAvisos = Duration(seconds: 15);
 
   /// Avisos do condomínio, do mais recente para o mais antigo: os ativos ou, com
-  /// [arquivados], os do histórico. `{id, titulo, texto, publicado_em, arquivado_em}`.
+  /// [arquivados], os do histórico. `{id, titulo, texto, local, reporte_id,
+  /// reporte_resolvido, publicado_em, arquivado_em}`; `local` só vem preenchido num
+  /// aviso de risco (US-14).
   Future<List<Map<String, dynamic>>> getAvisos(String credencial,
       {bool arquivados = false}) async {
     final r = await _client
@@ -411,18 +413,28 @@ class ApiService {
     return (_corpo(r, 200) as List<dynamic>).cast<Map<String, dynamic>>();
   }
 
-  /// Publica um aviso (administrador) e devolve-o.
-  /// Erros: 403 residente, 422 título (1 a 120) ou texto (1 a 2000) inválido, 503.
+  /// Publica um aviso (administrador) e devolve-o. Com [reporteId] e [local], é um
+  /// aviso de risco ligado a esse reporte (US-14).
+  /// Erros: 403 residente, 422 título (1 a 120), texto (1 a 2000) ou local (1 a 200)
+  /// inválido, 503. Num aviso de risco, também 404 e 409 `aviso_ja_existe`,
+  /// `reporte_resolvido` ou `reporte_oculto`.
   Future<Map<String, dynamic>> publicarAviso({
     required String credencial,
     required String titulo,
     required String texto,
+    int? reporteId,
+    String? local,
   }) async {
     final r = await _client
         .post(
           Uri.parse('$baseUrl/avisos'),
           headers: {..._auth(credencial), 'Content-Type': 'application/json'},
-          body: jsonEncode({'titulo': titulo, 'texto': texto}),
+          body: jsonEncode({
+            'titulo': titulo,
+            'texto': texto,
+            if (reporteId != null) 'reporte_id': reporteId,
+            if (local != null) 'local': local,
+          }),
         )
         .timeout(timeoutAvisos);
     return _corpo(r, 201) as Map<String, dynamic>;
