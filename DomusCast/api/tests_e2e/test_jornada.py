@@ -191,6 +191,30 @@ def test_ocultar_e_repor_um_reporte(api, condominio, residente):
     assert acoes == [("estado", None), ("ocultado", None), ("reposto", None)]
 
 
+def test_publicar_e_arquivar_um_aviso(api, condominio, residente):
+    """US-06: o aviso do administrador chega ao residente e, arquivado, fica no histórico."""
+    admin = _auth(condominio["admin"])
+    morador = _auth(residente["credencial"])
+
+    def ids(arquivados: bool) -> list[int]:
+        r = api.get("/avisos", headers=morador, params={"arquivados": arquivados})
+        assert r.status_code == 200, r.text
+        return [a["id"] for a in r.json()]
+
+    r = api.post("/avisos", headers=admin, json={"titulo": "Corte de água", "texto": "Quinta, das 9 às 13."})
+    assert r.status_code == 201, r.text
+    aviso = r.json()["id"]
+    assert ids(False)[0] == aviso
+    assert aviso not in ids(True)
+
+    r = api.post(f"/avisos/{aviso}/arquivar", headers=admin)
+    assert r.status_code == 200, r.text
+    assert aviso not in ids(False)
+    assert aviso in ids(True)
+    r = api.post(f"/avisos/{aviso}/arquivar", headers=admin)
+    assert (r.status_code, r.json()["codigo"]) == (409, "aviso_ja_arquivado")
+
+
 def _agendar(api, condominio) -> dict:
     data_hora = (datetime.now(timezone.utc) + timedelta(days=7)).replace(microsecond=0)
     r = api.post(

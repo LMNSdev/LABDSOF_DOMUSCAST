@@ -392,6 +392,51 @@ class ApiService {
     return _corpo(r, r.statusCode == 200 ? 200 : 201) as Map<String, dynamic>;
   }
 
+  // --- US-06: quadro de avisos -----------------------------------------------
+
+  /// Tempo máximo à espera de cada pedido dos avisos.
+  static const timeoutAvisos = Duration(seconds: 15);
+
+  /// Avisos do condomínio, do mais recente para o mais antigo: os ativos ou, com
+  /// [arquivados], os do histórico. `{id, titulo, texto, publicado_em, arquivado_em}`.
+  Future<List<Map<String, dynamic>>> getAvisos(String credencial,
+      {bool arquivados = false}) async {
+    final r = await _client
+        .get(
+          Uri.parse('$baseUrl/avisos')
+              .replace(queryParameters: {'arquivados': '$arquivados'}),
+          headers: _auth(credencial),
+        )
+        .timeout(timeoutAvisos);
+    return (_corpo(r, 200) as List<dynamic>).cast<Map<String, dynamic>>();
+  }
+
+  /// Publica um aviso (administrador) e devolve-o.
+  /// Erros: 403 residente, 422 título (1 a 120) ou texto (1 a 2000) inválido, 503.
+  Future<Map<String, dynamic>> publicarAviso({
+    required String credencial,
+    required String titulo,
+    required String texto,
+  }) async {
+    final r = await _client
+        .post(
+          Uri.parse('$baseUrl/avisos'),
+          headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+          body: jsonEncode({'titulo': titulo, 'texto': texto}),
+        )
+        .timeout(timeoutAvisos);
+    return _corpo(r, 201) as Map<String, dynamic>;
+  }
+
+  /// Passa um aviso para o histórico (administrador) e devolve-o.
+  /// Erros: 403 residente, 404 de outro condomínio, 409 `aviso_ja_arquivado`, 503.
+  Future<Map<String, dynamic>> arquivarAviso(int id, String credencial) async {
+    final r = await _client
+        .post(Uri.parse('$baseUrl/avisos/$id/arquivar'), headers: _auth(credencial))
+        .timeout(timeoutAvisos);
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
   // --- US-10: transcrição privada da ata -----------------------------------
 
   /// Tempo máximo à espera de `getAta` e `repetirTranscricaoAta` (US-10); o envio

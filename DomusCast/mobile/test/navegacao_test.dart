@@ -66,12 +66,13 @@ void main() {
     expect(_separador('Condomínio'), findsNothing);
   });
 
-  testWidgets('Avisos ainda não está disponível', (tester) async {
+  testWidgets('Avisos abre o quadro (US-06)', (tester) async {
     await tester.pumpWidget(MaterialApp(home: HomeScreen(api: _api(), sessao: _sessao)));
     await tester.pumpAndSettle();
     await tester.tap(_separador('Avisos'));
     await tester.pumpAndSettle();
-    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 0);
+    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 2);
+    expect(find.text('Ainda não há avisos.'), findsOneWidget);
   });
 
   testWidgets('Condomínio abre as frações com seta para voltar, sem perder os separadores',
