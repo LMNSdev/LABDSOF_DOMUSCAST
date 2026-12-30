@@ -47,6 +47,7 @@ Future<void> abrirDetalhe(WidgetTester tester, ApiService api, {bool admin = tru
 
 void main() {
   testWidgets('administrador muda o estado a partir da lista e vê o histórico', (tester) async {
+    final semantics = tester.ensureSemantics();
     final pedidos = <http.Request>[];
     final api = ApiService(
       baseUrl: 'http://api.test',
@@ -109,6 +110,15 @@ void main() {
     expect(find.textContaining('Técnico contactado'), findsOneWidget);
     // Em curso ainda pode avançar para Resolvido.
     expect(find.widgetWithText(FilledButton, 'Mudar estado'), findsOneWidget);
+
+    // Num ecrã baixo, a confirmação continua visível e é anunciada.
+    tester.view.physicalSize = const Size(2400, 1200);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pump();
+    final confirmacao = find.textContaining('Alteração guardada');
+    expect(confirmacao.hitTestable(), findsOneWidget);
+    expect(tester.getSemantics(confirmacao), isSemantics(isLiveRegion: true));
+    semantics.dispose();
   });
 
   testWidgets('detalhe segue o wireframe: título, histórico e botão fixo', (tester) async {

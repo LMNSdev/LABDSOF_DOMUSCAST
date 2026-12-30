@@ -161,6 +161,36 @@ def test_jornada_do_reporte(api, condominio, residente):
     assert sorted(estados) == ["aberto", "em_curso", "resolvido"]
 
 
+def test_ocultar_e_repor_um_reporte(api, condominio, residente):
+    """US-32: o reporte oculto desaparece para o autor e volta quando é reposto."""
+    admin = _auth(condominio["admin"])
+    morador = _auth(residente["credencial"])
+    r = _reportar(api, residente["credencial"], f"Matrícula à vista ({uuid4().hex[:6]})", str(uuid4()))
+    assert r.status_code == 201, r.text
+    rota = f"/reportes/{r.json()['id']}"
+
+    def visivel_na_lista(credencial) -> bool:
+        lista = api.get("/reportes", headers=credencial)
+        assert lista.status_code == 200, lista.text
+        return rota in [f"/reportes/{x['id']}" for x in lista.json()]
+
+    r = api.put(f"{rota}/oculto", headers=admin, json={"oculto": True, "motivo": "Identifica um vizinho"})
+    assert r.status_code == 200, r.text
+    assert r.json()["oculto"] is True
+    assert api.get(rota, headers=morador).status_code == 404
+    assert not visivel_na_lista(morador)
+    assert visivel_na_lista(admin)
+
+    r = api.put(f"{rota}/oculto", headers=admin, json={"oculto": False, "motivo": "Foi verificado"})
+    assert r.status_code == 200, r.text
+    assert visivel_na_lista(morador)
+    r = api.get(rota, headers=morador)
+    assert r.status_code == 200, r.text
+    # O residente vê as ações, mas não os motivos.
+    acoes = [(h["acao"], h["nota"]) for h in r.json()["historico"]]
+    assert acoes == [("estado", None), ("ocultado", None), ("reposto", None)]
+
+
 def _agendar(api, condominio) -> dict:
     data_hora = (datetime.now(timezone.utc) + timedelta(days=7)).replace(microsecond=0)
     r = api.post(

@@ -235,6 +235,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
           onAcessoRemovido: widget.onAcessoRemovido,
           podeMudarEstado: widget.podeMudarEstado,
           reporteGuardado: reporte,
+          onIndisponivel: _retirar,
         ),
       ),
     );
@@ -242,6 +243,15 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     _detailOpen = false;
     _updateTimer();
     _load();
+  }
+
+  /// US-32: um reporte que a API já não mostra sai da lista no ecrã e das guardadas,
+  /// para não reaparecer sem ligação.
+  void _retirar(int reporteId) {
+    if (!mounted) return;
+    setState(() => _reportes = [for (final r in _reportes) if (r['id'] != reporteId) r]);
+    final sessao = _sessao;
+    if (sessao != null) unawaited(_cache.retirar(sessao, reporteId));
   }
 
   Future<void> _semLigacao(int version) async {
@@ -562,6 +572,11 @@ class _ReportesListScreenState extends State<ReportesListScreen>
                 'Criado: $data · Atualizado: $atualizacao',
                 style: const TextStyle(fontSize: 12, color: Colors.grey),
               ),
+              if (r['oculto'] == true) ...[
+                // US-32: só o administrador recebe reportes ocultos.
+                const SizedBox(height: 8),
+                const OcultoBadge(),
+              ],
               if (r['duplicado_de_id'] != null) ...[
                 // US-22: a ligação ao original, no mesmo estilo do detalhe, mas
                 // discreta; o original abre-se a partir do detalhe deste reporte.

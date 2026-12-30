@@ -1,0 +1,51 @@
+@startuml
+title US-32: ocultar e repor um reporte
+autonumber
+actor Administrador as Admin
+actor Residente
+participant App
+participant API
+database PostgreSQL as BD
+
+== Síncrono: ocultar ==
+Admin -> App : Ocultar reporte, com motivo
+activate App
+App -> API : PUT /reportes/{id}/oculto\n{oculto: true, motivo}
+activate API
+API -> BD : SELECT reporte FOR UPDATE
+BD --> API : reporte
+alt está visível
+  API -> BD : UPDATE reporte (oculto_em, oculto_por)\nINSERT reporte_historico (acao = ocultado)\n(mesma transação)
+  API --> App : 200 detalhe com oculto = true
+  App --> Admin : etiqueta "Oculto" e histórico
+else já está oculto
+  API --> App : 409 ja_oculto
+  App --> Admin : "Não foi possível ocultar o reporte."
+end
+deactivate API
+deactivate App
+
+== Síncrono: o residente (incluindo o autor) deixa de ver ==
+Residente -> App : abrir Reportes
+activate App
+App -> API : GET /reportes
+activate API
+API -> BD : SELECT reporte (oculto_em IS NULL)
+API --> App : 200 lista sem o reporte
+deactivate API
+App -> App : retirar o reporte das\nlistas guardadas no telemóvel
+App --> Residente : lista sem o reporte
+deactivate App
+opt detalhe já aberto ou link antigo
+  App -> API : GET /reportes/{id} ou /foto
+  API --> App : 404, igual a um reporte inexistente
+  App --> Residente : "Este reporte já não está disponível."
+end
+
+== Síncrono: repor ==
+Admin -> App : Repor reporte, com motivo
+App -> API : PUT /reportes/{id}/oculto\n{oculto: false, motivo}
+API -> BD : UPDATE reporte (oculto_em e oculto_por a nulo)\nINSERT reporte_historico (acao = reposto)
+API --> App : 200 detalhe com oculto = false
+App --> Admin : sem a etiqueta "Oculto"
+@enduml

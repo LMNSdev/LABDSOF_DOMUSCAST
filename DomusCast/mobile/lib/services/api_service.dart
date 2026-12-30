@@ -110,7 +110,8 @@ class ApiService {
   /// Devolve o detalhe do reporte, já Resolvido e ligado ao original.
   /// Erros: 403 residente, 404 reporte ou original inexistente ou de outro
   /// condomínio, 409 com `codigo` `reporte_igual`, `reporte_ja_duplicado`,
-  /// `original_ja_duplicado`, `reporte_resolvido` ou `original_resolvido`, 503.
+  /// `original_ja_duplicado`, `original_oculto`, `reporte_resolvido` ou
+  /// `original_resolvido`, 503.
   Future<Map<String, dynamic>> marcarDuplicado({
     required String credencial,
     required int reporteId,
@@ -121,6 +122,26 @@ class ApiService {
           Uri.parse('$baseUrl/reportes/$reporteId/duplicado'),
           headers: {..._auth(credencial), 'Content-Type': 'application/json'},
           body: jsonEncode({'original_id': originalId}),
+        )
+        .timeout(timeoutMudarEstado);
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
+  /// US-32: o administrador oculta o reporte aos residentes, ou repõe-no, com um
+  /// motivo (1 a 500 caracteres). Devolve o detalhe atualizado.
+  /// Erros: 403 residente, 404 reporte de outro condomínio, 409 com `codigo`
+  /// `ja_oculto` ou `nao_oculto`, 422 motivo inválido, 503 base de dados.
+  Future<Map<String, dynamic>> ocultarReporte({
+    required String credencial,
+    required int reporteId,
+    required bool oculto,
+    required String motivo,
+  }) async {
+    final r = await _client
+        .put(
+          Uri.parse('$baseUrl/reportes/$reporteId/oculto'),
+          headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+          body: jsonEncode({'oculto': oculto, 'motivo': motivo}),
         )
         .timeout(timeoutMudarEstado);
     return _corpo(r, 200) as Map<String, dynamic>;
