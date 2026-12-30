@@ -1,7 +1,8 @@
 """US-06: o administrador publica avisos gerais; todos no condomínio os consultam.
 
 Um aviso não se edita nem se apaga: o administrador arquiva-o e ele passa para o
-histórico, que continua visível a todos.
+histórico, que continua visível a todos. A exceção é um aviso ligado a um reporte
+oculto (US-32): arquivado, só o administrador o vê.
 
 US-14: um aviso de risco está ligado a um reporte por resolver e tem um local. É
 arquivado quando o reporte passa a Resolvido (`registar_mudanca_estado`) e nunca
@@ -119,12 +120,17 @@ def listar_avisos(
 
     Por omissão os ativos; com `arquivados=true`, os do histórico. `publicado_desde`
     serve a sincronização em segundo plano (US-34).
+
+    US-32: depois de arquivado, o aviso de um reporte oculto só é visível ao
+    administrador. O texto pode identificar alguém, e um aviso não se edita nem se apaga.
     """
     arquivado_em = models.Aviso.arquivado_em
     consulta = db.query(models.Aviso).options(joinedload(models.Aviso.reporte)).filter(
         models.Aviso.condominio_id == condominio_de(quem),
         arquivado_em.is_not(None) if arquivados else arquivado_em.is_(None),
     )
+    if arquivados and not isinstance(quem, models.Administrador):
+        consulta = consulta.filter(~models.Aviso.reporte.has(models.Reporte.oculto_em.is_not(None)))
     if publicado_desde is not None:
         consulta = consulta.filter(models.Aviso.publicado_em >= publicado_desde.astimezone(timezone.utc))
     try:

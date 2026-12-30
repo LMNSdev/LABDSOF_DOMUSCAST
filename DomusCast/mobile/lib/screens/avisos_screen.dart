@@ -181,13 +181,16 @@ class _AvisosScreenState extends State<AvisosScreen> with WidgetsBindingObserver
 
   Future<void> _arquivar(Map<String, dynamic> aviso) async {
     final id = aviso['id'] as int;
+    // US-14: o quadro não sabe se o reporte está oculto (US-32), por isso diz a regra.
+    final reporteId = aviso['reporte_id'] as int?;
+    final excecao = reporteId == null ? '' : ', exceto se o reporte #$reporteId estiver oculto';
     final confirmado = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Arquivar este aviso?'),
         content: Text(
           '«${aviso['titulo']}» sai do quadro e passa para o Histórico, onde todos '
-          'o podem consultar. Não se pode desfazer.',
+          'o podem consultar$excecao. Não se pode desfazer.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),

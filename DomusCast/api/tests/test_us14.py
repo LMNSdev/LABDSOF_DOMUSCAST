@@ -200,6 +200,31 @@ def test_ocultar_mantem_o_aviso_sem_revelar_o_reporte_aos_residentes(client, cen
     assert _listar(client, rui) == [aviso]
 
 
+@pytest.mark.parametrize("ao_resolver", [True, False], ids=["arquivado_ao_resolver", "arquivado_a_mao"])
+def test_reporte_oculto_esconde_o_aviso_arquivado_aos_residentes(client, cenario, ao_resolver):
+    """O texto do aviso pode identificar alguém, e um aviso não se edita nem se apaga."""
+    admin, marta, rui, reporte_id = cenario
+    geral = client.post("/avisos", headers=auth(admin), json={"titulo": "Água", "texto": "Corte"}).json()
+    aviso = _avisar(client, admin, reporte_id).json()
+    client.post(f"/avisos/{geral['id']}/arquivar", headers=auth(admin))
+    if ao_resolver:
+        _resolver(client, admin, reporte_id)
+        _ocultar(client, admin, reporte_id)
+    else:
+        _ocultar(client, admin, reporte_id)
+        resposta = client.post(f"/avisos/{aviso['id']}/arquivar", headers=auth(admin))
+        assert resposta.status_code == 200, resposta.text
+
+    # Os avisos gerais e os dos outros reportes não são afetados.
+    for residente in (marta, rui):
+        assert _listar(client, residente) == []
+        assert [a["id"] for a in _listar(client, residente, arquivados=True)] == [geral["id"]]
+    assert [a["id"] for a in _listar(client, admin, arquivados=True)] == [aviso["id"], geral["id"]]
+
+    _ocultar(client, admin, reporte_id, oculto=False)
+    assert [a["id"] for a in _listar(client, rui, arquivados=True)] == [aviso["id"], geral["id"]]
+
+
 @pytest.mark.parametrize(
     "campos",
     [

@@ -337,6 +337,28 @@ void main() {
     expect(find.byType(EstadoBadge), findsNothing);
   });
 
+  for (final (nome, reporte, texto) in [
+    (
+      'de risco',
+      12,
+      '«Buraco no chão» sai do quadro e passa para o Histórico, onde todos o podem consultar, '
+          'exceto se o reporte #12 estiver oculto. Não se pode desfazer.',
+    ),
+    (
+      'geral',
+      null,
+      '«Buraco no chão» sai do quadro e passa para o Histórico, onde todos o podem consultar. '
+          'Não se pode desfazer.',
+    ),
+  ]) {
+    testWidgets('arquivar um aviso $nome: diz quem o continua a ver', (tester) async {
+      await _abrirQuadro(tester, _aviso(reporte: reporte), admin: true);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Arquivar'));
+      await tester.pumpAndSettle();
+      expect(find.text(texto), findsOneWidget);
+    });
+  }
+
   testWidgets('num ecrã estreito com o texto a 200%, o aviso cabe no cartão', (tester) async {
     tester.view.physicalSize = const Size(320, 1600);
     tester.view.devicePixelRatio = 1;
