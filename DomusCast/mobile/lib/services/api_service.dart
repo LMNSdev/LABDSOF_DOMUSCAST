@@ -73,6 +73,18 @@ class ApiService {
   /// Tempo máximo à espera de `getReportes`.
   static const timeoutReportes = Duration(seconds: 15);
 
+  /// US-16: totais do mês atual no prédio, `{periodo: "AAAA-MM", resolvidos, abertos}`.
+  /// Erros: 401 credencial inválida, 503 base de dados.
+  Future<Map<String, dynamic>> getProgresso({required String credencial}) async {
+    final r = await _client
+        .get(
+          Uri.parse('$baseUrl/progresso').replace(queryParameters: {'periodo': 'mes'}),
+          headers: _auth(credencial),
+        )
+        .timeout(timeoutReportes);
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
   Future<Map<String, dynamic>> getReporte(int id, {String? credencial}) async {
     final r = await _client.get(
       Uri.parse('$baseUrl/reportes/$id'),

@@ -7,9 +7,12 @@ import '../local/envio_fila.dart';
 import '../local/queue_db.dart';
 import '../local/reportes_cache.dart';
 import '../services/api_service.dart';
+import '../services/preferencias.dart';
 import '../theme.dart';
 import '../widgets/aviso_popup.dart';
 import '../widgets/estado_badge.dart';
+import '../widgets/indicador_progresso.dart';
+import 'definicoes_screen.dart';
 import 'novo_reporte_screen.dart';
 import 'por_enviar_screen.dart';
 import 'reporte_detalhe_screen.dart';
@@ -36,6 +39,9 @@ class ReportesListScreen extends StatefulWidget {
   /// US-05: o administrador pode mudar o estado a partir do detalhe.
   final bool podeMudarEstado;
 
+  /// US-16: onde fica a preferência do indicador do prédio (só deste telemóvel).
+  final Preferencias? preferencias;
+
   const ReportesListScreen({
     super.key,
     this.api,
@@ -47,6 +53,7 @@ class ReportesListScreen extends StatefulWidget {
     this.onAcessoRemovido,
     this.ativo,
     this.podeMudarEstado = false,
+    this.preferencias,
   });
 
   @override
@@ -58,6 +65,13 @@ class _ReportesListScreenState extends State<ReportesListScreen>
   late final ApiService _api = widget.api ?? ApiService();
   late final FilaLocal _fila = widget.fila ?? SqliteFilaLocal();
   late final CacheReportes _cache = widget.cache ?? SqliteCacheReportes();
+  late final Preferencias _preferencias = widget.preferencias ?? SeguraPreferencias();
+
+  /// US-16: o indicador do prédio, só para o residente e com a preferência ligada.
+  bool _indicadorLigado = false;
+  Map<String, dynamic>? _progresso;
+
+  bool get _residente => widget.podeReportar && (widget.credencial?.isNotEmpty ?? false);
 
   /// A lista vem do telemóvel, recebida nesta data (ecrã 3 do wireframe da US-18).
   DateTime? _guardadaEm;
@@ -99,11 +113,52 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     } else {
       _loading = false;
     }
+    if (_residente) _lerPreferencia();
   }
 
   void _onAtivo() {
     _updateTimer();
-    if (_foreground && widget.ativo?.value == true) _load();
+    if (_foreground && widget.ativo?.value == true) {
+      _load();
+      _carregarProgresso();
+    }
+  }
+
+  /// US-16: lê a preferência e, com o indicador ligado, os totais do mês.
+  Future<void> _lerPreferencia() async {
+    final ligado = await _preferencias.indicadorPredio();
+    if (!mounted) return;
+    setState(() {
+      _indicadorLigado = ligado;
+      if (!ligado) _progresso = null;
+    });
+    if (ligado && (widget.ativo?.value ?? true)) await _carregarProgresso();
+  }
+
+  /// Com o indicador desligado, a app não faz o pedido. Não acompanha a atualização de
+  /// 30 em 30 s da lista: os totais do mês mudam pouco, e o pedido somava-se ao da lista.
+  Future<void> _carregarProgresso() async {
+    final credencial = widget.credencial;
+    if (!_residente || !_indicadorLigado || credencial == null) return;
+    try {
+      final progresso = await _api.getProgresso(credencial: credencial);
+      if (mounted && _indicadorLigado) setState(() => _progresso = progresso);
+    } catch (_) {
+      // Sem rede ou API em baixo: o indicador sai e a lista mostra o seu aviso.
+      if (mounted) setState(() => _progresso = null);
+    }
+  }
+
+  Future<void> _atualizar() async {
+    await Future.wait([_load(), _carregarProgresso()]);
+  }
+
+  Future<void> _abrirDefinicoes() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => DefinicoesScreen(preferencias: _preferencias)),
+    );
+    if (mounted) await _lerPreferencia();
   }
 
   void _updateTimer() {
@@ -120,6 +175,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     _updateTimer();
     if (_foreground && (widget.ativo?.value ?? true) && !_detailOpen) {
       _load();
+      _carregarProgresso();
     }
   }
 
@@ -323,7 +379,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
         : _reportes.isEmpty
         ? LayoutBuilder(
             builder: (context, constraints) => RefreshIndicator(
-              onRefresh: _load,
+              onRefresh: _atualizar,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 children: [
@@ -333,7 +389,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
             ),
           )
         : RefreshIndicator(
-            onRefresh: _load,
+            onRefresh: _atualizar,
             child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
@@ -350,6 +406,8 @@ class _ReportesListScreenState extends State<ReportesListScreen>
             fila: _fila,
             autor: SessaoEnvio(credencial: credencial, administrador: false).autor,
           ),
+        if (_progresso case final progresso? when _indicadorLigado)
+          IndicadorProgresso(progresso: progresso),
         if (widget.podeReportar)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -423,9 +481,15 @@ class _ReportesListScreenState extends State<ReportesListScreen>
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         actions: [
+          if (_residente)
+            IconButton(
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: _abrirDefinicoes,
+              tooltip: 'Definições',
+            ),
           IconButton(
             icon: const Icon(Icons.refresh),
-            onPressed: _load,
+            onPressed: _atualizar,
             tooltip: 'Atualizar',
           ),
         ],
@@ -453,6 +517,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
                 );
                 if (criado == true) {
                   if (!context.mounted) return;
+                  unawaited(_carregarProgresso());
                   await _load();
                   if (!context.mounted) return;
                   setState(() => _avisoVisivel = true);
