@@ -364,6 +364,7 @@ docs/                              ← Documentação do projeto (Sprint A, back
 |---|---|
 | `POST /reportes` | US-02/US-09: cria reporte; campo `mostrar_nome` controla a visibilidade do nome; idempotente via `idempotency_key`; campos de contacto são recusados |
 | `GET /reportes` | US-09: lista os reportes do condomínio conforme o papel; residente não recebe fração, recebe o nome só se o autor o mostrar e `meu` nos seus reportes; requer credencial (401) |
+| `GET /relatorios/reportes?de=&ate=` | US-12: relatório só de leitura para comissão ou administrador, com reportes que tiveram atividade no período e histórico completo; datas `AAAA-MM-DD`, últimos 30 dias por omissão, máximo 12 meses; sem nomes nem frações e com a descrição dos ocultos mascarada; 401, 403, 422 `periodo_invalido`, 503 |
 | `POST /condominios` | US-01: cria condomínio, frações (A, B, C…) e primeiro administrador; 1 a 200 frações, 5 criações por hora por IP (429) |
 | `GET /condominios/{id}/fracoes` | US-01: frações e nº de residentes; requer `Authorization: Bearer <credencial>` do administrador; 401 sem credencial, 403 residente ou condomínio de outro administrador |
 | `POST /fracoes/{id}/qr` | US-01: gera um token novo (só o hash fica guardado) e devolve-o uma vez com o link `domuscast://entrar?t=`; os anteriores continuam válidos; 401 sem credencial, 403 residente, 404 fração inexistente ou de outro condomínio |
