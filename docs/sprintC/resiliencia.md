@@ -112,7 +112,7 @@ Os logs são excertos dos logs dos containers dessa execução (`podman compose 
 - **Passos (app, no emulador):** com o PostgreSQL parado, criar o reporte "BD em baixo"; arrancar o PostgreSQL e esperar.
 - **Esperado:** 503 `servico_indisponivel` com `Retry-After` em todas as rotas; os Workers continuam vivos; quando a base de dados volta, o reenvio cria o reporte uma vez e a repetição devolve o mesmo (200); a app mantém o reporte na fila e envia-o sozinha.
 - **Obtido:** como esperado, depois da correção do [defeito](#defeito-500-em-vez-de-503-com-a-base-de-dados-em-baixo). As três rotas responderam 503 com `Retry-After: 5`, e os dois Workers registaram `bd_indisponivel` sem parar. Com o PostgreSQL de volta, 3,2 s depois do primeiro 503, o reenvio deu 201 e a repetição 200, com o mesmo reporte. Na app, as duas tentativas do reporte (a do formulário e a da fila) receberam 503, o reporte ficou em "Por enviar (1)" (screenshot 4) e a fila enviou-o na tentativa seguinte, 30 s depois da anterior (screenshot 5). Na API, "BD em baixo" aparece uma vez.
-- **Teste:** `test_base_de_dados_em_baixo_responde_503_e_recupera_sem_duplicar`, e os de `tests/test_base_de_dados_em_baixo.py`.
+- **Teste:** `test_base_de_dados_em_baixo_responde_503_e_recupera_sem_duplicar` e `test_ligacoes_cortadas_sao_trocadas_sem_o_pedido_falhar`, e os de `tests/test_base_de_dados_em_baixo.py`.
 
 API (teste automático):
 
@@ -157,13 +157,15 @@ App (emulador):
 - **Worker da IA parado:** só se parou o Worker do calendário. O da IA usa a mesma tabela de jobs e, ao arrancar, recupera os jobs que ficaram a meio (`jobs_recuperados`), mas não foi parado neste teste.
 - **IA simulada:** a IA em baixo é o simulador, não a OpenAI. O pedido e as respostas de erro são os mesmos que o Worker trata ([US-31](us/us-31.md)).
 - **Sem Caddy:** os testes falam com a API diretamente. Na VM, o Caddy está à frente e devolve 502 se a própria API estiver em baixo.
+- **Base de dados bloqueada, mas não parada:** com o PostgreSQL congelado, um pedido ficou 30 s sem resposta até o cliente desistir (visto na revisão do PR #210). A API não tem limites de tempo para abrir a ligação nem para cada consulta. Já era assim antes deste item e fica para uma issue própria.
 
 ## Defeito: 500 em vez de 503 com a base de dados em baixo
 
 - **O que se viu:** com o PostgreSQL parado, `POST /reportes` e `GET /reportes` respondiam `500 erro_interno`, sem `Retry-After`. Só o `/health` dava 503. A autenticação (`app/security.py`) faz a primeira consulta de cada pedido e não apanhava o erro de ligação. Depois de a base de dados reiniciar, o primeiro pedido também dava 500, porque usava uma ligação da pool que já não servia.
 - **Consequência:** a app não perdia nada, porque trata qualquer 5xx como falha temporária e repete com a mesma chave. Mas o contrato de 8.4 é 503 com `Retry-After`, e o dashboard do T-05 contava estes pedidos como exceções não tratadas.
-- **Correção:** um handler em `app/main.py` responde 503 `servico_indisponivel` com `Retry-After: 5` a qualquer erro de ligação à base de dados, em qualquer rota. Com `pool_pre_ping` (`app/database.py`), cada ligação é testada antes de ser usada e as que morreram são trocadas.
-- **Testes:** [`tests/test_base_de_dados_em_baixo.py`](../../DomusCast/api/tests/test_base_de_dados_em_baixo.py), com uma base de dados que não abre. Sem a correção, `POST /reportes` e `GET /reportes` falham. O cenário 4 confirma o mesmo com o PostgreSQL parado.
+- **Correção:** um handler em `app/main.py` responde 503 `servico_indisponivel` com `Retry-After: 5` a qualquer erro de ligação à base de dados, em qualquer rota, com a mesma resposta de `erros.indisponivel()` (as rotas das atas passaram a usá-la, em vez de uma cópia). Com `pool_pre_ping` (`app/database.py`), cada ligação é testada antes de ser usada e as que morreram são trocadas.
+- **A causa fica no log:** o mesmo erro do SQLAlchemy cobre a base de dados parada, uma password errada, o disco cheio ou um deadlock. O handler escreve uma linha `bd_indisponivel` com o tipo e a primeira linha do erro do driver (`exc.orig`), sem a consulta nem os parâmetros, que o texto do SQLAlchemy inclui. Sem isto, uma configuração errada em produção parecia uma falha temporária (revisão do PR #210).
+- **Testes:** [`tests/test_base_de_dados_em_baixo.py`](../../DomusCast/api/tests/test_base_de_dados_em_baixo.py), com uma base de dados que não abre: o 503 em `POST /reportes`, `GET /reportes` e `/health` (sem a correção, os dois primeiros falham) e a linha do log com a causa. O cenário 4 confirma o 503 com o PostgreSQL parado, e `test_ligacoes_cortadas_sao_trocadas_sem_o_pedido_falhar` o `pool_pre_ping`: corta as ligações com `pg_terminate_backend` e faz logo um pedido. Sem o `pool_pre_ping`, esse pedido dá 503.
 
 ## Critérios e evidências
 
@@ -174,7 +176,7 @@ Os critérios são os do [Sprint C Backlog](backlog.md) (comportamento definido 
 | IA em baixo: áudio guardado, ata manual | [Cenário 1](#1-ia-em-baixo): `test_ia_em_baixo_guarda_o_audio_e_deixa_escrever_a_ata_manual` |
 | Sem rede: fila local da US-18, 0 perdidos e 0 duplicados | [Cenário 2](#2-sem-rede-na-app): emulador, screenshots 1 a 3 e a contagem na API |
 | Worker parado: os jobs acumulam e são processados depois | [Cenário 3](#3-worker-do-calendário-parado): `test_worker_parado_os_jobs_esperam_e_sao_processados_depois` |
-| Base de dados em baixo: 503 com `Retry-After`, a app mantém a fila | [Cenário 4](#4-base-de-dados-em-baixo): `test_base_de_dados_em_baixo_responde_503_e_recupera_sem_duplicar`, `tests/test_base_de_dados_em_baixo.py`, screenshots 4 e 5 |
+| Base de dados em baixo: 503 com `Retry-After`, a app mantém a fila | [Cenário 4](#4-base-de-dados-em-baixo): `test_base_de_dados_em_baixo_responde_503_e_recupera_sem_duplicar`, `test_ligacoes_cortadas_sao_trocadas_sem_o_pedido_falhar`, `tests/test_base_de_dados_em_baixo.py`, screenshots 4 e 5 |
 | A reunião `alternativo` aparece no feed iCal (US-29) | [Cenário 5](#5-calendário-em-baixo-a-reunião-alternativo-no-feed-ical): `test_reuniao_em_alternativo_continua_no_feed_ical` |
 | Cada cenário com passos, resultado esperado e obtido, logs com timestamp e componente | [Cenários](#cenários) |
 | Os automatizáveis entram em `tests_e2e/`, na CI | [`tests_e2e/test_resiliencia.py`](../../DomusCast/api/tests_e2e/test_resiliencia.py), no job `docker` do `pr-producao.yml` |
@@ -184,9 +186,9 @@ Os critérios são os do [Sprint C Backlog](backlog.md) (comportamento definido 
 
 | Onde | Ficheiro | Testes | Resultado |
 |---|---|---|---|
-| API (pytest) | [`tests/test_base_de_dados_em_baixo.py`](../../DomusCast/api/tests/test_base_de_dados_em_baixo.py) | 3 novos; sem a correção, 2 falham | Suite completa: 521 passed em SQLite e 524 em PostgreSQL 16; `ruff check .` sem erros |
-| End-to-end (pytest, stack com Podman) | [`tests_e2e/test_resiliencia.py`](../../DomusCast/api/tests_e2e/test_resiliencia.py) | 4 novos (16 na pasta) | 16 passed em 191,58 s, a 2026-12-31 |
-| End-to-end na CI (job `docker` do `pr-producao.yml`) | O mesmo | 16 | 16 passados, 0 falhados e 0 ignorados em 147,9 s, no PR #210 (screenshot 6) |
+| API (pytest) | [`tests/test_base_de_dados_em_baixo.py`](../../DomusCast/api/tests/test_base_de_dados_em_baixo.py) | 4 novos; sem a correção, 2 falham | Suite completa: 522 passed em SQLite e 525 em PostgreSQL 16; `ruff check .` sem erros |
+| End-to-end (pytest, stack com Podman) | [`tests_e2e/test_resiliencia.py`](../../DomusCast/api/tests_e2e/test_resiliencia.py) | 4 novos (16 na pasta); o do `pool_pre_ping` entrou depois da revisão | 16 passed em 191,58 s, a 2026-12-31 |
+| End-to-end na CI (job `docker` do `pr-producao.yml`) | O mesmo | 16 | 16 passados, 0 falhados e 0 ignorados em 147,9 s, no commit `eca63a1` do PR #210, antes da revisão (screenshot 6) |
 | App (flutter test) | `mobile/test/us18_*.dart` | Sem alterações (US-18) | Correm na CI |
 
 ## Screenshots
