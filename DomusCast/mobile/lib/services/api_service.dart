@@ -70,6 +70,21 @@ class ApiService {
     return (_corpo(r, 200) as List<dynamic>).cast<Map<String, dynamic>>();
   }
 
+  /// US-12: relatório de atividade, sem dados de identidade e só para comissão/admin.
+  Future<List<Map<String, dynamic>>> getRelatorioReportes({
+    required String credencial,
+    required DateTime de,
+    required DateTime ate,
+  }) async {
+    String data(DateTime d) =>
+        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    final uri = Uri.parse('$baseUrl/relatorios/reportes').replace(
+      queryParameters: {'de': data(de), 'ate': data(ate)},
+    );
+    final r = await _client.get(uri, headers: _auth(credencial)).timeout(timeoutReportes);
+    return (_corpo(r, 200) as List<dynamic>).cast<Map<String, dynamic>>();
+  }
+
   /// Tempo máximo à espera de `getReportes`.
   static const timeoutReportes = Duration(seconds: 15);
 

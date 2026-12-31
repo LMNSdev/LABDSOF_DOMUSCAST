@@ -24,6 +24,7 @@ void main() {
             200);
       }
       if (req.url.path == '/reportes') return http.Response('[]', 200);
+      if (req.url.path == '/relatorios/reportes') return http.Response('[]', 200);
       return http.Response('{}', 500);
     }));
     Widget ecra() => MaterialApp(
@@ -41,12 +42,35 @@ void main() {
     await tester.tap(find.byTooltip('Atualizar'));
     await tester.pumpAndSettle();
     expect(find.text('Relatório da comissão'), findsOneWidget);
-    expect(find.text('Ainda indisponível'), findsOneWidget);
+    expect(find.text('Histórico de reportes · só leitura'), findsOneWidget);
+    await tester.tap(find.text('Relatório da comissão'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sem reportes neste período.'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
     papel = 'residente';
     await tester.tap(find.byTooltip('Atualizar'));
     await tester.pumpAndSettle();
     expect(find.text('Relatório da comissão'), findsNothing);
+  });
+
+  testWidgets('administrador abre o relatório pela lista de reportes', (tester) async {
+    final api = ApiService(client: MockClient((req) async {
+      expect(req.headers['Authorization'], 'Bearer admin');
+      if (req.url.path == '/reportes' || req.url.path == '/relatorios/reportes') {
+        return http.Response('[]', 200);
+      }
+      return http.Response('{}', 500);
+    }));
+    await tester.pumpWidget(MaterialApp(
+      home: ReportesListScreen(api: api, credencial: 'admin', podeReportar: false),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Relatório da comissão'), findsOneWidget);
+    await tester.tap(find.text('Relatório da comissão'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sem reportes neste período.'), findsOneWidget);
   });
 
   testWidgets('administrador dá e retira comissão; etiqueta e ação acessíveis',

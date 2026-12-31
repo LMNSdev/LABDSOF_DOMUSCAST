@@ -13,6 +13,7 @@ import '../widgets/estado_badge.dart';
 import 'novo_reporte_screen.dart';
 import 'por_enviar_screen.dart';
 import 'reporte_detalhe_screen.dart';
+import 'relatorio_reportes_screen.dart';
 
 class ReportesListScreen extends StatefulWidget {
   final ApiService? api;
@@ -361,12 +362,19 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     final credencial = widget.credencial;
     final body = Column(
       children: [
-        if (_comissao)
-          const ListTile(
-            leading: Icon(Icons.article_outlined),
-            title: Text('Relatório da comissão'),
-            subtitle: Text('Ainda indisponível'),
-            enabled: false,
+        if ((_comissao || !widget.podeReportar) && credencial != null && credencial.isNotEmpty)
+          ListTile(
+            leading: const Icon(Icons.article_outlined),
+            title: const Text('Relatório da comissão'),
+            subtitle: const Text('Histórico de reportes · só leitura'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => RelatorioReportesScreen(
+                api: _api,
+                credencial: credencial,
+                onAcessoRemovido: widget.onAcessoRemovido,
+              ),
+            )),
           ),
         if (widget.podeReportar && credencial != null && credencial.isNotEmpty)
           FaixaPorEnviar(
