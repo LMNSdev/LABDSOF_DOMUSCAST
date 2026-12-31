@@ -20,13 +20,13 @@ alt indicador ligado
     BD --> API : totais
     API --> App : 200 {periodo: "AAAA-MM", resolvidos, abertos}
     alt resolvidos = 0 e abertos = 0
-      App --> Residente : "Ainda não há reportes este mês."
+      App --> Residente : "Nada a contar este mês."
     else
       App --> Residente : "Dezembro: 5 resolvidos, 2 por resolver"
     end
   else credencial inválida, outro período ou base de dados em baixo
     API --> App : 401 / 422 / 503
-    App --> Residente : sem indicador; a lista mostra o seu aviso
+    App --> Residente : sem indicador; a lista mostra o seu aviso\n(volta quando a lista voltar a carregar)
   end
   deactivate API
 else indicador desligado
