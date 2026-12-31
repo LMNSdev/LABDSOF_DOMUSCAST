@@ -44,6 +44,11 @@ precisa_compose = pytest.mark.skipif(
 ESPERA_MAXIMA_S = 60
 # O id entra como variável do psql (-v), pelo stdin, e não no texto do SQL.
 SQL_REUNIAO_PASSADA = "UPDATE reuniao SET data_hora = now() - interval '1 day' WHERE id = :reuniao;"
+# Corta as ligações abertas à base de dados, como um reinício do PostgreSQL ou da rede.
+SQL_CORTAR_LIGACOES = (
+    "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity"
+    " WHERE datname = current_database() AND pid <> pg_backend_pid();"
+)
 
 
 def _auth(credencial: str) -> dict[str, str]:
@@ -192,8 +197,8 @@ def test_ia_em_baixo_guarda_o_audio_e_deixa_escrever_a_ata_manual(api, calendari
 def test_worker_parado_os_jobs_esperam_e_sao_processados_depois(api, calendario, condominio):
     """Worker parado: as reuniões ficam pendentes e são publicadas uma vez quando ele volta."""
     assert calendario.post("/_chaos", json={"modo": "ok"}).status_code == 200
-    _compose("stop", "worker-calendario")
     try:
+        _compose("stop", "worker-calendario")
         reunioes = [_agendar(api, condominio) for _ in range(3)]
         time.sleep(6)  # três ciclos do Worker, se estivesse a correr
         assert [_estado_sync(api, condominio, r["id"]) for r in reunioes] == ["pendente"] * 3
@@ -214,8 +219,8 @@ def test_base_de_dados_em_baixo_responde_503_e_recupera_sem_duplicar(api, reside
     """Base de dados em baixo: 503 com Retry-After; quando volta, o reenvio cria o reporte uma vez."""
     chave = str(uuid4())
     descricao = f"Infiltração na garagem ({uuid4().hex[:6]})"
-    _compose("stop", "postgres")
     try:
+        _compose("stop", "postgres")
         for r in (
             _reportar(api, residente, descricao, chave),
             api.get("/reportes", headers=_auth(residente)),
@@ -235,6 +240,22 @@ def test_base_de_dados_em_baixo_responde_503_e_recupera_sem_duplicar(api, reside
     assert (repetido.status_code, repetido.json()["id"]) == (200, r.json()["id"])
     r = api.get("/reportes", headers=_auth(residente))
     assert [x["descricao"] for x in r.json()].count(descricao) == 1
+
+
+@precisa_compose
+def test_ligacoes_cortadas_sao_trocadas_sem_o_pedido_falhar(api, residente):
+    """`pool_pre_ping`: uma ligação da pool cortada pelo PostgreSQL é trocada antes de ser usada.
+
+    Sem ele, o pedido a seguir ao corte usava a ligação morta e respondia 503 (revisão do
+    PR #210). O pedido antes do corte deixa pelo menos uma ligação parada na pool.
+    """
+    assert api.get("/reportes", headers=_auth(residente)).status_code == 200
+    _compose(
+        "exec", "-T", "postgres", "psql", "-U", "condoapp", "-d", "condoapp",
+        "-v", "ON_ERROR_STOP=1", entrada=SQL_CORTAR_LIGACOES,
+    )
+    r = api.get("/reportes", headers=_auth(residente))
+    assert r.status_code == 200, r.text
 
 
 def test_reuniao_em_alternativo_continua_no_feed_ical(api, calendario, condominio, residente):
