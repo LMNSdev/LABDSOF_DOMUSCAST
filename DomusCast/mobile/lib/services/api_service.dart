@@ -110,7 +110,8 @@ class ApiService {
   /// Devolve o detalhe do reporte, já Resolvido e ligado ao original.
   /// Erros: 403 residente, 404 reporte ou original inexistente ou de outro
   /// condomínio, 409 com `codigo` `reporte_igual`, `reporte_ja_duplicado`,
-  /// `original_ja_duplicado`, `reporte_resolvido` ou `original_resolvido`, 503.
+  /// `original_ja_duplicado`, `original_oculto`, `reporte_resolvido` ou
+  /// `original_resolvido`, 503.
   Future<Map<String, dynamic>> marcarDuplicado({
     required String credencial,
     required int reporteId,
@@ -121,6 +122,26 @@ class ApiService {
           Uri.parse('$baseUrl/reportes/$reporteId/duplicado'),
           headers: {..._auth(credencial), 'Content-Type': 'application/json'},
           body: jsonEncode({'original_id': originalId}),
+        )
+        .timeout(timeoutMudarEstado);
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
+  /// US-32: o administrador oculta o reporte aos residentes, ou repõe-no, com um
+  /// motivo (1 a 500 caracteres). Devolve o detalhe atualizado.
+  /// Erros: 403 residente, 404 reporte de outro condomínio, 409 com `codigo`
+  /// `ja_oculto` ou `nao_oculto`, 422 motivo inválido, 503 base de dados.
+  Future<Map<String, dynamic>> ocultarReporte({
+    required String credencial,
+    required int reporteId,
+    required bool oculto,
+    required String motivo,
+  }) async {
+    final r = await _client
+        .put(
+          Uri.parse('$baseUrl/reportes/$reporteId/oculto'),
+          headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+          body: jsonEncode({'oculto': oculto, 'motivo': motivo}),
         )
         .timeout(timeoutMudarEstado);
     return _corpo(r, 200) as Map<String, dynamic>;
@@ -389,6 +410,51 @@ class ApiService {
           {'data_hora': dataHora.toUtc().toIso8601String(), 'local': local}),
     );
     return _corpo(r, r.statusCode == 200 ? 200 : 201) as Map<String, dynamic>;
+  }
+
+  // --- US-06: quadro de avisos -----------------------------------------------
+
+  /// Tempo máximo à espera de cada pedido dos avisos.
+  static const timeoutAvisos = Duration(seconds: 15);
+
+  /// Avisos do condomínio, do mais recente para o mais antigo: os ativos ou, com
+  /// [arquivados], os do histórico. `{id, titulo, texto, publicado_em, arquivado_em}`.
+  Future<List<Map<String, dynamic>>> getAvisos(String credencial,
+      {bool arquivados = false}) async {
+    final r = await _client
+        .get(
+          Uri.parse('$baseUrl/avisos')
+              .replace(queryParameters: {'arquivados': '$arquivados'}),
+          headers: _auth(credencial),
+        )
+        .timeout(timeoutAvisos);
+    return (_corpo(r, 200) as List<dynamic>).cast<Map<String, dynamic>>();
+  }
+
+  /// Publica um aviso (administrador) e devolve-o.
+  /// Erros: 403 residente, 422 título (1 a 120) ou texto (1 a 2000) inválido, 503.
+  Future<Map<String, dynamic>> publicarAviso({
+    required String credencial,
+    required String titulo,
+    required String texto,
+  }) async {
+    final r = await _client
+        .post(
+          Uri.parse('$baseUrl/avisos'),
+          headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+          body: jsonEncode({'titulo': titulo, 'texto': texto}),
+        )
+        .timeout(timeoutAvisos);
+    return _corpo(r, 201) as Map<String, dynamic>;
+  }
+
+  /// Passa um aviso para o histórico (administrador) e devolve-o.
+  /// Erros: 403 residente, 404 de outro condomínio, 409 `aviso_ja_arquivado`, 503.
+  Future<Map<String, dynamic>> arquivarAviso(int id, String credencial) async {
+    final r = await _client
+        .post(Uri.parse('$baseUrl/avisos/$id/arquivar'), headers: _auth(credencial))
+        .timeout(timeoutAvisos);
+    return _corpo(r, 200) as Map<String, dynamic>;
   }
 
   // --- US-10: transcrição privada da ata -----------------------------------

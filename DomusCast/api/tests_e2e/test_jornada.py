@@ -161,6 +161,60 @@ def test_jornada_do_reporte(api, condominio, residente):
     assert sorted(estados) == ["aberto", "em_curso", "resolvido"]
 
 
+def test_ocultar_e_repor_um_reporte(api, condominio, residente):
+    """US-32: o reporte oculto desaparece para o autor e volta quando é reposto."""
+    admin = _auth(condominio["admin"])
+    morador = _auth(residente["credencial"])
+    r = _reportar(api, residente["credencial"], f"Matrícula à vista ({uuid4().hex[:6]})", str(uuid4()))
+    assert r.status_code == 201, r.text
+    rota = f"/reportes/{r.json()['id']}"
+
+    def visivel_na_lista(credencial) -> bool:
+        lista = api.get("/reportes", headers=credencial)
+        assert lista.status_code == 200, lista.text
+        return rota in [f"/reportes/{x['id']}" for x in lista.json()]
+
+    r = api.put(f"{rota}/oculto", headers=admin, json={"oculto": True, "motivo": "Identifica um vizinho"})
+    assert r.status_code == 200, r.text
+    assert r.json()["oculto"] is True
+    assert api.get(rota, headers=morador).status_code == 404
+    assert not visivel_na_lista(morador)
+    assert visivel_na_lista(admin)
+
+    r = api.put(f"{rota}/oculto", headers=admin, json={"oculto": False, "motivo": "Foi verificado"})
+    assert r.status_code == 200, r.text
+    assert visivel_na_lista(morador)
+    r = api.get(rota, headers=morador)
+    assert r.status_code == 200, r.text
+    # O residente vê as ações, mas não os motivos.
+    acoes = [(h["acao"], h["nota"]) for h in r.json()["historico"]]
+    assert acoes == [("estado", None), ("ocultado", None), ("reposto", None)]
+
+
+def test_publicar_e_arquivar_um_aviso(api, condominio, residente):
+    """US-06: o aviso do administrador chega ao residente e, arquivado, fica no histórico."""
+    admin = _auth(condominio["admin"])
+    morador = _auth(residente["credencial"])
+
+    def ids(arquivados: bool) -> list[int]:
+        r = api.get("/avisos", headers=morador, params={"arquivados": arquivados})
+        assert r.status_code == 200, r.text
+        return [a["id"] for a in r.json()]
+
+    r = api.post("/avisos", headers=admin, json={"titulo": "Corte de água", "texto": "Quinta, das 9 às 13."})
+    assert r.status_code == 201, r.text
+    aviso = r.json()["id"]
+    assert ids(False)[0] == aviso
+    assert aviso not in ids(True)
+
+    r = api.post(f"/avisos/{aviso}/arquivar", headers=admin)
+    assert r.status_code == 200, r.text
+    assert aviso not in ids(False)
+    assert aviso in ids(True)
+    r = api.post(f"/avisos/{aviso}/arquivar", headers=admin)
+    assert (r.status_code, r.json()["codigo"]) == (409, "aviso_ja_arquivado")
+
+
 def _agendar(api, condominio) -> dict:
     data_hora = (datetime.now(timezone.utc) + timedelta(days=7)).replace(microsecond=0)
     r = api.post(
@@ -210,8 +264,12 @@ def test_reuniao_publicada_no_calendario(api, calendario, condominio, residente)
     assert any(x["id"] == reuniao["id"] for x in r.json())
 
 
-def test_calendario_indisponivel_passa_a_alternativo(api, calendario, condominio):
-    """Condição de falha (8.6): com o serviço sempre em baixo, esgota as 5 tentativas."""
+def test_calendario_indisponivel_passa_a_alternativo_e_recupera(api, calendario, condominio):
+    """Condição de falha (8.6): com o serviço sempre em baixo, esgota as 5 tentativas.
+
+    US-31: quando o serviço volta, a tentativa seguinte (1 hora; 60 s com
+    WORKER_BACKOFF_UNIDADE_S=1) publica a reunião sem ação do administrador.
+    """
     assert calendario.post("/_chaos", json={"modo": "indisponivel"}).status_code == 200
     reuniao = _agendar(api, condominio)
 
@@ -220,7 +278,34 @@ def test_calendario_indisponivel_passa_a_alternativo(api, calendario, condominio
         "a reunião passar a alternativo",
     )
     assert not any(e["id"] == f"domuscast{reuniao['id']}" for e in _eventos(calendario, condominio))
-    calendario.post("/_chaos", json={"modo": "ok"})
+
+    assert calendario.post("/_chaos", json={"modo": "ok"}).status_code == 200
+    _esperar(
+        lambda: _estado_sync(api, condominio, reuniao["id"]) == "sincronizada",
+        "a reunião em alternativo ser publicada depois de o serviço voltar",
+        limite_s=90,
+    )
+    assert [e["id"] for e in _eventos(calendario, condominio)].count(f"domuscast{reuniao['id']}") == 1
+
+
+def test_resposta_invalida_fica_degradado_e_recupera(api, calendario, condominio):
+    """US-31: o serviço responde, mas mal. Não é `alternativo`, e recupera com as outras."""
+    assert calendario.post("/_chaos", json={"modo": "invalido"}).status_code == 200
+    reuniao = _agendar(api, condominio)
+    _esperar(
+        lambda: _estado_sync(api, condominio, reuniao["id"]) == "degradado",
+        "a reunião passar a degradado",
+    )
+
+    # Uma publicação que resulta antecipa a nova tentativa desta.
+    assert calendario.post("/_chaos", json={"modo": "ok"}).status_code == 200
+    outra = _agendar(api, condominio)
+    for r in (outra, reuniao):
+        _esperar(
+            lambda r=r: _estado_sync(api, condominio, r["id"]) == "sincronizada",
+            "a reunião ser publicada",
+            limite_s=30,
+        )
 
 
 def test_calendario_recupera_depois_de_falhar(api, calendario, condominio):

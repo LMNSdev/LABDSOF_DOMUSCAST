@@ -25,8 +25,9 @@ String _titulo(Map<String, dynamic> r) => '#${r['id']} - ${r['descricao'] ?? ''}
 
 /// US-22, ecrã 2 do wireframe: o administrador escolhe o original.
 ///
-/// Só mostra reportes do condomínio que estão Aberto ou Em curso, sem o próprio
-/// e sem duplicados. A pesquisa pelo texto ou pelo `#id` é feita na app.
+/// Só mostra reportes do condomínio que estão Aberto ou Em curso, sem o próprio,
+/// sem duplicados e sem ocultos (US-32), que o co-reporter não poderia ver. A
+/// pesquisa pelo texto ou pelo `#id` é feita na app.
 /// Fecha com o detalhe atualizado, com [voltarAoDetalhe] se a marcação falhou,
 /// ou com `null` se o administrador desistiu.
 class EscolherOriginalScreen extends StatefulWidget {
@@ -78,6 +79,7 @@ class _EscolherOriginalScreenState extends State<EscolherOriginalScreen> {
             .where((r) =>
                 r['id'] != widget.reporte['id'] &&
                 r['duplicado_de_id'] == null &&
+                r['oculto'] != true &&
                 r['estado'] != 'resolvido')
             .toList();
         _loading = false;
@@ -276,6 +278,8 @@ class _ConfirmarDuplicadoScreenState extends State<ConfirmarDuplicadoScreen> {
         (409, 'reporte_ja_duplicado') => 'Este reporte já foi marcado como duplicado.',
         (409, 'original_ja_duplicado') =>
           'O reporte escolhido é um duplicado. Escolha o reporte original dele.',
+        (409, 'original_oculto') =>
+          'O reporte escolhido está oculto aos residentes. Escolha outro original.',
         (409, 'reporte_resolvido') => 'Este reporte já está resolvido.',
         (409, 'original_resolvido') =>
           'O reporte escolhido já está resolvido. Escolha um reporte aberto ou em curso.',

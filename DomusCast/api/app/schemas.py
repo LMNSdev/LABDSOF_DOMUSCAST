@@ -5,10 +5,11 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     StringConstraints,
     field_validator,
 )
-from .models import EstadoAta, EstadoReporte, EstadoSyncReuniao, OrigemAta, PapelIdentidade
+from .models import AcaoHistorico, EstadoAta, EstadoReporte, EstadoSyncReuniao, OrigemAta, PapelIdentidade
 
 MAX_FRACOES = 200
 
@@ -147,9 +148,12 @@ class ReporteOut(BaseModel):
     # US-23: só na vista do administrador, para mostrar "Residente removido, fração A".
     autor_removido: bool = False
     duplicado_de_id: Optional[int] = None
+    # US-32: só o administrador recebe reportes ocultos.
+    oculto: bool = False
 
 
 class ReporteHistoricoOut(BaseModel):
+    acao: AcaoHistorico = AcaoHistorico.estado
     estado_anterior: Optional[EstadoReporte] = None
     estado_novo: EstadoReporte
     nota: Optional[str] = None
@@ -192,6 +196,16 @@ class MudarEstadoIn(BaseModel):
 
     estado: EstadoReporte
     nota: NotaHistorico
+
+
+# --- US-32: ocultar e repor ---
+
+
+class OcultarReporteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    oculto: StrictBool
+    motivo: NotaHistorico
 
 
 def _em_utc(value: datetime | None) -> datetime | None:
@@ -241,6 +255,31 @@ class ReuniaoOut(BaseModel):
         return _em_utc(value)
 
 
+# --- US-06: quadro de avisos ---
+
+
+class AvisoCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    titulo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    texto: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class AvisoOut(BaseModel):
+    id: int
+    titulo: str
+    texto: str
+    publicado_em: datetime
+    arquivado_em: datetime | None
+
+    model_config = {"from_attributes": True}
+
+    @field_validator("publicado_em", "arquivado_em")
+    @classmethod
+    def com_fuso(cls, value: datetime | None) -> datetime | None:
+        return _em_utc(value)
+
+
 # --- US-10 e US-24: ata da reunião ---
 
 # Limite do texto da ata (US-24)
@@ -255,7 +294,9 @@ TextoAta = Annotated[
 class AtaOut(BaseModel):
     """Vista do administrador (US-10): estado, transcrição e rascunho privados.
 
-    A US-24 acrescenta `aprovada_em` e `aprovada_por` (quem aprovou).
+    A US-24 acrescenta `aprovada_em` e `aprovada_por` (quem aprovou). A US-31 acrescenta
+    `tentativas` e `proxima_tentativa_em` (nulo com uma tentativa a correr) e dá
+    `erro_transcricao` também em `a_transcrever`, depois de uma tentativa falhada.
     """
 
     id: int
@@ -264,13 +305,15 @@ class AtaOut(BaseModel):
     origem: OrigemAta
     audio_guardado: bool
     erro_transcricao: str | None = None
+    tentativas: int | None = None
+    proxima_tentativa_em: datetime | None = None
     transcricao: str | None = None
     rascunho: str | None = None
     texto_aprovado: str | None = None
     aprovada_em: datetime | None = None
     aprovada_por: int | None = None
 
-    @field_validator("aprovada_em")
+    @field_validator("aprovada_em", "proxima_tentativa_em")
     @classmethod
     def com_fuso(cls, value: datetime | None) -> datetime | None:
         return _em_utc(value)

@@ -1,0 +1,51 @@
+@startuml
+title US-31: IA em baixo e ata manual
+autonumber
+actor Administrador as Admin
+participant App
+participant API
+database PostgreSQL as BD
+queue "Jobs\n(tabela job)" as Jobs
+participant "Worker\nda transcrição" as Worker
+participant "Serviço\nde IA" as IA
+
+== Assíncrono: a tentativa falha ==
+Worker -> Jobs : reservar job (tentativa 1)
+activate Worker
+Worker -> IA : POST áudio
+IA --> Worker : 503
+Worker -> Jobs : pendente, erro e próxima tentativa
+deactivate Worker
+
+== Síncrono: a app mostra a falha e o administrador escreve a ata ==
+App -> API : GET /reunioes/{id}/ata (de 15 em 15 s)
+activate API
+API --> App : a_transcrever, tentativas, proxima_tentativa_em
+deactivate API
+App --> Admin : "O serviço de IA não respondeu.\nNova tentativa às HH:MM"
+Admin -> App : Escrever ata manual e guardar
+activate App
+App -> API : PUT /reunioes/{id}/ata
+activate API
+API -> BD : bloquear ata e job
+alt o job já falhou pelo menos uma vez
+  API -> BD : ata manual, pendente_revisao
+  API -> Jobs : falhou, substituida_por_ata_manual
+  API --> App : 200 ata manual
+else primeira tentativa ainda a correr
+  API --> App : 409 ata_em_processamento
+end
+deactivate API
+App --> Admin : resultado
+deactivate App
+
+== Assíncrono: resposta tardia da IA ==
+opt havia uma tentativa a correr
+  IA --> Worker : transcrição
+  activate Worker
+  Worker -> BD : reler a ata bloqueada
+  BD --> Worker : origem manual
+  Worker -> Worker : descartar o resultado
+  deactivate Worker
+end
+@enduml

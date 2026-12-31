@@ -43,6 +43,10 @@ services:
       DATABASE_URL: postgresql://condoapp:condoapp@postgres:5432/condoapp
       MEDIA_ROOT: /app/media
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # US-31: http://calendario:8001/ia usa o simulador, para demonstrar a IA em baixo.
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      # Como no worker-calendario: 1 = esperas em segundos, só para demonstrações.
+      WORKER_BACKOFF_UNIDADE_S: ${WORKER_BACKOFF_UNIDADE_S:-60}
     volumes:
       - reportes_media:/app/media
     depends_on:
