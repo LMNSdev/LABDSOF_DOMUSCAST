@@ -198,6 +198,17 @@ def _em_utc(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=timezone.utc)
 
 
+# --- US-16: indicador de progresso do prédio ---
+
+
+class ProgressoOut(BaseModel):
+    """Só os dois totais do mês (`periodo` em `AAAA-MM`), sem ids, nomes nem frações."""
+
+    periodo: str
+    resolvidos: int
+    abertos: int
+
+
 # --- US-13: reuniões ---
 
 LocalReuniao = Annotated[
