@@ -175,6 +175,23 @@ class ReporteDetalheOut(ReporteOut):
     co_reporters: Optional[list[CoReporterOut]] = None
 
 
+class HistoricoRelatorioOut(BaseModel):
+    estado_novo: EstadoReporte
+    acao: AcaoHistorico
+    nota: Optional[str]
+    criado_em: datetime
+
+
+class ReporteRelatorioOut(BaseModel):
+    """US-12: só os campos necessários para auditar a diligência, sem identidade."""
+
+    id: int
+    descricao: str
+    estado: EstadoReporte
+    criado_em: datetime
+    historico: list[HistoricoRelatorioOut]
+
+
 # --- US-22: marcar como duplicado ---
 
 
