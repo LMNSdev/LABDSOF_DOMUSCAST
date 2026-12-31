@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..database import get_db
-from ..erros import ErroApi
+from ..erros import ErroApi, indisponivel
 from ..security import admin_do_pedido, condominio_de, utilizador_atual
 
 router = APIRouter()
@@ -69,14 +69,6 @@ def _no_futuro(data_hora: datetime) -> bool:
     if data_hora.tzinfo is None:
         data_hora = data_hora.replace(tzinfo=timezone.utc)
     return data_hora > datetime.now(timezone.utc)
-
-
-def _indisponivel() -> HTTPException:
-    return HTTPException(
-        status_code=503,
-        detail="A base de dados está temporariamente indisponível.",
-        headers={"Retry-After": "5"},
-    )
 
 
 def _validar_formato(nome: str, cabecalho: bytes) -> str:
@@ -184,7 +176,7 @@ def carregar_audio(
         db.rollback()  # não manter a transação aberta durante a leitura do upload
     except OperationalError as exc:
         db.rollback()
-        raise _indisponivel() from exc
+        raise indisponivel() from exc
 
     caminho_relativo, caminho, digest = _guardar_audio(audio)
     manter_ficheiro = False
@@ -242,7 +234,7 @@ def carregar_audio(
         return _resposta(ata, db)
     except OperationalError as exc:
         db.rollback()
-        raise _indisponivel() from exc
+        raise indisponivel() from exc
     finally:
         if not manter_ficheiro:
             caminho.unlink(missing_ok=True)
@@ -282,7 +274,7 @@ def repetir_transcricao(
         return _resposta(ata, db)
     except OperationalError as exc:
         db.rollback()
-        raise _indisponivel() from exc
+        raise indisponivel() from exc
 
 
 def _ata_da_reuniao(db: Session, condominio_id: int, reuniao_id: int) -> models.Ata | None:
@@ -304,7 +296,7 @@ def consultar_ata(
     try:
         ata = _ata_da_reuniao(db, condominio_de(quem), reuniao_id)
     except OperationalError as exc:
-        raise _indisponivel() from exc
+        raise indisponivel() from exc
     response.headers["Cache-Control"] = "private, no-store"
     if isinstance(quem, models.Administrador):
         if ata is None:
@@ -492,7 +484,7 @@ def guardar_rascunho(
         return _resposta(ata, db)
     except OperationalError as exc:
         db.rollback()
-        raise _indisponivel() from exc
+        raise indisponivel() from exc
 
 
 @router.post("/{reuniao_id}/ata/aprovar", response_model=schemas.AtaOut)
@@ -550,7 +542,7 @@ def aprovar_ata(
         return _resposta(ata, db)
     except OperationalError as exc:
         db.rollback()
-        raise _indisponivel() from exc
+        raise indisponivel() from exc
 
 
 @router.get("/{reuniao_id}/ata/audio")
@@ -563,7 +555,7 @@ def consultar_audio(
     try:
         ata = _ata_da_reuniao(db, admin.condominio_id, reuniao_id)
     except OperationalError as exc:
-        raise _indisponivel() from exc
+        raise indisponivel() from exc
     if ata is None or ata.audio_path is None or ata.estado == models.EstadoAta.aprovada:
         raise HTTPException(status_code=404, detail="Áudio não encontrado.")
     caminho = caminho_audio(ata.audio_path, MEDIA_ROOT.resolve())
