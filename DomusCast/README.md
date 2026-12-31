@@ -223,11 +223,11 @@ $env:E2E_API_URL = "http://localhost:8000"
 $env:E2E_CALENDARIO_URL = "http://localhost:8001"
 $env:E2E_PROMETHEUS_URL = "http://localhost:9090"
 $env:E2E_GRAFANA_URL = "http://localhost:3000"
-$env:E2E_COMPOSE = "docker compose -f ../docker-compose.yml"   # T-03: parar e arrancar containers
+$env:E2E_COMPOSE = "docker"   # T-03: parar e arrancar containers (docker ou podman)
 pytest tests_e2e/ -v
 ```
 
-Os testes do T-03 que param containers (Worker, base de dados) ou mudam a data de uma reunião usam o comando de `E2E_COMPOSE` e são ignorados sem ele. Com Podman: `$env:E2E_COMPOSE = "podman compose -f ../docker-compose.yml"`.
+Os testes do T-03 que param containers (Worker, base de dados) ou mudam a data de uma reunião usam `docker compose` ou `podman compose`, conforme `E2E_COMPOSE`, e são ignorados sem ele. Com Podman: `$env:E2E_COMPOSE = "podman"`.
 
 Cada execução cria um condomínio novo; `POST /condominios` aceita 5 por hora por IP, por isso, ao repetir muitas vezes, reinicia a API (`docker compose restart api`).
 

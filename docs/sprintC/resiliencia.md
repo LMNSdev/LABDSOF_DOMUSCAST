@@ -21,7 +21,7 @@ O cenário da base de dados em baixo encontrou um defeito, corrigido neste item:
 ## Decisões tomadas na implementação
 
 - **Como se provoca cada falha:** sem mexer no código. A IA e o calendário em baixo com o `/_chaos` do simulador. O Worker e a base de dados em baixo parando o container (`podman compose stop`). A falta de rede com o modo de avião do emulador.
-- **O que se automatiza:** os cenários da API, em [`tests_e2e/test_resiliencia.py`](../../DomusCast/api/tests_e2e/test_resiliencia.py), que corre na CI no job `docker` do `pr-producao.yml`. Os testes que param containers usam o comando do Compose em `E2E_COMPOSE` (`docker compose` na CI, `podman compose` na máquina do Pedro) e são ignorados sem ele. A falta de rede é da app: fica com os testes da fila da US-18 e com o percurso no emulador.
+- **O que se automatiza:** os cenários da API, em [`tests_e2e/test_resiliencia.py`](../../DomusCast/api/tests_e2e/test_resiliencia.py), que corre na CI no job `docker` do `pr-producao.yml`. Os testes que param containers usam `docker compose` ou `podman compose`, conforme `E2E_COMPOSE` (`docker` na CI, `podman` na máquina do Pedro), e são ignorados sem ele. A variável só escolhe um dos dois motores: o comando não leva texto vindo do ambiente, que o Semgrep da CI recusa. A falta de rede é da app: fica com os testes da fila da US-18 e com o percurso no emulador.
 - **A IA usa o simulador na CI:** a stack arranca com `OPENAI_BASE_URL=http://calendario:8001/ia`, para o teste da IA em baixo não depender da OpenAI nem gastar crédito. Na VM a variável não existe ([US-31](us/us-31.md)).
 - **Reunião que já aconteceu:** o áudio só é aceite numa reunião passada, e a API só agenda no futuro. O teste da IA muda a data da reunião no PostgreSQL (`psql` com o id como variável), como se fez nas evidências da US-31.
 - **Calendário em baixo:** a passagem a `alternativo` e a recuperação já estavam automatizadas pelo T-06 no Sprint B. Aqui só se confirma que a reunião `alternativo` continua no feed iCal (US-29), como pedia o refinamento.
@@ -210,11 +210,11 @@ docker compose up --build -d --force-recreate
 cd api
 $env:E2E_API_URL = "http://localhost:8000"
 $env:E2E_CALENDARIO_URL = "http://localhost:8001"
-$env:E2E_COMPOSE = "docker compose -f ../docker-compose.yml"
+$env:E2E_COMPOSE = "docker"
 pytest tests_e2e/test_resiliencia.py -v
 ```
 
-Com Podman, `podman compose` nos dois comandos.
+Com Podman, `podman compose` e `$env:E2E_COMPOSE = "podman"`.
 
 ## Definition of Done
 

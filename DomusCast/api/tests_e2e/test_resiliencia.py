@@ -6,9 +6,9 @@ calendário em baixo até `alternativo`, com a reunião no feed iCal (US-29). A 
 na app (US-18) prova-se no emulador e nos testes da fila (`mobile/test/us18_*`).
 
 Variáveis de ambiente, além das de `test_jornada.py`:
-- `E2E_COMPOSE`: o comando do Compose da stack, para parar e arrancar containers, ex.
-  `docker compose -f ../docker-compose.yml` ou `podman compose -f ../docker-compose.yml`.
-  Sem ele, os testes que param containers são ignorados.
+- `E2E_COMPOSE`: `docker` ou `podman`, o motor da stack, para parar e arrancar containers
+  com `<motor> compose -f DomusCast/docker-compose.yml`. Sem ele, os testes que param
+  containers são ignorados.
 
 A stack arranca com `WORKER_BACKOFF_UNIDADE_S=1` e, para a IA usar o simulador,
 `OPENAI_BASE_URL=http://calendario:8001/ia` e `OPENAI_API_KEY=demo` (README).
@@ -16,11 +16,11 @@ A stack arranca com `WORKER_BACKOFF_UNIDADE_S=1` e, para a IA usar o simulador,
 
 import io
 import os
-import shlex
 import subprocess
 import time
 import wave
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
@@ -28,14 +28,17 @@ import pytest
 
 API_URL = os.getenv("E2E_API_URL")
 CALENDARIO_URL = os.getenv("E2E_CALENDARIO_URL")
-COMPOSE = os.getenv("E2E_COMPOSE")
+# Só os dois motores conhecidos: o comando nunca leva texto vindo do ambiente.
+_MOTOR = os.getenv("E2E_COMPOSE", "")
+MOTOR = "docker" if _MOTOR == "docker" else "podman" if _MOTOR == "podman" else None
+COMPOSE_YML = Path(__file__).resolve().parents[2] / "docker-compose.yml"
 
 pytestmark = pytest.mark.skipif(
     not (API_URL and CALENDARIO_URL),
     reason="E2E_API_URL ou E2E_CALENDARIO_URL não definida: a stack não está a correr",
 )
 precisa_compose = pytest.mark.skipif(
-    not COMPOSE, reason="E2E_COMPOSE não definida: não há como parar containers"
+    MOTOR is None, reason="E2E_COMPOSE não é docker nem podman: não há como parar containers"
 )
 
 ESPERA_MAXIMA_S = 60
@@ -59,8 +62,9 @@ def _esperar(condicao, descricao: str, limite_s: float = ESPERA_MAXIMA_S):
 
 
 def _compose(*argumentos: str, entrada: str | None = None) -> str:
-    resultado = subprocess.run(  # noqa: S603 (comando de E2E_COMPOSE, definido por quem corre)
-        [*shlex.split(COMPOSE), *argumentos], input=entrada, capture_output=True, text=True, timeout=180
+    resultado = subprocess.run(  # noqa: S603 (motor fixo, docker ou podman, e argumentos do teste)
+        [MOTOR, "compose", "-f", str(COMPOSE_YML), *argumentos],
+        input=entrada, capture_output=True, text=True, timeout=180,
     )
     assert resultado.returncode == 0, resultado.stderr[-2000:]
     return resultado.stdout
