@@ -221,4 +221,19 @@ Com Podman, `podman compose` e `$env:E2E_COMPOSE = "podman"`.
 
 ## Definition of Done
 
-Preenchida depois do merge, num PR de documentação próprio: os prints do PR integrado só existem depois do merge.
+Preenchida no próprio PR, depois da aprovação e com as verificações da CI verdes, e não num PR de documentação à parte. Por isso os prints são do PR #210 ainda aberto: o merge fica visível no próprio PR.
+
+| Critério da [DoD](../sprintA/sprintA.md#definition-of-done-dod) | Evidência |
+|---|---|
+| Percurso completo cumprido | [Diagramas de sequência](#diagramas-de-sequência) e [cenários](#cenários) desta página |
+| Interface validada | Não se aplica: sem ecrãs novos. Os ecrãs do cenário 2 e do cenário 4 são os da US-18 |
+| Critérios cumpridos | [Critérios e evidências](#critérios-e-evidências) |
+| Testes concluídos | [Testes automáticos](#testes-automáticos) e as 18 verificações da CI verdes no commit `a058255`, o último antes desta DoD (print 3) |
+| Revisão e integração | [PR #210](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/210), aprovado por Pedro Costa a 2026-12-31 (prints 1 e 2). Na revisão, testou a correção do 503 contra um PostgreSQL 16 e pediu que o log guardasse a causa do erro; essa e as outras sugestões entraram nos três commits seguintes, respondidos no PR (print 2) |
+| Higiene do repositório | Os 9 commits no formato `[#152] - <descrição>` (print 3); Gitleaks e Semgrep entre as verificações que passaram. O commit `d745623` ficou com 16 de 18: o Semgrep recusou o comando do `E2E_COMPOSE` lido do ambiente, corrigido no `4990de9` |
+| Documentação atualizada | Esta página, o [README da app](../../DomusCast/README.md), [5.4](../sprintA/sprintA.md#54-critérios-de-sucesso) e [8.6](../sprintA/sprintA.md#86-integração-externa) do Technical Design e o T-03 em [Itens feitos](sprintC.md#itens-feitos) |
+
+| | |
+|---|---|
+| ![PR aprovado](screenshots/t-03/dod-01-pr.png)<br>**1. PR #210**, com o Pedro Costa como revisor que aprovou | ![Aprovação e revisão](screenshots/t-03/dod-02-aprovacao.png)<br>**2. Aprovação e revisão:** o Pedro Costa aprova e as correções que pediu entram nos três commits seguintes, o último com as verificações verdes |
+| ![Commits](screenshots/t-03/dod-03-commits.png)<br>**3. Commits do PR:** os 9, no formato `[#152] - <descrição>`, com 18 de 18 verificações no último | |
