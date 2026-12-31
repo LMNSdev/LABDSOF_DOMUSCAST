@@ -71,6 +71,10 @@ class _ReportesListScreenState extends State<ReportesListScreen>
   bool _indicadorLigado = false;
   Map<String, dynamic>? _progresso;
 
+  /// O último pedido dos totais falhou: volta a ser feito quando a lista voltar.
+  bool _progressoFalhou = false;
+  bool _pedindoProgresso = false;
+
   bool get _residente => widget.podeReportar && (widget.credencial?.isNotEmpty ?? false);
 
   /// A lista vem do telemóvel, recebida nesta data (ecrã 3 do wireframe da US-18).
@@ -130,22 +134,33 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     if (!mounted) return;
     setState(() {
       _indicadorLigado = ligado;
-      if (!ligado) _progresso = null;
+      if (!ligado) {
+        _progresso = null;
+        _progressoFalhou = false;
+      }
     });
     if (ligado && (widget.ativo?.value ?? true)) await _carregarProgresso();
   }
 
   /// Com o indicador desligado, a app não faz o pedido. Não acompanha a atualização de
   /// 30 em 30 s da lista: os totais do mês mudam pouco, e o pedido somava-se ao da lista.
+  /// Só depois de uma falha a lista que volta traz os totais com ela (ver [_load]).
   Future<void> _carregarProgresso() async {
     final credencial = widget.credencial;
-    if (!_residente || !_indicadorLigado || credencial == null) return;
+    if (!_residente || !_indicadorLigado || credencial == null || _pedindoProgresso) return;
+    _pedindoProgresso = true;
     try {
       final progresso = await _api.getProgresso(credencial: credencial);
-      if (mounted && _indicadorLigado) setState(() => _progresso = progresso);
+      if (!mounted) return;
+      _progressoFalhou = false;
+      if (_indicadorLigado) setState(() => _progresso = progresso);
     } catch (_) {
       // Sem rede ou API em baixo: o indicador sai e a lista mostra o seu aviso.
-      if (mounted) setState(() => _progresso = null);
+      if (!mounted) return;
+      _progressoFalhou = true;
+      setState(() => _progresso = null);
+    } finally {
+      _pedindoProgresso = false;
     }
   }
 
@@ -195,6 +210,8 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     }
     _refreshing = true;
     final version = _filterVersion;
+    // US-16: os totais já tinham falhado quando este pedido da lista começou.
+    final progressoFalhou = _progressoFalhou;
     setState(() {
       _loading = _reportes.isEmpty;
       _error = null;
@@ -217,6 +234,9 @@ class _ReportesListScreenState extends State<ReportesListScreen>
       final sessao = _sessao;
       // Guardar não atrasa a lista: a cache nunca lança erros.
       if (sessao != null) unawaited(_cache.guardar(sessao, _filtro, _estado, reportes, agora));
+      // US-16: a lista voltou depois de os totais falharem; o indicador volta com ela.
+      // Num "Atualizar", os totais já foram pedidos ao mesmo tempo e não se repetem.
+      if (progressoFalhou && _progressoFalhou) unawaited(_carregarProgresso());
     } on ApiException catch (e) {
       if (!mounted || version != _filterVersion) return;
       final aoRemover = widget.onAcessoRemovido;
@@ -696,7 +716,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
             ],
             const SizedBox(height: 24),
             OutlinedButton.icon(
-              onPressed: _load,
+              onPressed: _atualizar,
               icon: const Icon(Icons.refresh),
               label: const Text('Tentar de novo'),
             ),

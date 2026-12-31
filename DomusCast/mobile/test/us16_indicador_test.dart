@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:domuscast/local/queue_db.dart';
 import 'package:domuscast/local/reportes_cache.dart';
+import 'package:domuscast/screens/definicoes_screen.dart';
 import 'package:domuscast/screens/reportes_list_screen.dart';
 import 'package:domuscast/services/api_service.dart';
 import 'package:domuscast/services/preferencias.dart';
@@ -20,15 +21,18 @@ http.Response _json(Object body, [int status = 200]) => http.Response(
 const _dezembro = {'periodo': '2026-12', 'resolvidos': 5, 'abertos': 2};
 
 /// API falsa com a lista de reportes e o progresso; [pedidos] guarda os caminhos pedidos.
+/// Enquanto [comRede] devolver `false`, todos os pedidos falham como sem rede.
 ApiService _api(
   List<String> pedidos, {
   Map<String, Object> progresso = _dezembro,
   int estadoProgresso = 200,
+  bool Function()? comRede,
 }) =>
     ApiService(
       baseUrl: 'http://api.test',
       client: MockClient((request) async {
         pedidos.add(request.url.path);
+        if (comRede != null && !comRede()) throw http.ClientException('sem rede');
         if (request.url.path == '/progresso') {
           if (request.url.queryParameters['periodo'] != 'mes') return _json({}, 422);
           return estadoProgresso == 200
@@ -71,6 +75,13 @@ Future<void> _abrir(
 
 int _pedidosProgresso(List<String> pedidos) => pedidos.where((p) => p == '/progresso').length;
 
+/// O armazenamento falha ao guardar (ex.: o Keystore do Android indisponível).
+class _PreferenciasQueNaoGuardam extends MemoriaPreferencias {
+  @override
+  Future<void> definirIndicadorPredio(bool ligado) async =>
+      throw Exception('armazenamento indisponível');
+}
+
 void main() {
   testWidgets('1. mostra o mês e os dois totais, lidos pelo TalkBack como um só texto',
       (tester) async {
@@ -85,6 +96,8 @@ void main() {
     expect(find.text('2'), findsOneWidget);
     expect(find.text('por resolver'), findsOneWidget);
     expect(find.text('Reportes do prédio'), findsOneWidget);
+    // Com a letra normal, os dois totais ficam lado a lado.
+    expect(find.byType(VerticalDivider), findsOneWidget);
     expect(find.bySemanticsLabel('Dezembro: 5 resolvidos, 2 por resolver'), findsOneWidget);
     // O resto da lista continua igual.
     expect(find.text('Luz da escada'), findsOneWidget);
@@ -115,11 +128,11 @@ void main() {
     );
 
     expect(find.text('Janeiro'), findsOneWidget);
-    expect(find.text('Ainda não há reportes este mês.'), findsOneWidget);
+    expect(find.text('Nada a contar este mês.'), findsOneWidget);
     expect(find.text('Reportes do prédio'), findsOneWidget);
     expect(find.text('resolvidos'), findsNothing);
     expect(find.text('por resolver'), findsNothing);
-    expect(find.bySemanticsLabel('Janeiro: ainda não há reportes este mês.'), findsOneWidget);
+    expect(find.bySemanticsLabel('Janeiro: nada a contar este mês.'), findsOneWidget);
     semantica.dispose();
   });
 
@@ -203,6 +216,78 @@ void main() {
     expect(_pedidosProgresso(pedidos), 1);
     expect(find.text('Dezembro'), findsNothing);
     expect(find.text('Luz da escada'), findsOneWidget);
+  });
+
+  testWidgets('depois de uma falha, o indicador volta com a lista na atualização automática',
+      (tester) async {
+    final pedidos = <String>[];
+    var comRede = false;
+    await _abrir(tester, _api(pedidos, comRede: () => comRede), MemoriaPreferencias());
+    expect(find.text('Sem ligação ao servidor'), findsOneWidget);
+    expect(find.text('Dezembro'), findsNothing);
+
+    comRede = true;
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pumpAndSettle();
+    expect(find.text('Luz da escada'), findsOneWidget);
+    expect(find.text('Dezembro'), findsOneWidget);
+    expect(_pedidosProgresso(pedidos), 2);
+
+    // Recuperados os totais, a atualização automática volta a não os pedir.
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pumpAndSettle();
+    expect(_pedidosProgresso(pedidos), 2);
+  });
+
+  testWidgets('"Tentar de novo" volta a pedir a lista e os totais', (tester) async {
+    final pedidos = <String>[];
+    var comRede = false;
+    await _abrir(tester, _api(pedidos, comRede: () => comRede), MemoriaPreferencias());
+    expect(find.text('Dezembro'), findsNothing);
+
+    comRede = true;
+    await tester.tap(find.text('Tentar de novo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Luz da escada'), findsOneWidget);
+    expect(find.text('Dezembro'), findsOneWidget);
+  });
+
+  testWidgets('com letra a 200% o cartão não transborda e os totais ficam um por baixo do outro',
+      (tester) async {
+    tester.view.physicalSize = const Size(720, 1600);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    Future<void> mostrar(Map<String, Object> progresso) => tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: Column(children: [IndicadorProgresso(progresso: progresso)])),
+          ),
+        );
+
+    await mostrar({'periodo': '2026-09', 'resolvidos': 15, 'abertos': 12});
+    expect(tester.takeException(), isNull);
+    expect(find.text('Setembro'), findsOneWidget);
+    expect(find.text('por resolver'), findsOneWidget);
+    expect(find.byType(VerticalDivider), findsNothing);
+
+    await mostrar({'periodo': '2026-02', 'resolvidos': 0, 'abertos': 0});
+    expect(tester.takeException(), isNull);
+    expect(find.text('Nada a contar este mês.'), findsOneWidget);
+  });
+
+  testWidgets('se não conseguir guardar, o interruptor volta atrás e avisa', (tester) async {
+    final preferencias = _PreferenciasQueNaoGuardam();
+    await tester.pumpWidget(MaterialApp(home: DefinicoesScreen(preferencias: preferencias)));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
+
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    expect(find.text('Não foi possível guardar a definição.'), findsOneWidget);
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
+    expect(preferencias.indicador, isTrue);
   });
 
   testWidgets('o administrador não vê o indicador nem as Definições', (tester) async {
