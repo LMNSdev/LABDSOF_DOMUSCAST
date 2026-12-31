@@ -211,19 +211,23 @@ pytest tests/ -v
 
 ### End-to-end (T-06, com a stack em Docker)
 
-Testes da jornada principal contra os containers a correr, só por HTTP: criar o condomínio, gerar o QR code, entrar com o nome, reportar, acompanhar e resolver; agendar uma reunião e vê-la publicada no simulador; e a condição de falha do calendário (`indisponivel` até `alternativo`, e a recuperação quando o serviço volta); que o `/metrics` da API conta os pedidos (T-07); e que o Prometheus lê a API e os dois Workers e o Grafana traz o dashboard (T-05). Ficam em `api/tests_e2e/` e são ignorados sem `E2E_API_URL` (os do T-05 sem `E2E_PROMETHEUS_URL`), por isso `pytest tests/` não os corre.
+Testes da jornada principal contra os containers a correr, só por HTTP: criar o condomínio, gerar o QR code, entrar com o nome, reportar, acompanhar e resolver; agendar uma reunião e vê-la publicada no simulador; e a condição de falha do calendário (`indisponivel` até `alternativo`, e a recuperação quando o serviço volta); que o `/metrics` da API conta os pedidos (T-07); que o Prometheus lê a API e os dois Workers e o Grafana traz o dashboard (T-05); e a resiliência (T-03): IA em baixo com a ata manual, Worker parado, base de dados em baixo e reunião `alternativo` no feed iCal. Ficam em `api/tests_e2e/` e são ignorados sem `E2E_API_URL` (os do T-05 sem `E2E_PROMETHEUS_URL`), por isso `pytest tests/` não os corre.
 
 ```powershell
 cd DomusCast
 $env:WORKER_BACKOFF_UNIDADE_S = "1"   # novas tentativas em segundos e não em minutos
+$env:OPENAI_BASE_URL = "http://calendario:8001/ia"; $env:OPENAI_API_KEY = "demo"   # T-03: IA no simulador
 docker compose up --build -d
 cd api
 $env:E2E_API_URL = "http://localhost:8000"
 $env:E2E_CALENDARIO_URL = "http://localhost:8001"
 $env:E2E_PROMETHEUS_URL = "http://localhost:9090"
 $env:E2E_GRAFANA_URL = "http://localhost:3000"
+$env:E2E_COMPOSE = "docker compose -f ../docker-compose.yml"   # T-03: parar e arrancar containers
 pytest tests_e2e/ -v
 ```
+
+Os testes do T-03 que param containers (Worker, base de dados) ou mudam a data de uma reunião usam o comando de `E2E_COMPOSE` e são ignorados sem ele. Com Podman: `$env:E2E_COMPOSE = "podman compose -f ../docker-compose.yml"`.
 
 Cada execução cria um condomínio novo; `POST /condominios` aceita 5 por hora por IP, por isso, ao repetir muitas vezes, reinicia a API (`docker compose restart api`).
 
@@ -287,7 +291,7 @@ Cada merge na `main` cria uma versão e faz o deploy, por isso os PRs para a `ma
 |---|---|---|
 | 2 | `Convenções: branch, título e commits` | Branch `feature/`, `feat/`, `bugfix/`, `fix/`, `docs/`, `chore/`, `ci/` ou `release/`; título do PR e commits no formato `[#<issue>] - <descrição>` ou `<Área>: <descrição>` (GitHub, Docker, Deploy, CI, Docs, Mobile, API). Regras em `.github/scripts/pr-rules.sh`, testadas em `tests.sh` e usadas também pelo hook `.githooks/commit-msg`. Não corre nos PRs do Dependabot |
 | 3 | `API: migrações e testes em PostgreSQL` | Migrações em PostgreSQL (`upgrade`, `downgrade` e `upgrade`) e `pytest` contra PostgreSQL (`TEST_DATABASE_URL`) |
-| | `Docker: arranque, testes end-to-end e Trivy` | `docker compose up --build` (com `WORKER_BACKOFF_UNIDADE_S=1`), `/health` com a base de dados ligada, testes end-to-end (`pytest tests_e2e/`, também do Prometheus e do Grafana, com o relatório no Summary e no artefacto `api-testes-e2e`, e os logs dos containers se falharem) e Trivy na imagem da API (falha em HIGH ou CRITICAL com correção) |
+| | `Docker: arranque, testes end-to-end e Trivy` | `docker compose up --build` (com `WORKER_BACKOFF_UNIDADE_S=1`), `/health` com a base de dados ligada, testes end-to-end (`pytest tests_e2e/`, também do Prometheus e do Grafana e da resiliência do T-03, que param o Worker e a base de dados, com o relatório no Summary e no artefacto `api-testes-e2e`, e os logs dos containers se falharem) e Trivy na imagem da API (falha em HIGH ou CRITICAL com correção) |
 | | `Produção: compose e Caddyfile válidos` | `docker compose config` do `deploy/docker-compose.prod.yml`, `caddy validate` do `Caddyfile` e `promtool check config` do `deploy/observabilidade/prometheus.yml`, com as versões do Caddy e do Prometheus da VM |
 | | `App: build do APK` | `flutter build apk --release`, o mesmo comando do release |
 
