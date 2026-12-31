@@ -1,0 +1,53 @@
+@startuml
+title US-16: indicador de progresso do prédio
+autonumber
+actor Residente
+participant App
+database "Preferências\n(telemóvel)" as Pref
+participant API
+database PostgreSQL as BD
+
+== Síncrono: abrir os Reportes ==
+Residente -> App : Reportes
+activate App
+App -> Pref : indicador do prédio?
+Pref --> App : ligado (por omissão)
+alt indicador ligado
+  App -> API : GET /progresso?periodo=mes
+  activate API
+  alt pedido válido e base de dados disponível
+    API -> BD : reportes do condomínio, sem duplicados nem ocultos:\nresolvidos no mês (reporte_historico)\ne abertos criados no mês (reporte)
+    BD --> API : totais
+    API --> App : 200 {periodo: "AAAA-MM", resolvidos, abertos}
+    alt resolvidos = 0 e abertos = 0
+      App --> Residente : "Ainda não há reportes este mês."
+    else
+      App --> Residente : "Dezembro: 5 resolvidos, 2 por resolver"
+    end
+  else credencial inválida, outro período ou base de dados em baixo
+    API --> App : 401 / 422 / 503
+    App --> Residente : sem indicador; a lista mostra o seu aviso
+  end
+  deactivate API
+else indicador desligado
+  App --> Residente : só a lista, sem pedir o indicador à API
+end
+deactivate App
+
+== Síncrono: desligar nas Definições ==
+Residente -> App : engrenagem > Indicador do prédio
+activate App
+App -> Pref : guardar "desligado"
+alt guardou
+  Pref --> App : ok
+  App --> Residente : interruptor desligado
+else não foi possível guardar
+  Pref --> App : erro
+  App --> Residente : "Não foi possível guardar a definição."\ne o interruptor volta a ligado
+end
+Residente -> App : voltar aos Reportes
+App -> Pref : indicador do prédio?
+Pref --> App : desligado
+App --> Residente : Reportes sem o indicador e sem pedido à API
+deactivate App
+@enduml
