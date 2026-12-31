@@ -66,5 +66,6 @@ Um item só conta como feito quando cumpre a [Definition of Done](../sprintA/spr
 | T-03 | Testes de resiliência e degradação | 2 | Should | Pedro Soares | [#210](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/210) (31/12) | [resiliencia.md](resiliencia.md) | Cumprida |
 | T-04 | Testes de carga e SLI | 2 | Should | Pedro Soares | [#197](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/197) (24/12) | [carga.md](carga.md) | Cumprida |
 | T-05 | Dashboard operacional | 2 | Should | Pedro Soares | [#190](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/190) (24/12) | [dashboard.md](dashboard.md) | Cumprida |
+| US-16 | Indicador de progresso do prédio | 1 | Could | Pedro Soares | [#211](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/211) (31/12) | [us-16.md](us/us-16.md) | Cumprida |
 
 ## Create Sprint D backlog
