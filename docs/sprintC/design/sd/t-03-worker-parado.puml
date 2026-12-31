@@ -1,0 +1,38 @@
+@startuml
+title T-03: Worker do calendário parado
+autonumber
+actor Administrador as Admin
+participant App
+participant API
+database PostgreSQL as BD
+queue "Jobs\n(tabela job)" as Jobs
+participant "Worker\ndo calendário" as Worker
+participant "Calendário\nexterno" as Cal
+
+== Falha injetada: podman compose stop worker-calendario ==
+
+== Síncrono: agendar continua a funcionar ==
+Admin -> App : Agendar reunião
+activate App
+App -> API : POST /reunioes
+activate API
+API -> BD : INSERT reuniao (pendente)
+API ->> Jobs : publicar_calendario\n(mesma transação)
+API --> App : 201 reunião pendente
+deactivate API
+App --> Admin : "Pendente"
+deactivate App
+note over Jobs : os jobs ficam à espera,\nsem se perderem
+
+== Falha resolvida: podman compose start worker-calendario ==
+
+== Assíncrono: o Worker processa os jobs acumulados ==
+loop cada job pendente
+  Worker -> Jobs : reservar job (SKIP LOCKED)
+  activate Worker
+  Worker -> Cal : POST evento, id domuscast + id da reunião
+  Cal --> Worker : 201 evento
+  Worker -> BD : estado_sync = sincronizada
+  deactivate Worker
+end
+@enduml

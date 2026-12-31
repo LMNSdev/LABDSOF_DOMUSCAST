@@ -1,0 +1,38 @@
+@startuml
+title T-03: base de dados em baixo
+autonumber
+actor Residente
+participant App
+queue "Fila local\n(SQLite no telemóvel)" as Fila
+participant API
+database PostgreSQL as BD
+
+== Falha injetada: podman compose stop postgres ==
+
+== Síncrono: o pedido chega à API ==
+Residente -> App : Reportar avaria
+activate App
+App ->> Fila : guardar reporte pendente\ncom a Idempotency-Key
+App -> API : POST /reportes (Idempotency-Key)
+activate API
+API -> BD : autenticar a credencial
+BD --> API : erro de ligação
+API --> App : 503 servico_indisponivel\nRetry-After: 5
+deactivate API
+App --> Residente : "Por enviar"
+deactivate App
+
+== Falha resolvida: podman compose start postgres ==
+
+== Assíncrono: a app volta a tentar com a mesma chave ==
+App -> Fila : item pendente
+activate App
+App -> API : POST /reportes (mesma Idempotency-Key)
+activate API
+API -> BD : testar a ligação (pool_pre_ping)\ne procurar a chave
+API -> BD : INSERT reporte
+API --> App : 201 reporte
+deactivate API
+App -> Fila : tirar o item da fila
+deactivate App
+@enduml

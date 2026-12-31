@@ -11,9 +11,9 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from .admissao import vaga_na_api
 from .database import get_db
-from .erros import ErroApi, tratar_erro_api
+from .erros import ErroApi, indisponivel, tratar_erro_api
 from .limite_corpo import LimiteCorpo
-from .observabilidade import configurar_logs, middleware_observabilidade
+from .observabilidade import configurar_logs, log, middleware_observabilidade
 from .routers import atas, avisos, condominios, feed_ical, fracoes, identidades, qr, reportes, reunioes
 
 
@@ -84,6 +84,26 @@ async def request_validation_exception_handler(
     request: Request, _exc: RequestValidationError
 ):
     return _erro(request, "dados_invalidos", "Dados inválidos.", 422)
+
+
+@app.exception_handler(OperationalError)
+async def base_de_dados_indisponivel(request: Request, exc: OperationalError):
+    # T-03: com a base de dados em baixo, todas as rotas respondem 503 com Retry-After,
+    # como o /health. Antes, o erro da autenticação (security.py) não era apanhado e a
+    # resposta era 500; a app repetia na mesma, mas o contrato de 8.4 é 503.
+    #
+    # A causa fica no log: o mesmo OperationalError cobre a base de dados parada, uma
+    # password errada, o disco cheio ou um deadlock, e só a causa os distingue. Usa-se o
+    # erro do driver (exc.orig) e só a primeira linha: o texto do SQLAlchemy inclui a
+    # consulta e os parâmetros (nomes, descrições).
+    causa = exc.orig if exc.orig is not None else exc
+    linhas = str(causa).strip().splitlines()
+    log.error("bd_indisponivel", extra={"campos": {
+        "request_id": getattr(request.state, "request_id", None),
+        "erro": type(causa).__name__,
+        "detalhe": linhas[0] if linhas else "",
+    }})
+    return await http_exception_handler(request, indisponivel())
 
 
 app.add_exception_handler(ErroApi, tratar_erro_api)
