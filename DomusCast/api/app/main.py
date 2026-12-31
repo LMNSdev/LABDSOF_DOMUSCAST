@@ -86,6 +86,20 @@ async def request_validation_exception_handler(
     return _erro(request, "dados_invalidos", "Dados inválidos.", 422)
 
 
+@app.exception_handler(OperationalError)
+async def base_de_dados_indisponivel(request: Request, _exc: OperationalError):
+    # T-03: com a base de dados em baixo, todas as rotas respondem 503 com Retry-After,
+    # como o /health. Antes, o erro da autenticação (security.py) não era apanhado e a
+    # resposta era 500; a app repetia na mesma, mas o contrato de 8.4 é 503.
+    return _erro(
+        request,
+        "servico_indisponivel",
+        "A base de dados está temporariamente indisponível.",
+        503,
+        {"Retry-After": "5"},
+    )
+
+
 app.add_exception_handler(ErroApi, tratar_erro_api)
 
 app.include_router(reportes.router, prefix="/reportes", tags=["reportes"])
