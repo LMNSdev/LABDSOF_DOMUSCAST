@@ -186,6 +186,7 @@ Os critérios são os do [Sprint C Backlog](backlog.md) (comportamento definido 
 |---|---|---|---|
 | API (pytest) | [`tests/test_base_de_dados_em_baixo.py`](../../DomusCast/api/tests/test_base_de_dados_em_baixo.py) | 3 novos; sem a correção, 2 falham | Suite completa: 521 passed em SQLite e 524 em PostgreSQL 16; `ruff check .` sem erros |
 | End-to-end (pytest, stack com Podman) | [`tests_e2e/test_resiliencia.py`](../../DomusCast/api/tests_e2e/test_resiliencia.py) | 4 novos (16 na pasta) | 16 passed em 191,58 s, a 2026-12-31 |
+| End-to-end na CI (job `docker` do `pr-producao.yml`) | O mesmo | 16 | 16 passados, 0 falhados e 0 ignorados em 147,9 s, no PR #210 (screenshot 6) |
 | App (flutter test) | `mobile/test/us18_*.dart` | Sem alterações (US-18) | Correm na CI |
 
 ## Screenshots
@@ -196,7 +197,7 @@ App em modo debug no emulador Android, ligada à API em Podman com PostgreSQL, c
 |---|---|
 | ![Sem rede: por enviar](screenshots/t-03/01-sem-rede-por-enviar.png)<br>**1. Sem rede:** os 3 reportes na faixa "Por enviar (3)" e a lista guardada | ![Sem rede: pendentes](screenshots/t-03/02-sem-rede-pendentes.png)<br>**2. Por enviar:** os 3 pela ordem de criação, "A aguardar ligação" |
 | ![Sem rede: enviados](screenshots/t-03/03-sem-rede-enviados.png)<br>**3. Rede de volta:** os 3 reportes na API, a faixa desapareceu | ![Base de dados em baixo](screenshots/t-03/04-bd-em-baixo-por-enviar.png)<br>**4. Base de dados em baixo:** com rede, a API respondeu 503 e o reporte ficou em "Por enviar (1)" |
-| ![Base de dados de volta](screenshots/t-03/05-bd-de-volta-enviado.png)<br>**5. Base de dados de volta:** a fila enviou "BD em baixo" sozinha | |
+| ![Base de dados de volta](screenshots/t-03/05-bd-de-volta-enviado.png)<br>**5. Base de dados de volta:** a fila enviou "BD em baixo" sozinha | ![Testes end-to-end na CI](screenshots/t-03/06-ci-testes-end-to-end.png)<br>**6. CI:** o resumo do job `docker` no PR #210, com os 16 testes end-to-end, os 4 do T-03 incluídos, e nenhum ignorado |
 
 No screenshot 4, a app diz "Sem ligação" também com a base de dados em baixo: trata um 503 como uma falha de rede, porque o que o residente pode fazer é o mesmo (esperar).
 
