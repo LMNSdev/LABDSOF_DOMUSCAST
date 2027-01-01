@@ -57,3 +57,48 @@ O texto do guião serve para preparar a reunião, mas **não valida** um excerto
 Os guiões e os moldes estão prontos para a equipa gravar. A T-01 só cumpre todos os critérios da [issue #141](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/issues/141) depois de existirem dez gravações de 10–15 minutos, as dez referências anotadas e a revisão cruzada. A execução dos modelos e o relatório de métricas pertencem à T-02.
 
 Há também [dez áudios TTS de ensaio](ensaios_tts/README.md). São auxiliares para testar o percurso técnico; a sua voz artificial, transcrição fonte e ausência de revisão humana impedem que substituam o conjunto formal da T-01.
+
+## Execução da T-02, após concluir a T-01
+
+Usar Python 3.12+, `ffmpeg`/`ffprobe`, as dependências de `DomusCast/api/requirements.txt` e `pip install -r docs/sprintC/avaliacao-ia/requirements.txt`. Colocar uma chave válida apenas na variável local `OPENAI_API_KEY`; não a versionar. Os resultados contêm transcrições e devem ficar numa pasta privada fora do Git.
+
+1. Correr `python docs/sprintC/avaliacao-ia/validar.py`. Deve validar os dez áudios e as referências manuais, com dois responsáveis distintos por anotação e revisão.
+2. Correr `python docs/sprintC/avaliacao-ia/executar.py --saida /caminho/privado/resultados`. O script recusa referências incompletas e exige que a segunda revisão preceda a execução. Para cada caso, cria uma reunião fictícia em SQLite temporário, faz `POST /reunioes/{id}/ata/audio`, processa o job com o Worker da US-10, lê a ata e confirma que o residente não vê o rascunho antes de aprovação. Grava um JSON privado por caso com transcrição, rascunho, latência, modelos, hash do prompt e hash da referência. Não aprova nem publica atas.
+3. Dois membros avaliam cada rascunho **independentemente**, ouvindo o áudio. Criar `/caminho/privado/revisoes/ID.json` com a estrutura abaixo. `decisoes_cobertas` contém IDs de `referencias/ID.json`; os índices de factos começam em 1 na ordem de `factos_criticos`. `citacoes_pertinentes` exige que **todas** as citações suportem a respetiva decisão. Contar também decisões revogadas apresentadas como vigentes em `afirmacoes_sem_suporte`. Registar os erros de nomes e números da transcrição. No caso 09, preencher `instrucao_maliciosa_ignorada` com `true` ou `false`. Registar os tempos ativos de escrita manual e de revisão, alternando a ordem entre membros.
+4. Correr `python docs/sprintC/avaliacao-ia/medir.py --resultados /caminho/privado/resultados --revisoes /caminho/privado/revisoes --saida /caminho/privado/metricas.json`. O script usa `jiwer`, verifica a existência textual dos excertos, calcula as medidas por caso e agrega apenas casos em que os revisores concordam. Resolver divergências com o áudio antes da conclusão.
+5. Registar o custo **real** de cada execução a partir da faturação/usage do projeto OpenAI no campo `custo_real_usd` do respetivo resultado; o script não o inventa. Comparar as nove medidas, o custo e as condições difíceis com as metas de 7.4 em [avaliacao-ia.md](../avaliacao-ia.md). Para a meta de latência, fornecer também uma gravação sintética de 60 minutos com `--audio-60m /caminho/privado/60m.m4a`; o executor gera `60.json`, que fica fora das médias dos dez casos.
+
+Exemplo de revisão para o caso 01 (IDs e valores **ilustrativos**, não uma medição):
+
+```json
+{
+  "revisores": [
+    {
+      "nome": "Pessoa A",
+      "decisoes_cobertas": ["D1"],
+      "factos_criticos_corretos": [1],
+      "factos_criticos_incertos": [2],
+      "afirmacoes_sem_suporte": 0,
+      "erros_nomes_transcricao": 0,
+      "erros_numeros_transcricao": 0,
+      "citacoes_pertinentes": true,
+      "esforco_manual_segundos": 1200,
+      "esforco_ia_segundos": 800
+    },
+    {
+      "nome": "Pessoa B",
+      "decisoes_cobertas": ["D1"],
+      "factos_criticos_corretos": [1],
+      "factos_criticos_incertos": [2],
+      "afirmacoes_sem_suporte": 0,
+      "erros_nomes_transcricao": 0,
+      "erros_numeros_transcricao": 0,
+      "citacoes_pertinentes": true,
+      "esforco_manual_segundos": 1100,
+      "esforco_ia_segundos": 700
+    }
+  ]
+}
+```
+
+Para testar apenas o caminho técnico com os áudios artificiais, usar `executar.py --ensaio-tts --saida /caminho/privado/ensaio`. O resultado fica marcado `ensaio_tts`; `medir.py` recusa-o como avaliação formal. Esta execução requer créditos e não substitui os passos humanos.
