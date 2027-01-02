@@ -56,4 +56,6 @@ O texto do guião serve para preparar a reunião, mas **não valida** um excerto
 
 Os guiões e os moldes estão preparados. O conjunto TTS tem dez áudios de 10–15 minutos e revisão prévia declarada pelo utilizador, sendo adequado ao ensaio técnico escolhido. A T-01 só cumpre todos os critérios originais da [issue #141](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/issues/141) depois de existirem dez gravações da equipa, as dez referências anotadas manualmente e a revisão cruzada documentada. A execução dos modelos e o relatório de métricas pertencem à T-02.
 
+Para o **âmbito revisto de teste TTS**, estão concluídos os dez áudios, os textos fonte fixados antes da IA e as [fichas de referência de guião](ensaios_tts/referencias/README.md), com 29 decisões finais e duas ocorrências não vigentes identificadas. As fichas não afirmam existir transcrições manuais ou vozes da equipa.
+
 A revisão declarada do material de entrada não substitui a avaliação posterior dos rascunhos gerados. O [manifesto TTS](ensaios_tts/manifesto.json) e os textos fonte preservam a origem e os hashes deste conjunto.
