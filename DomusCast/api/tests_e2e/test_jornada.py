@@ -161,6 +161,93 @@ def test_jornada_do_reporte(api, condominio, residente):
     assert sorted(estados) == ["aberto", "em_curso", "resolvido"]
 
 
+def test_ocultar_e_repor_um_reporte(api, condominio, residente):
+    """US-32: o reporte oculto desaparece para o autor e volta quando é reposto."""
+    admin = _auth(condominio["admin"])
+    morador = _auth(residente["credencial"])
+    r = _reportar(api, residente["credencial"], f"Matrícula à vista ({uuid4().hex[:6]})", str(uuid4()))
+    assert r.status_code == 201, r.text
+    rota = f"/reportes/{r.json()['id']}"
+
+    def visivel_na_lista(credencial) -> bool:
+        lista = api.get("/reportes", headers=credencial)
+        assert lista.status_code == 200, lista.text
+        return rota in [f"/reportes/{x['id']}" for x in lista.json()]
+
+    r = api.put(f"{rota}/oculto", headers=admin, json={"oculto": True, "motivo": "Identifica um vizinho"})
+    assert r.status_code == 200, r.text
+    assert r.json()["oculto"] is True
+    assert api.get(rota, headers=morador).status_code == 404
+    assert not visivel_na_lista(morador)
+    assert visivel_na_lista(admin)
+
+    r = api.put(f"{rota}/oculto", headers=admin, json={"oculto": False, "motivo": "Foi verificado"})
+    assert r.status_code == 200, r.text
+    assert visivel_na_lista(morador)
+    r = api.get(rota, headers=morador)
+    assert r.status_code == 200, r.text
+    # O residente vê as ações, mas não os motivos.
+    acoes = [(h["acao"], h["nota"]) for h in r.json()["historico"]]
+    assert acoes == [("estado", None), ("ocultado", None), ("reposto", None)]
+
+
+def test_publicar_e_arquivar_um_aviso(api, condominio, residente):
+    """US-06: o aviso do administrador chega ao residente e, arquivado, fica no histórico."""
+    admin = _auth(condominio["admin"])
+    morador = _auth(residente["credencial"])
+
+    def ids(arquivados: bool) -> list[int]:
+        r = api.get("/avisos", headers=morador, params={"arquivados": arquivados})
+        assert r.status_code == 200, r.text
+        return [a["id"] for a in r.json()]
+
+    r = api.post("/avisos", headers=admin, json={"titulo": "Corte de água", "texto": "Quinta, das 9 às 13."})
+    assert r.status_code == 201, r.text
+    aviso = r.json()["id"]
+    assert ids(False)[0] == aviso
+    assert aviso not in ids(True)
+
+    r = api.post(f"/avisos/{aviso}/arquivar", headers=admin)
+    assert r.status_code == 200, r.text
+    assert aviso not in ids(False)
+    assert aviso in ids(True)
+    r = api.post(f"/avisos/{aviso}/arquivar", headers=admin)
+    assert (r.status_code, r.json()["codigo"]) == (409, "aviso_ja_arquivado")
+
+
+def test_aviso_de_risco_arquivado_ao_resolver_o_reporte(api, condominio, residente):
+    """US-14: o aviso ligado a um reporte sai do quadro quando o reporte é resolvido."""
+    admin = _auth(condominio["admin"])
+    morador = _auth(residente["credencial"])
+    r = api.post(
+        "/reportes",
+        headers={**morador, "Idempotency-Key": uuid4().hex},
+        files={"descricao": (None, "Buraco junto à garagem")},
+    )
+    assert r.status_code == 201, r.text
+    reporte = r.json()["id"]
+    corpo = {"titulo": "Buraco no chão", "texto": "Cuidado.", "local": "Garagem", "reporte_id": reporte}
+
+    def avisos(arquivados: bool) -> list[dict]:
+        r = api.get("/avisos", headers=morador, params={"arquivados": arquivados})
+        assert r.status_code == 200, r.text
+        return [a for a in r.json() if a["reporte_id"] == reporte]
+
+    r = api.post("/avisos", headers=admin, json=corpo)
+    assert r.status_code == 201, r.text
+    assert avisos(False) == [r.json()]
+    r = api.post("/avisos", headers=admin, json=corpo)
+    assert (r.status_code, r.json()["codigo"]) == (409, "aviso_ja_existe")
+
+    for estado in ("em_curso", "resolvido"):
+        r = api.patch(f"/reportes/{reporte}/estado", headers=admin, json={"estado": estado, "nota": "Nota"})
+        assert r.status_code == 200, r.text
+    assert avisos(False) == []
+    assert [a["reporte_resolvido"] for a in avisos(True)] == [True]
+    r = api.post("/avisos", headers=admin, json=corpo)
+    assert (r.status_code, r.json()["codigo"]) == (409, "reporte_resolvido")
+
+
 def _agendar(api, condominio) -> dict:
     data_hora = (datetime.now(timezone.utc) + timedelta(days=7)).replace(microsecond=0)
     r = api.post(

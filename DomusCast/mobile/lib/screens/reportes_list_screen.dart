@@ -7,9 +7,12 @@ import '../local/envio_fila.dart';
 import '../local/queue_db.dart';
 import '../local/reportes_cache.dart';
 import '../services/api_service.dart';
+import '../services/preferencias.dart';
 import '../theme.dart';
 import '../widgets/aviso_popup.dart';
 import '../widgets/estado_badge.dart';
+import '../widgets/indicador_progresso.dart';
+import 'definicoes_screen.dart';
 import 'novo_reporte_screen.dart';
 import 'por_enviar_screen.dart';
 import 'reporte_detalhe_screen.dart';
@@ -40,6 +43,13 @@ class ReportesListScreen extends StatefulWidget {
   /// US-19: um residente que recebeu um convite entra como administrador.
   final VoidCallback? onCodigoConvite;
 
+  /// US-16: onde fica a preferência do indicador do prédio (só deste telemóvel).
+  final Preferencias? preferencias;
+
+  /// US-21: o nome do residente mudou, corrigido nas Definições ou lido da API
+  /// (se não ficou guardado no telemóvel da vez anterior).
+  final ValueChanged<String>? onNomeAlterado;
+
   const ReportesListScreen({
     super.key,
     this.api,
@@ -52,6 +62,8 @@ class ReportesListScreen extends StatefulWidget {
     this.ativo,
     this.podeMudarEstado = false,
     this.onCodigoConvite,
+    this.preferencias,
+    this.onNomeAlterado,
   });
 
   @override
@@ -63,6 +75,17 @@ class _ReportesListScreenState extends State<ReportesListScreen>
   late final ApiService _api = widget.api ?? ApiService();
   late final FilaLocal _fila = widget.fila ?? SqliteFilaLocal();
   late final CacheReportes _cache = widget.cache ?? SqliteCacheReportes();
+  late final Preferencias _preferencias = widget.preferencias ?? SeguraPreferencias();
+
+  /// US-16: o indicador do prédio, só para o residente e com a preferência ligada.
+  bool _indicadorLigado = false;
+  Map<String, dynamic>? _progresso;
+
+  /// O último pedido dos totais falhou: volta a ser feito quando a lista voltar.
+  bool _progressoFalhou = false;
+  bool _pedindoProgresso = false;
+
+  bool get _residente => widget.podeReportar && (widget.credencial?.isNotEmpty ?? false);
 
   /// A lista vem do telemóvel, recebida nesta data (ecrã 3 do wireframe da US-18).
   DateTime? _guardadaEm;
@@ -93,10 +116,40 @@ class _ReportesListScreenState extends State<ReportesListScreen>
   bool _foreground = true;
   int _filterVersion = 0;
 
+  /// US-33: o residente tem o papel de comissão, confirmado pela API.
+  bool _comissao = false;
+
+  /// US-21: o nome atual do residente, no formulário do reporte e nas Definições.
+  late String? _nome = widget.nomeResidente;
+
+  /// O último pedido do papel falhou: volta a ser feito quando a lista voltar.
+  bool _papelFalhou = false;
+
+  /// Ao abrir, ao voltar aos Reportes ou à app e ao atualizar; não de 30 em 30 s.
+  Future<void> _carregarPapel() async {
+    final credencial = widget.credencial;
+    if (!widget.podeReportar || credencial == null || credencial.isEmpty) return;
+    try {
+      final identidade = await _api.getIdentidadeMe(credencial);
+      _papelFalhou = false;
+      if (!mounted) return;
+      setState(() => _comissao = identidade['papel'] == 'comissao');
+      // US-21: o nome da API prevalece, se o telemóvel não guardou a última correção.
+      if (identidade['nome'] case final String nome) _nomeAlterado(nome);
+    } on ApiException catch (e) {
+      _papelFalhou = true;
+      if (e.statusCode == 401) widget.onAcessoRemovido?.call();
+    } catch (_) {
+      // Sem ligação: a entrada só aparece depois de confirmar o papel com a API.
+      _papelFalhou = true;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _carregarPapel();
     widget.ativo?.addListener(_onAtivo);
     _updateTimer();
     if (widget.ativo?.value ?? true) {
@@ -104,11 +157,80 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     } else {
       _loading = false;
     }
+    if (_residente) _lerPreferencia();
   }
 
   void _onAtivo() {
     _updateTimer();
-    if (_foreground && widget.ativo?.value == true) _load();
+    if (_foreground && widget.ativo?.value == true) {
+      _carregarPapel();
+      _load();
+      _carregarProgresso();
+    }
+  }
+
+  /// US-16: lê a preferência e, com o indicador ligado, os totais do mês.
+  Future<void> _lerPreferencia() async {
+    final ligado = await _preferencias.indicadorPredio();
+    if (!mounted) return;
+    setState(() {
+      _indicadorLigado = ligado;
+      if (!ligado) {
+        _progresso = null;
+        _progressoFalhou = false;
+      }
+    });
+    if (ligado && (widget.ativo?.value ?? true)) await _carregarProgresso();
+  }
+
+  /// Com o indicador desligado, a app não faz o pedido. Não acompanha a atualização de
+  /// 30 em 30 s da lista: os totais do mês mudam pouco, e o pedido somava-se ao da lista.
+  /// Só depois de uma falha a lista que volta traz os totais com ela (ver [_load]).
+  Future<void> _carregarProgresso() async {
+    final credencial = widget.credencial;
+    if (!_residente || !_indicadorLigado || credencial == null || _pedindoProgresso) return;
+    _pedindoProgresso = true;
+    try {
+      final progresso = await _api.getProgresso(credencial: credencial);
+      if (!mounted) return;
+      _progressoFalhou = false;
+      if (_indicadorLigado) setState(() => _progresso = progresso);
+    } catch (_) {
+      // Sem rede ou API em baixo: o indicador sai e a lista mostra o seu aviso.
+      if (!mounted) return;
+      _progressoFalhou = true;
+      setState(() => _progresso = null);
+    } finally {
+      _pedindoProgresso = false;
+    }
+  }
+
+  Future<void> _atualizar() async {
+    await Future.wait([_load(), _carregarProgresso(), _carregarPapel()]);
+  }
+
+  Future<void> _abrirDefinicoes() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DefinicoesScreen(
+          preferencias: _preferencias,
+          api: _api,
+          credencial: widget.credencial,
+          nome: _nome,
+          onNomeAlterado: _nomeAlterado,
+          onAcessoRemovido: widget.onAcessoRemovido,
+        ),
+      ),
+    );
+    if (mounted) await _lerPreferencia();
+  }
+
+  /// US-21: guarda o nome novo para o formulário do reporte e avisa o ecrã principal.
+  void _nomeAlterado(String nome) {
+    if (nome == _nome) return;
+    setState(() => _nome = nome);
+    widget.onNomeAlterado?.call(nome);
   }
 
   void _updateTimer() {
@@ -124,7 +246,9 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     _foreground = state == AppLifecycleState.resumed;
     _updateTimer();
     if (_foreground && (widget.ativo?.value ?? true) && !_detailOpen) {
+      _carregarPapel();
       _load();
+      _carregarProgresso();
     }
   }
 
@@ -144,6 +268,9 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     }
     _refreshing = true;
     final version = _filterVersion;
+    // US-16: os totais já tinham falhado quando este pedido da lista começou.
+    final progressoFalhou = _progressoFalhou;
+    final papelFalhou = _papelFalhou;
     setState(() {
       _loading = _reportes.isEmpty;
       _error = null;
@@ -166,6 +293,11 @@ class _ReportesListScreenState extends State<ReportesListScreen>
       final sessao = _sessao;
       // Guardar não atrasa a lista: a cache nunca lança erros.
       if (sessao != null) unawaited(_cache.guardar(sessao, _filtro, _estado, reportes, agora));
+      // US-16: a lista voltou depois de os totais falharem; o indicador volta com ela.
+      // Num "Atualizar", os totais já foram pedidos ao mesmo tempo e não se repetem.
+      if (progressoFalhou && _progressoFalhou) unawaited(_carregarProgresso());
+      // US-33: o mesmo para o papel de comissão.
+      if (papelFalhou && _papelFalhou) unawaited(_carregarPapel());
     } on ApiException catch (e) {
       if (!mounted || version != _filterVersion) return;
       final aoRemover = widget.onAcessoRemovido;
@@ -240,6 +372,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
           onAcessoRemovido: widget.onAcessoRemovido,
           podeMudarEstado: widget.podeMudarEstado,
           reporteGuardado: reporte,
+          onIndisponivel: _retirar,
         ),
       ),
     );
@@ -247,6 +380,15 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     _detailOpen = false;
     _updateTimer();
     _load();
+  }
+
+  /// US-32: um reporte que a API já não mostra sai da lista no ecrã e das guardadas,
+  /// para não reaparecer sem ligação.
+  void _retirar(int reporteId) {
+    if (!mounted) return;
+    setState(() => _reportes = [for (final r in _reportes) if (r['id'] != reporteId) r]);
+    final sessao = _sessao;
+    if (sessao != null) unawaited(_cache.retirar(sessao, reporteId));
   }
 
   Future<void> _semLigacao(int version) async {
@@ -318,7 +460,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
         : _reportes.isEmpty
         ? LayoutBuilder(
             builder: (context, constraints) => RefreshIndicator(
-              onRefresh: _load,
+              onRefresh: _atualizar,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 children: [
@@ -328,7 +470,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
             ),
           )
         : RefreshIndicator(
-            onRefresh: _load,
+            onRefresh: _atualizar,
             child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
@@ -340,11 +482,20 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     final credencial = widget.credencial;
     final body = Column(
       children: [
+        if (_comissao)
+          const ListTile(
+            leading: Icon(Icons.article_outlined),
+            title: Text('Relatório da comissão'),
+            subtitle: Text('Ainda indisponível'),
+            enabled: false,
+          ),
         if (widget.podeReportar && credencial != null && credencial.isNotEmpty)
           FaixaPorEnviar(
             fila: _fila,
             autor: SessaoEnvio(credencial: credencial, administrador: false).autor,
           ),
+        if (_progresso case final progresso? when _indicadorLigado)
+          IndicadorProgresso(progresso: progresso),
         if (widget.podeReportar)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -418,9 +569,15 @@ class _ReportesListScreenState extends State<ReportesListScreen>
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         actions: [
+          if (_residente)
+            IconButton(
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: _abrirDefinicoes,
+              tooltip: 'Definições',
+            ),
           IconButton(
             icon: const Icon(Icons.refresh),
-            onPressed: _load,
+            onPressed: _atualizar,
             tooltip: 'Atualizar',
           ),
           if (widget.onCodigoConvite != null)
@@ -450,7 +607,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
                     builder: (_) => NovoReporteScreen(
                       api: _api,
                       credencial: widget.credencial,
-                      nome: widget.nomeResidente,
+                      nome: _nome,
                       fila: _fila,
                       onAcessoRemovido: widget.onAcessoRemovido,
                     ),
@@ -458,6 +615,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
                 );
                 if (criado == true) {
                   if (!context.mounted) return;
+                  unawaited(_carregarProgresso());
                   await _load();
                   if (!context.mounted) return;
                   setState(() => _avisoVisivel = true);
@@ -577,6 +735,11 @@ class _ReportesListScreenState extends State<ReportesListScreen>
                 'Criado: $data · Atualizado: $atualizacao',
                 style: const TextStyle(fontSize: 12, color: Colors.grey),
               ),
+              if (r['oculto'] == true) ...[
+                // US-32: só o administrador recebe reportes ocultos.
+                const SizedBox(height: 8),
+                const OcultoBadge(),
+              ],
               if (r['duplicado_de_id'] != null) ...[
                 // US-22: a ligação ao original, no mesmo estilo do detalhe, mas
                 // discreta; o original abre-se a partir do detalhe deste reporte.
@@ -631,7 +794,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
             ],
             const SizedBox(height: 24),
             OutlinedButton.icon(
-              onPressed: _load,
+              onPressed: _atualizar,
               icon: const Icon(Icons.refresh),
               label: const Text('Tentar de novo'),
             ),

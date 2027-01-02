@@ -1,12 +1,18 @@
 """US-19: convidar outro administrador para o mesmo condomínio."""
 
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy import text
 
 from app import models, rate_limit
+from app.database import get_db
+from app.main import app
 from app.routers import administradores as router
 from app.security import hash_token
+from tests.conftest import TEST_DATABASE_URL, TestingSession, engine_test
 from tests.test_atas import _aprovar, _ata, _reuniao
 from tests.test_reportes import auth, reportar
 
@@ -175,6 +181,21 @@ def test_21_tentativa_falhada_da_429_e_codigo_certo_nao_conta(client):
     assert r.status_code == 429
 
 
+def test_ip_bloqueado_recebe_429_mesmo_com_o_codigo_certo(client, db):
+    """O limite trava a adivinha: depois de 20 falhas, nem um código certo é procurado."""
+    condominio = _condominio(client)
+    codigo = _convidar(client, condominio).json()["codigo"]
+    for _ in range(router.CONVITES_INVALIDOS_POR_IP):
+        assert _entrar(client, "ZZZZZZZZ").status_code == 404
+
+    r = _entrar(client, codigo)
+    assert r.status_code == 429
+    convite = db.query(models.ConviteAdmin).filter_by(codigo_hash=hash_token(codigo)).one()
+    db.refresh(convite)
+    assert convite.usado_em is None
+    assert len(_listar(client, condominio).json()) == 1
+
+
 @pytest.mark.parametrize(
     "corpo",
     [
@@ -215,6 +236,52 @@ def test_convite_gerado_antes_do_limite_da_409_ao_usar(client, db):
     convite = db.query(models.ConviteAdmin).filter_by(codigo_hash=hash_token(guardado)).one()
     db.refresh(convite)
     assert convite.usado_em is None
+
+
+@pytest.mark.skipif(
+    not TEST_DATABASE_URL.startswith("postgresql"),
+    reason="O SQLite não tem SELECT ... FOR UPDATE; o job de PostgreSQL do PR corre este teste.",
+)
+def test_dois_convites_usados_em_simultaneo_nao_passam_o_limite(client):
+    """Com 4 administradores, dois convites diferentes em simultâneo criam só um.
+
+    Em READ COMMITTED, bloquear as linhas dos administradores não chega: o segundo
+    pedido não vê a linha que o primeiro inseriu. Por isso bloqueia-se a linha do
+    condomínio e só depois se conta.
+    """
+    condominio = _condominio(client)
+    for i in range(3):
+        _novo_admin(client, condominio, f"Admin {i}")
+    codigos = [_convidar(client, condominio).json()["codigo"] for _ in range(2)]
+
+    def sessao_por_pedido():
+        with TestingSession() as sessao:
+            yield sessao
+
+    app.dependency_overrides[get_db] = sessao_por_pedido
+    a_espera = text(
+        "SELECT count(*) FROM pg_stat_activity"
+        " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    )
+    with ThreadPoolExecutor(2) as executor, TestingSession() as bloqueio:
+        # Com a linha do condomínio bloqueada, os dois pedidos ficam à espera já com o
+        # convite lido, como se chegassem no mesmo instante.
+        bloqueio.query(models.Condominio).filter_by(id=condominio["id"]).with_for_update().one()
+        pedidos = [
+            executor.submit(_entrar, client, codigo, f"Novo {i}") for i, codigo in enumerate(codigos)
+        ]
+        try:
+            limite = time.monotonic() + 10
+            with engine_test.connect().execution_options(isolation_level="AUTOCOMMIT") as ligacao:
+                while ligacao.scalar(a_espera) < 2:
+                    assert time.monotonic() < limite, "Os dois pedidos não ficaram à espera da linha."
+                    time.sleep(0.05)
+        finally:
+            bloqueio.rollback()
+        respostas = [p.result(timeout=10) for p in pedidos]
+
+    assert sorted(r.status_code for r in respostas) == [201, 409]
+    assert len(_listar(client, condominio).json()) == 5
 
 
 def test_administrador_removido_nao_conta_para_o_limite(client, db):

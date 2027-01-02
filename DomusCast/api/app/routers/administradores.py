@@ -61,18 +61,18 @@ def _ativos(db: Session, condominio_id: int):
 def n_ativos(db: Session, condominio_id: int, bloquear: bool = False) -> int:
     """Administradores ativos do condomínio.
 
-    Com `bloquear`, bloqueia as linhas antes de as contar (`SELECT ... FOR UPDATE`): dois
-    pedidos em simultâneo esperam um pelo outro e não passam os dois o limite. O
-    PostgreSQL não aceita FOR UPDATE com `count()`, por isso conta as linhas lidas. No
-    SQLite dos testes o FOR UPDATE é ignorado.
+    Com `bloquear`, bloqueia primeiro a linha do condomínio (`SELECT ... FOR UPDATE`) e
+    só depois conta, numa segunda query: dois pedidos em simultâneo esperam um pelo
+    outro e não passam os dois o limite. Bloquear só as linhas dos administradores não
+    chegava: em READ COMMITTED, o segundo pedido não vê a linha que o primeiro inseriu e
+    volta a contar o mesmo. A contagem, feita depois do bloqueio, já a vê. No SQLite dos
+    testes o FOR UPDATE é ignorado.
     """
-    if not bloquear:
-        return _ativos(db, condominio_id).count()
-    ids = db.query(models.Administrador.id).filter(
-        models.Administrador.condominio_id == condominio_id,
-        models.Administrador.removido_em.is_(None),
-    )
-    return len(ids.with_for_update().all())
+    if bloquear:
+        db.query(models.Condominio.id).filter(
+            models.Condominio.id == condominio_id
+        ).with_for_update().one()
+    return _ativos(db, condominio_id).count()
 
 
 def _do_proprio_condominio(admin: models.Administrador, condominio_id: int) -> None:
@@ -130,6 +130,12 @@ def entrar_com_convite(
     request: Request,
     db: Annotated[Session, Depends(get_db)],
 ):
+    # Um IP que já esgotou as tentativas falhadas recebe 429 antes de se procurar o
+    # convite. Senão, um código certo continuava a passar e o limite não travava a
+    # adivinha. Esta verificação não conta como tentativa.
+    rate_limit.verificar(
+        request, "convite_admin_invalido", CONVITES_INVALIDOS_POR_IP, JANELA_S, contar=False
+    )
     agora = datetime.now(timezone.utc)
     codigo_hash = hash_token(normalizar_codigo(dados.codigo))
     convite = (

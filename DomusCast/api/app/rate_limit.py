@@ -44,10 +44,14 @@ def _limpar(agora: float) -> None:
         _janelas.pop(chave, None)
 
 
-def verificar(request: Request, chave: str, maximo: int, janela_s: int, por_ip: bool = True) -> None:
+def verificar(
+    request: Request, chave: str, maximo: int, janela_s: int, por_ip: bool = True, contar: bool = True
+) -> None:
     """Levanta 429 se já houve `maximo` pedidos nos últimos `janela_s` segundos.
 
     Com `por_ip`, a contagem é separada por IP; sem ele, a `chave` conta para todos.
+    Sem `contar`, só verifica: o pedido não conta para o limite (US-19, para recusar
+    um IP já bloqueado antes de saber se o pedido falha).
     """
     if por_ip:
         ip = request.client.host if request.client else "desconhecido"
@@ -61,4 +65,5 @@ def verificar(request: Request, chave: str, maximo: int, janela_s: int, por_ip: 
             fila.popleft()
         if len(fila) >= maximo:
             raise HTTPException(status_code=429, detail="Demasiados pedidos. Tente mais tarde.")
-        fila.append(agora)
+        if contar:
+            fila.append(agora)

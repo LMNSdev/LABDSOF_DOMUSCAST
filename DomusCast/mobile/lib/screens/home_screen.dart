@@ -9,10 +9,12 @@ import '../local/queue_db.dart';
 import '../local/reportes_cache.dart';
 import '../local/reunioes_cache.dart';
 import '../services/api_service.dart';
+import '../services/preferencias.dart';
 import '../services/sessao_admin.dart';
 import '../services/sessao_residente.dart';
 import 'acesso_removido_screen.dart';
 import 'admin_removido_screen.dart';
+import 'avisos_screen.dart';
 import 'condominio_screen.dart';
 import 'entrar_convite_screen.dart';
 import 'reportes_list_screen.dart';
@@ -23,7 +25,7 @@ enum Separador { reportes, reunioes, avisos, condominio }
 /// Ecrã principal com uma barra de separadores; os separadores dependem do papel.
 ///
 /// Administrador (com [sessao]): Reportes, Reuniões, Avisos, Condomínio.
-/// Residente: Reportes, Reuniões, Avisos. Avisos (US-06) ainda não está disponível.
+/// Residente: Reportes, Reuniões, Avisos.
 /// Cada separador tem a sua navegação, para o "voltar" fechar primeiro o ecrã
 /// aberto dentro do separador e só depois sair da app.
 ///
@@ -52,6 +54,9 @@ class HomeScreen extends StatefulWidget {
   /// que é apagada quando o administrador é removido (US-30).
   final SessaoAdminStore? storeAdmin;
 
+  /// Preferências deste telemóvel (US-16); o armazenamento seguro, se nulas.
+  final Preferencias? preferencias;
+
   const HomeScreen({
     super.key,
     required this.api,
@@ -64,6 +69,7 @@ class HomeScreen extends StatefulWidget {
     this.lembretes,
     this.cacheReunioes,
     this.storeAdmin,
+    this.preferencias,
   });
 
   @override
@@ -89,6 +95,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// O Reportes, o Reuniões e o envio da fila podem receber o 401 ao mesmo tempo.
   bool _removido = false;
+
+  /// US-21: a sessão do residente, com o nome corrigido.
+  late SessaoResidente? _sessaoResidente = widget.sessaoResidente;
 
   @override
   void initState() {
@@ -157,6 +166,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final ValueNotifier<bool> _reunioesAtivas =
       ValueNotifier(_separadores[_atual] == Separador.reunioes);
 
+  /// O separador Avisos só pede o quadro quando está visível (US-06).
+  late final ValueNotifier<bool> _avisosAtivos =
+      ValueNotifier(_separadores[_atual] == Separador.avisos);
+
   late final Lembretes _lembretes = widget.lembretes ?? PluginLembretes.instancia;
   late final CacheReunioes _cacheReunioes = widget.cacheReunioes ?? SqliteCacheReunioes();
 
@@ -168,6 +181,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     abrirReunioesPedido.removeListener(_abrirReunioes);
     _reportesAtivos.dispose();
     _reunioesAtivas.dispose();
+    _avisosAtivos.dispose();
     super.dispose();
   }
 
@@ -188,6 +202,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             fila: _fila,
             cache: _cacheReportes,
             onAcessoRemovido: widget.sessao == null ? _acessoRemovido : _adminRemovido,
+            onNomeAlterado: widget.sessaoResidente == null ? null : _nomeAlterado,
+            preferencias: widget.preferencias,
             ativo: _reportesAtivos,
             onCodigoConvite: widget.sessao == null ? _codigoConvite : null,
           ),
@@ -202,7 +218,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             onAcessoRemovido: widget.sessao == null ? _acessoRemovido : _adminRemovido,
             ativo: _reunioesAtivas,
           ),
-        Separador.avisos => const SizedBox.shrink(),
+        Separador.avisos => AvisosScreen(
+            api: widget.api,
+            credencial: widget.sessao?.credencial ?? widget.sessaoResidente?.credencial,
+            podeGerir: widget.sessao != null,
+            onAcessoRemovido: widget.sessao == null ? _acessoRemovido : _adminRemovido,
+            ativo: _avisosAtivos,
+          ),
         Separador.condominio => CondominioScreen(
             api: widget.api,
             sessao: widget.sessao!,
@@ -224,9 +246,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         Separador.avisos => const NavigationDestination(
             icon: Icon(Icons.campaign_outlined),
+            selectedIcon: Icon(Icons.campaign),
             label: 'Avisos',
-            enabled: false,
-            tooltip: 'Em breve',
           ),
         Separador.condominio => const NavigationDestination(
             icon: Icon(Icons.apartment_outlined),
@@ -241,6 +262,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// guardada é apagada. US-18: os itens por enviar desta identidade ficam
   /// recusados no telemóvel, o aviso diz quantos, e a lista de reportes guardada
   /// desta sessão é apagada.
+  /// US-21: o nome corrigido fica também guardado no telemóvel, para a próxima vez
+  /// que a app abrir sem rede.
+  Future<void> _nomeAlterado(String nome) async {
+    final atual = _sessaoResidente;
+    if (atual == null || atual.nome == nome) return;
+    final nova = SessaoResidente(credencial: atual.credencial, nome: nome, fracao: atual.fracao);
+    _sessaoResidente = nova;
+    try {
+      await (widget.storeResidente ?? SeguraSessaoResidenteStore()).guardar(nova);
+    } catch (_) {
+      // Fica o nome antigo no telemóvel; os Reportes voltam a lê-lo da API ao abrir.
+    }
+  }
+
   Future<void> _acessoRemovido() async {
     if (_removido) return;
     _removido = true;
@@ -303,6 +338,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         storeResidente: widget.storeResidente ?? SeguraSessaoResidenteStore(),
         temSessaoResidente: widget.sessaoResidente != null,
         lembretes: _lembretes,
+        fila: _fila,
+        autorResidente: widget.sessaoResidente != null ? _sessaoEnvio?.autor : null,
       ),
     ));
   }
@@ -316,6 +353,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     setState(() => _atual = i);
     _reportesAtivos.value = _separadores[i] == Separador.reportes;
     _reunioesAtivas.value = _separadores[i] == Separador.reunioes;
+    _avisosAtivos.value = _separadores[i] == Separador.avisos;
   }
 
   /// "Voltar" do Android: fecha o ecrã aberto no separador; no início de outro
@@ -328,6 +366,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       setState(() => _atual = 0);
       _reportesAtivos.value = true;
       _reunioesAtivas.value = false;
+      _avisosAtivos.value = false;
     } else {
       SystemNavigator.pop();
     }

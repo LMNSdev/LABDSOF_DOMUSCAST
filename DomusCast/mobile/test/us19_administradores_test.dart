@@ -76,6 +76,15 @@ class _Servidor {
 
 Widget _app(Widget home) => MaterialApp(home: home);
 
+/// Armazenamento seguro que falha ao guardar (Keystore indisponível, por exemplo).
+class _StoreQueFalha implements SessaoAdminStore {
+  @override
+  Future<SessaoAdmin?> ler() async => null;
+
+  @override
+  Future<void> guardar(SessaoAdmin sessao) => Future.error(Exception('keystore'));
+}
+
 void main() {
   group('1. Lista de administradores', () {
     testWidgets('mostra nome, data de entrada e marca este telemóvel', (tester) async {
@@ -232,6 +241,64 @@ void main() {
       expect(await residente.ler(), isNull);
       expect(find.byType(HomeScreen), findsOneWidget);
       expect(find.text('Administradores'), findsOneWidget);
+    });
+
+    testWidgets('com reportes por enviar, avisa quantos se perdem e pede confirmação',
+        (tester) async {
+      final s = _Servidor();
+      final fila = MemoriaFilaLocal();
+      const autor = 'residente:marta';
+      for (final descricao in ['Fuga na garagem', 'Luz fundida']) {
+        await fila.guardar(TipoFila.reporte, autor: autor, dados: {'descricao': descricao});
+      }
+      await fila.guardar(TipoFila.reporte, autor: 'residente:outro', dados: {'descricao': 'x'});
+      final residente = MemoriaSessaoResidenteStore(_marta);
+      await tester.pumpWidget(_app(EntrarConviteScreen(
+        api: s.api,
+        store: MemoriaSessaoAdminStore(),
+        storeResidente: residente,
+        temSessaoResidente: true,
+        fila: fila,
+        autorResidente: autor,
+      )));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('2 reportes por enviar'), findsOneWidget);
+
+      // Cancelar não envia nada e mantém a sessão de residente.
+      await preencher(tester, 'K7QM2XPA', 'Paula');
+      expect(find.text('Perder 2 reportes por enviar?'), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(s.pedidos, isEmpty);
+      expect(await residente.ler(), isNotNull);
+
+      // Confirmar entra e apaga os itens que já não podiam ser enviados.
+      await tester.tap(find.text('Entrar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Entrar e perder'));
+      await tester.pumpAndSettle();
+      expect(s.pedidos.first, 'POST /administradores');
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect((await fila.itens()).map((i) => i.autor), ['residente:outro']);
+    });
+
+    testWidgets('se a sessão não ficar guardada, entra na mesma e não diz "Sem ligação"',
+        (tester) async {
+      final s = _Servidor();
+      final residente = MemoriaSessaoResidenteStore(_marta);
+      await tester.pumpWidget(_app(EntrarConviteScreen(
+        api: s.api,
+        store: _StoreQueFalha(),
+        storeResidente: residente,
+        temSessaoResidente: true,
+      )));
+      await preencher(tester, 'K7QM2XPA', 'Paula');
+
+      // O convite já foi gasto: repetir daria "Código inválido". A sessão fica
+      // em memória e a de residente continua guardada, para não ficar sem nenhuma.
+      expect(find.textContaining('Sem ligação'), findsNothing);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(await residente.ler(), isNotNull);
     });
 
     testWidgets('código com menos de 8 caracteres não é enviado', (tester) async {

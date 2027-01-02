@@ -238,7 +238,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.text('Reporte não encontrado.'), findsOneWidget);
+      expect(find.text('Este reporte já não está disponível.'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -267,8 +267,8 @@ void main() {
         ));
     final cache = SqliteCacheReportes.comBase(db);
     await cache.guardar('a', 'todos', null, [_reporte(1, 'Um')], _recebida);
-    await cache.guardar('a', 'meus', 'aberto', [_reporte(2, 'Dois')], _recebida);
     await cache.guardar('a', 'todos', null, [_reporte(3, 'Três')], _recebida);
+    await cache.guardar('a', 'meus', 'aberto', [_reporte(2, 'Dois')], _recebida);
     await cache.guardar('b', 'todos', null, [_reporte(4, 'Quatro')], _recebida);
 
     final todos = await cache.ler('a', 'todos', null);
