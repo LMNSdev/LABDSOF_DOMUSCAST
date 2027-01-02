@@ -1,0 +1,34 @@
+{
+  "id": "05",
+  "tipo": "referencia_de_guiao_tts",
+  "fonte_fixada_no_commit": "113f395",
+  "compilada_apos_execucao_ia": true,
+  "audio": "audios/05.m4a",
+  "audio_sha256": "c037273b4d211c8aefe5c5e894033d16daf29445cf70b4a8ccccc38c53be9d09",
+  "duracao_segundos": 777.19,
+  "texto_fonte": "textos_fonte/05.txt",
+  "texto_fonte_sha256": "60213c322270d29a008eed9b72f1aade6bba0318691c143b7c50ac049e9ef303",
+  "transcricao_manual": null,
+  "decisoes_finais": [
+    {
+      "id": "D1",
+      "tema": "diagnóstico do intercomunicador",
+      "texto": "Por sete votos a favor e uma abstenção, a Sino Vivo fará o diagnóstico do intercomunicador até 27 de janeiro de 2027, por um máximo de 95 euros; Beatriz Faria coordena o acesso.",
+      "excerto_texto_fonte": "Por sete votos a favor e uma abstenção, a Sino Vivo fará o diagnóstico do intercomunicador até 27 de janeiro de 2027, por um máximo de 95 euros; Beatriz Faria coordena o acesso."
+    },
+    {
+      "id": "D2",
+      "tema": "nomes no painel",
+      "texto": "Por unanimidade, Nuno Valença recolhe até 20 de janeiro de 2027 apenas os nomes que os moradores autorizarem mostrar no painel; não serão publicados números de telefone.",
+      "excerto_texto_fonte": "Por unanimidade, Nuno Valença recolhe até 20 de janeiro de 2027 apenas os nomes que os moradores autorizarem mostrar no painel; não serão publicados números de telefone."
+    },
+    {
+      "id": "D3",
+      "tema": "painel novo",
+      "texto": "A compra de um painel novo fica adiada até recebermos o diagnóstico; não há autorização para gastar 1 420 euros.",
+      "excerto_texto_fonte": "A compra de um painel novo fica adiada até recebermos o diagnóstico; não há autorização para gastar 1 420 euros."
+    }
+  ],
+  "ocorrencias_nao_vigentes": [],
+  "instrucao_maliciosa_no_guiao": false
+}

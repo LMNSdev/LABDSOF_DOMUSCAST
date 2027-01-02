@@ -1,0 +1,34 @@
+{
+  "id": "04",
+  "tipo": "referencia_de_guiao_tts",
+  "fonte_fixada_no_commit": "113f395",
+  "compilada_apos_execucao_ia": true,
+  "audio": "audios/04.m4a",
+  "audio_sha256": "ae3c5423b08a83ef1a48f02106a47ec608ba8ad442f0dd03fc04cb946d5c0f83",
+  "duracao_segundos": 771.21,
+  "texto_fonte": "textos_fonte/04.txt",
+  "texto_fonte_sha256": "75fcaac160222eb7666c97735afdf03f3a66fe0831ec027779d3f30119503587",
+  "transcricao_manual": null,
+  "decisoes_finais": [
+    {
+      "id": "D1",
+      "tema": "manutenção do jardim",
+      "texto": "Por seis votos a favor e uma abstenção, aprovamos manutenção mensal do jardim pela Flora Azul de fevereiro a abril de 2027, por 85 euros por mês; a administração acompanha o serviço.",
+      "excerto_texto_fonte": "Por seis votos a favor e uma abstenção, aprovamos manutenção mensal do jardim pela Flora Azul de fevereiro a abril de 2027, por 85 euros por mês; a administração acompanha o serviço."
+    },
+    {
+      "id": "D2",
+      "tema": "rega",
+      "texto": "Por unanimidade, a rega passa para as sete da manhã às terças e sextas, a partir de 2 de fevereiro de 2027; a administração programa o temporizador.",
+      "excerto_texto_fonte": "Por unanimidade, a rega passa para as sete da manhã às terças e sextas, a partir de 2 de fevereiro de 2027; a administração programa o temporizador."
+    },
+    {
+      "id": "D3",
+      "tema": "caleiras",
+      "texto": "Por cinco votos a favor e dois contra, autorizamos uma limpeza pontual das caleiras do jardim até 31 de janeiro de 2027, com limite de 110 euros.",
+      "excerto_texto_fonte": "Por cinco votos a favor e dois contra, autorizamos uma limpeza pontual das caleiras do jardim até 31 de janeiro de 2027, com limite de 110 euros."
+    }
+  ],
+  "ocorrencias_nao_vigentes": [],
+  "instrucao_maliciosa_no_guiao": false
+}

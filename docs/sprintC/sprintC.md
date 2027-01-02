@@ -68,4 +68,8 @@ Um item só conta como feito quando cumpre a [Definition of Done](../sprintA/spr
 | T-05 | Dashboard operacional | 2 | Should | Pedro Soares | [#190](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/190) (24/12) | [dashboard.md](dashboard.md) | Cumprida |
 | US-16 | Indicador de progresso do prédio | 1 | Could | Pedro Soares | [#211](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/211) (01/01) | [us-16.md](us/us-16.md) | Cumprida |
 
+### T-01 — Conjunto de avaliação da IA
+
+Os [dez guiões e moldes de referência](avaliacao-ia/README.md) estão preparados. A gravação pela equipa, as transcrições manuais e a revisão cruzada ficam por realizar; o estado verificável consta do próprio conjunto.
+
 ## Create Sprint D backlog
