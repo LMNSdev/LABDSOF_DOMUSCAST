@@ -385,6 +385,24 @@ class ApiService {
     return _corpo(r, 200) as Map<String, dynamic>;
   }
 
+  /// US-21: o residente corrige o nome, com as regras da US-15. Devolve
+  /// `{id, nome, fracao, papel}`, como [getIdentidadeMe].
+  /// Erros: 401 (também com a identidade removida), 409 `nome_duplicado`, 422 nome
+  /// vazio ou com mais de 200 caracteres, 503.
+  Future<Map<String, dynamic>> corrigirNome({
+    required String credencial,
+    required String nome,
+  }) async {
+    final r = await _client
+        .patch(
+          Uri.parse('$baseUrl/identidades/me'),
+          headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+          body: jsonEncode({'nome': nome}),
+        )
+        .timeout(timeoutIdentidades);
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
   // --- US-13: reuniões -------------------------------------------------------
 
   /// Reuniões por data, com `criado_em` e `atualizado_em`.

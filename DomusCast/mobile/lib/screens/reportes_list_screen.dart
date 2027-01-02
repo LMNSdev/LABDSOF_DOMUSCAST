@@ -42,6 +42,10 @@ class ReportesListScreen extends StatefulWidget {
   /// US-16: onde fica a preferência do indicador do prédio (só deste telemóvel).
   final Preferencias? preferencias;
 
+  /// US-21: o nome do residente mudou, corrigido nas Definições ou lido da API
+  /// (se não ficou guardado no telemóvel da vez anterior).
+  final ValueChanged<String>? onNomeAlterado;
+
   const ReportesListScreen({
     super.key,
     this.api,
@@ -54,6 +58,7 @@ class ReportesListScreen extends StatefulWidget {
     this.ativo,
     this.podeMudarEstado = false,
     this.preferencias,
+    this.onNomeAlterado,
   });
 
   @override
@@ -109,6 +114,9 @@ class _ReportesListScreenState extends State<ReportesListScreen>
   /// US-33: o residente tem o papel de comissão, confirmado pela API.
   bool _comissao = false;
 
+  /// US-21: o nome atual do residente, no formulário do reporte e nas Definições.
+  late String? _nome = widget.nomeResidente;
+
   /// O último pedido do papel falhou: volta a ser feito quando a lista voltar.
   bool _papelFalhou = false;
 
@@ -119,7 +127,10 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     try {
       final identidade = await _api.getIdentidadeMe(credencial);
       _papelFalhou = false;
-      if (mounted) setState(() => _comissao = identidade['papel'] == 'comissao');
+      if (!mounted) return;
+      setState(() => _comissao = identidade['papel'] == 'comissao');
+      // US-21: o nome da API prevalece, se o telemóvel não guardou a última correção.
+      if (identidade['nome'] case final String nome) _nomeAlterado(nome);
     } on ApiException catch (e) {
       _papelFalhou = true;
       if (e.statusCode == 401) widget.onAcessoRemovido?.call();
@@ -196,9 +207,25 @@ class _ReportesListScreenState extends State<ReportesListScreen>
   Future<void> _abrirDefinicoes() async {
     await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => DefinicoesScreen(preferencias: _preferencias)),
+      MaterialPageRoute(
+        builder: (_) => DefinicoesScreen(
+          preferencias: _preferencias,
+          api: _api,
+          credencial: widget.credencial,
+          nome: _nome,
+          onNomeAlterado: _nomeAlterado,
+          onAcessoRemovido: widget.onAcessoRemovido,
+        ),
+      ),
     );
     if (mounted) await _lerPreferencia();
+  }
+
+  /// US-21: guarda o nome novo para o formulário do reporte e avisa o ecrã principal.
+  void _nomeAlterado(String nome) {
+    if (nome == _nome) return;
+    setState(() => _nome = nome);
+    widget.onNomeAlterado?.call(nome);
   }
 
   void _updateTimer() {
@@ -565,7 +592,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
                     builder: (_) => NovoReporteScreen(
                       api: _api,
                       credencial: widget.credencial,
-                      nome: widget.nomeResidente,
+                      nome: _nome,
                       fila: _fila,
                       onAcessoRemovido: widget.onAcessoRemovido,
                     ),
