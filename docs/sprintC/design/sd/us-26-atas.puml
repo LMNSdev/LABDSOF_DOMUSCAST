@@ -1,0 +1,44 @@
+@startuml
+title US-26: o residente lê as atas aprovadas
+autonumber
+actor Residente
+participant App
+participant API
+database PostgreSQL as BD
+
+== Síncrono: lista de atas ==
+Residente -> App : Reuniões, "Atas"
+activate App
+App -> API : GET /reunioes?desde=1970-01-01T00:00:00Z
+activate API
+alt a API responde
+  API -> BD : SELECT reuniao do condomínio\nLEFT JOIN ata (estado = aprovada)
+  API --> App : 200 reuniões com ata_aprovada_em\n(nulo sem ata ou com a ata por aprovar)
+  App -> App : só as que têm ata_aprovada_em,\nda mais recente para a mais antiga
+  App --> Residente : lista de atas, ou "Ainda não há atas aprovadas."
+else sem ligação ou 503
+  API --> App : erro, ou nenhuma resposta
+  App --> Residente : "Não foi possível carregar as atas."\ne "Tentar novamente" (sem cópia no telemóvel)
+end
+deactivate API
+deactivate App
+
+== Síncrono: ler a ata ==
+Residente -> App : tocar na assembleia
+activate App
+App -> API : GET /reunioes/{id}/ata
+activate API
+API -> BD : SELECT ata JOIN reuniao\n(do condomínio de quem pede)
+alt ata aprovada
+  API --> App : 200 {reuniao_id, origem, texto_aprovado, aprovada_em}\n(sem transcrição, rascunho, áudio nem quem aprovou)
+  App --> Residente : texto por parágrafos, data de aprovação e origem
+else sem ata, por aprovar ou de outro condomínio
+  API --> App : 404 ata_nao_publicada
+  App --> Residente : "A ata desta reunião não está publicada."
+else sem ligação ou 503
+  API --> App : erro, ou nenhuma resposta
+  App --> Residente : "Não foi possível abrir a ata." e "Tentar novamente"
+end
+deactivate API
+deactivate App
+@enduml
