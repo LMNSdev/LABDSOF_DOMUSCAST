@@ -48,6 +48,12 @@ Estas observações são inspeção técnica das saídas, não classificações 
 
 Um [ensaio TTS adicional de 60 minutos](avaliacao-ia/ensaios_tts/resultado-api-60m-2027-01-02.json), composto a partir dos casos 01–05, terminou em `pendente_revisao` 63,362 segundos após o upload. A transcrição contém 8 652 palavras, o rascunho propõe três decisões com citações existentes e o residente não viu a ata por aprovar. A medição demonstra o percurso de áudio longo; as três decisões propostas não provam cobertura dos assuntos da hora inteira. O áudio e a saída integral estão guardados localmente em `avaliacao-ia/resultados/ensaio-tts-60m-2027-01-02/`, fora do Git.
 
+## Custo observado no painel OpenAI
+
+O utilizador forneceu capturas de **Analytics → Usage** e **Analytics → Spend** para o intervalo mostrado como 1–2 de janeiro. O painel mostra **US$ 0,91** no projeto, 11 pedidos de geração de atas, 15 pedidos de transcrição, 12 083 segundos de transcrição e 39 983 tokens de geração. A [evidência numérica](avaliacao-ia/ensaios_tts/evidencia-faturacao-2027-01-02.json) regista estes valores e a sua origem. A contagem de 26 pedidos é compatível com os dez casos TTS, o ensaio de 60 minutos dividido em quatro partes e a transcrição isolada do excerto externo. A consulta automatizada de custos com a chave local devolveu HTTP 403 por falta de `api.usage.read`.
+
+Os US$ 0,91 são o **gasto real agregado exibido para o projeto nesse intervalo**, que cobre os testes e pode incluir outra atividade não identificada. Mesmo atribuindo todo esse custo aos dez casos TTS, a média ficaria no máximo em **US$ 0,091 por ata**. O painel apresentado não permite obter o custo real individual de cada uma, pelo que a meta de US$ 0,50 **por ata** não fica comprovada caso a interpretação seja por caso. O custo individual dos JSON de execução permanece `null`, sem rateio artificial.
+
 ## Resultados formais
 
 | Caso | Condição | Referência humana | WER | Cobertura | Informação sem suporte | Citações e factos | Latência | Custo real |
@@ -76,6 +82,6 @@ Um [ensaio TTS adicional de 60 minutos](avaliacao-ia/ensaios_tts/resultado-api-6
 | Esforço ativo do administrador | Mediana ≥ 20% inferior à baseline, sem perda de cobertura | Por medir |
 | Latência | Até 15 min no p95, incluindo ensaio de 60 min | 63,362 s no p95 dos 11 ensaios; meta atingida no conjunto TTS |
 | Publicação sem aprovação | Zero | Zero nos 11 ensaios TTS |
-| Custo real | ≤ US$ 0,50 por ata | Por medir |
+| Custo real | ≤ US$ 0,50 por ata | US$ 0,91 agregados nos 26 pedidos; média dos dez casos ≤ US$ 0,091, custo individual indisponível |
 
-**Conclusão:** o percurso técnico passou com os áudios escolhidos, mas duas citações não foram encontradas na transcrição e ficaram por confirmar. Não é possível concluir a aceitação de qualidade da IA: faltam a revisão dos rascunhos, referências manuais para WER, tempos ativos e custo real. O utilizador declarou a revisão prévia dos dez áudios; não foram atribuídos tempos ou classificações que não comunicou. Os modelos, o hash do prompt e os resultados por caso estão no manifesto do ensaio.
+**Conclusão:** o percurso técnico passou com os áudios escolhidos, mas duas citações não foram encontradas na transcrição e ficaram por confirmar. Não é possível concluir a aceitação de qualidade da IA: faltam a revisão dos rascunhos, referências manuais para WER, tempos ativos e custo real por caso. O gasto real agregado foi observado no painel. O utilizador declarou a revisão prévia dos dez áudios; não foram atribuídos tempos ou classificações que não comunicou. Os modelos, o hash do prompt e os resultados por caso estão no manifesto do ensaio.
