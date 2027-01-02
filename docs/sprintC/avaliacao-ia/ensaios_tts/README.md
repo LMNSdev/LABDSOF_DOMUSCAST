@@ -27,6 +27,8 @@ Em 2 de janeiro de 2027, os dez áudios passaram pelo endpoint `POST /reunioes/{
 
 Os dez casos chegaram a `pendente_revisao`; foram propostas 30 decisões, com 28 citações encontradas na transcrição e duas explicitamente assinaladas por confirmar (casos 02 e 10). O residente recebeu 404 ao consultar cada rascunho antes da aprovação. A latência média observada, do fim do upload ao resultado, foi 17,912 segundos, com máximo de 20,645 segundos. Estes números medem o percurso técnico com TTS e não a qualidade formal da ata.
 
+A [auditoria assistida por decisão](auditoria-assistente-2027-01-02.json) compara as saídas com as 29 decisões finais dos guiões. O [agregado reproduzível](metricas-conjunto-2027-01-02.json) identifica 6 decisões totalmente corretas, 17 parciais e 6 incorretas. O classificador foi o assistente, após ver as saídas; não representa a revisão humana prévia declarada pelo utilizador. A cobertura estrita média por caso é 23,33%, abaixo da meta de 80%. Os critérios e as limitações constam do [relatório](../../avaliacao-ia.md).
+
 O utilizador declarou ter revisto os dez áudios antes de consultar as saídas da IA. Não comunicou tempos ativos e não há avaliação documentada dos rascunhos gerados. O [gasto agregado observado](evidencia-faturacao-2027-01-02.json) consta da captura de faturação fornecida pelo utilizador. O [diagnóstico de texto fonte](diagnostico-texto-fonte-2027-01-02.json) compara as transcrições automáticas com a entrada do sintetizador, com verificação dos hashes. A distância média é 2,10% e a do caso limpo 01 é 1,66%; não são WER contra transcrições manuais ou uma medida de qualidade em vozes humanas.
 
 Foi também composto um [ensaio de 60 minutos](resultado-api-60m-2027-01-02.json) com os casos TTS 01–05. Passou pelo mesmo upload e Worker, chegou a `pendente_revisao` em 63,362 segundos após o upload e continuou privado para o residente. O rascunho propôs apenas três decisões; a completude de uma ata longa requer revisão humana e não é demonstrada por esta medição de latência.
@@ -46,6 +48,14 @@ Para reproduzir o diagnóstico dos resultados de 2 de janeiro, com `jiwer` insta
 python docs/sprintC/avaliacao-ia/ensaios_tts/medir_texto_fonte.py \
   --resultados docs/sprintC/avaliacao-ia/ensaios_tts/saidas \
   --saida /caminho/privado/diagnostico.json
+```
+
+Para verificar as referências, a auditoria e o agregado, sem chamar a API:
+
+```bash
+python3 docs/sprintC/avaliacao-ia/ensaios_tts/gerar_referencias.py --validar
+python3 docs/sprintC/avaliacao-ia/ensaios_tts/avaliar_conjunto.py \
+  --saida /caminho/privado/metricas.json
 ```
 
 Para repetir o ensaio de 60 minutos, criar o MP3 de teste e executar só esse áudio:
