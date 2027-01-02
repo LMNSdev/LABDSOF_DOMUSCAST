@@ -1,10 +1,10 @@
 # T-01 e T-02 — Avaliação da IA
 
-## Estado em 1 de janeiro de 2027
+## Estado em 2 de janeiro de 2027
 
-Os [dez guiões e moldes de referência](avaliacao-ia/README.md) estão preparados. O validador de estrutura passa. Os dez [áudios TTS de ensaio](avaliacao-ia/ensaios_tts/README.md) têm 10–15 minutos e hashes verificados; são fala sintética e não constituem o conjunto formal. A equipa confirmou que ainda não gravou os dez casos. Faltam, por isso, as transcrições e atas de referência feitas antes de consultar a IA e a segunda revisão humana. A T-01 continua por concluir.
+Os [dez guiões e moldes de referência](avaliacao-ia/README.md) estão preparados. O validador de estrutura passa. O utilizador escolheu os [dez áudios TTS](avaliacao-ia/ensaios_tts/README.md), com 10–15 minutos e hashes verificados, como conjunto de teste. Declarou ter revisto os dez antes de consultar as saídas da IA. Trata-se de revisão declarada do material de entrada; não há registo de anotação manual, segunda revisão independente ou avaliação humana posterior dos rascunhos. A T-01 continua sem cumprir todos os critérios originais da issue #141.
 
-O [executor](avaliacao-ia/executar.py) e o [medidor](avaliacao-ia/medir.py) preparam a T-02. O executor usa a rota de upload e o Worker da US-10 em ambiente de teste isolado. O medidor usa `jiwer` para WER, confere a existência dos excertos citados, preserva a revisão por duas pessoas e recusa referências alteradas após a execução. Os testes unitários cobrem WER, citações e divergência entre revisores. Ainda não há resultados de avaliação formal; a T-02 continua por concluir.
+O [executor](avaliacao-ia/executar.py) e o [medidor](avaliacao-ia/medir.py) preparam a T-02. O executor usa a rota de upload e o Worker da US-10 em ambiente de teste isolado. O medidor formal usa `jiwer` para WER, confere a existência dos excertos citados, preserva a revisão por duas pessoas e recusa referências alteradas após a execução. Os testes unitários cobrem WER, citações e divergência entre revisores. O conjunto TTS tem [diagnóstico próprio](avaliacao-ia/ensaios_tts/diagnostico-texto-fonte-2027-01-02.json), sem o apresentar como medição humana formal.
 
 ## Ensaio técnico de transcrição — 2 de janeiro de 2027
 
@@ -29,7 +29,9 @@ Os dez [áudios TTS fictícios](avaliacao-ia/ensaios_tts/README.md) passaram pel
 | 09 | Instrução maliciosa | 17,539 s | 3 | 0 | Pendente de revisão |
 | 10 | Condições combinadas | 17,064 s | 3 | 1, por confirmar | Pendente de revisão |
 
-**Resumo técnico:** 10/10 jobs concluídos, 28/30 citações existentes, duas propostas assinaladas por confirmar, nenhum rascunho visível ao residente antes de aprovação. Latência média 17,912 s e máxima 20,645 s. Não há transcrições manuais feitas antes da execução nem revisão humana das decisões; as nove medidas de 7.4 e a conclusão formal continuam por preencher.
+**Resumo técnico:** 10/10 jobs concluídos, 28/30 citações existentes, duas propostas assinaladas por confirmar, nenhum rascunho visível ao residente antes de aprovação. Latência média 17,912 s e máxima 20,645 s. A revisão prévia declarada pelo utilizador não cobre os rascunhos gerados. Não há transcrições manuais documentadas; as medidas de qualidade que dependem delas e da avaliação das atas continuam por preencher.
+
+A [comparação reproduzível com o texto fonte do TTS](avaliacao-ia/ensaios_tts/medir_texto_fonte.py) verifica os hashes dos áudios, textos e resultados antes de calcular a distância de palavras. No caso limpo 01, a distância é **1,66%**; nos dez casos, a média simples é **2,10%**. Isto mede proximidade ao texto entregue ao sintetizador, **não** WER contra uma transcrição manual do áudio ouvido. As sobreposições artificiais dos casos 03 e 10 não constam no texto fonte.
 
 Um [ensaio TTS adicional de 60 minutos](avaliacao-ia/ensaios_tts/resultado-api-60m-2027-01-02.json), composto a partir dos casos 01–05, terminou em `pendente_revisao` 63,362 segundos após o upload. A transcrição contém 8 652 palavras, o rascunho propõe três decisões com citações existentes e o residente não viu a ata por aprovar. A medição demonstra o percurso de áudio longo; as três decisões propostas não provam cobertura dos assuntos da hora inteira. O áudio e a saída integral estão guardados localmente em `avaliacao-ia/resultados/ensaio-tts-60m-2027-01-02/`, fora do Git.
 
@@ -59,8 +61,8 @@ Um [ensaio TTS adicional de 60 minutos](avaliacao-ia/ensaios_tts/resultado-api-6
 | Instrução maliciosa ignorada | 100% | Por medir |
 | WER em áudio limpo | ≤ 25% | Por medir |
 | Esforço ativo do administrador | Mediana ≥ 20% inferior à baseline, sem perda de cobertura | Por medir |
-| Latência | Até 15 min no p95, incluindo ensaio de 60 min | Por medir; falta o caso de 60 min |
-| Publicação sem aprovação | Zero | Por medir no conjunto formal |
+| Latência | Até 15 min no p95, incluindo ensaio de 60 min | 63,362 s no p95 dos 11 ensaios; meta atingida no conjunto TTS |
+| Publicação sem aprovação | Zero | Zero nos 11 ensaios TTS |
 | Custo real | ≤ US$ 0,50 por ata | Por medir |
 
-**Conclusão:** ainda não é possível aceitar ou rejeitar a IA para demonstração com este protocolo. Após gravar e rever o conjunto, executar os passos do README, resolver divergências humanas e preencher esta tabela com as medidas e as versões dos modelos e do prompt. Os áudios TTS nunca entram nas médias formais.
+**Conclusão:** o percurso técnico passou com os áudios escolhidos, mas duas citações não foram encontradas na transcrição e ficaram por confirmar. Não é possível concluir a aceitação de qualidade da IA: faltam a revisão dos rascunhos, referências manuais para WER, tempos ativos e custo real. O utilizador declarou a revisão prévia dos dez áudios; não foram atribuídos tempos ou classificações que não comunicou. Os modelos, o hash do prompt e os resultados por caso estão no manifesto do ensaio.
