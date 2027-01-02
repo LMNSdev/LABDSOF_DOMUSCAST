@@ -115,5 +115,6 @@ def listar_identidades(
         .all()
     )
     return [
-        schemas.IdentidadeResumo(id=i.id, nome=i.nome, criado_em=i.criado_em) for i in ativas
+        schemas.IdentidadeResumo(id=i.id, nome=i.nome, criado_em=i.criado_em, papel=i.papel)
+        for i in ativas
     ]

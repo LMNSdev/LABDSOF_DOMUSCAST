@@ -1,0 +1,73 @@
+@startuml
+title US-14: aviso de risco ligado a um reporte
+autonumber
+actor Administrador as Admin
+actor Residente
+participant App
+participant API
+database PostgreSQL as BD
+
+== Síncrono: criar o aviso ==
+Admin -> App : Criar aviso de risco, no detalhe do reporte\n(assunto, local e texto)
+activate App
+App -> API : POST /avisos\n{titulo, texto, local, reporte_id}
+activate API
+API -> BD : SELECT reporte FOR UPDATE
+BD --> API : reporte
+API -> BD : SELECT aviso ativo do reporte
+BD --> API : aviso, ou nenhum
+alt por resolver, visível e sem aviso ativo
+  API -> BD : INSERT aviso (reporte_id, local)
+  API --> App : 201 aviso, sem dados de quem reportou
+  App --> Admin : "Aviso publicado." e o detalhe indica o aviso ativo
+else já tem aviso ativo, está resolvido ou está oculto
+  API --> App : 409 aviso_ja_existe,\nreporte_resolvido ou reporte_oculto
+  App --> Admin : motivo e "Voltar ao reporte"
+end
+deactivate API
+deactivate App
+
+== Síncrono: consultar o quadro ==
+Residente -> App : abrir Avisos
+activate App
+App -> API : GET /avisos?arquivados=false
+activate API
+API -> BD : SELECT aviso com o reporte ligado
+BD --> API : avisos
+API --> App : 200 avisos (reporte_id nulo\nse o reporte estiver oculto)
+deactivate API
+App --> Residente : etiqueta "Risco", assunto, local e n.º do reporte
+deactivate App
+
+== Síncrono: arquivo automático ==
+Admin -> App : Mudar estado para Resolvido
+activate App
+App -> API : PATCH /reportes/{id}/estado
+activate API
+API -> BD : UPDATE reporte (estado = resolvido)\nINSERT reporte_historico\nUPDATE aviso ativo (arquivado_em)\n(mesma transação)
+API --> App : 200 detalhe sem aviso ativo
+deactivate API
+App --> Admin : reporte Resolvido
+deactivate App
+note over Residente, App : Na atualização seguinte do quadro, o aviso está no Histórico
+
+== Síncrono: fechar como duplicado ==
+Admin -> App : Marcar como duplicado
+activate App
+App -> API : POST /reportes/{id}/duplicado\n{original_id}
+activate API
+API -> BD : SELECT duplicado e original FOR UPDATE
+BD --> API : reportes
+API -> BD : SELECT aviso ativo do original
+BD --> API : aviso, ou nenhum
+alt original sem aviso ativo e duplicado visível
+  API -> BD : UPDATE aviso ativo (reporte_id = original)
+else original com aviso ativo, ou duplicado oculto
+  API -> BD : UPDATE aviso ativo (arquivado_em)
+end
+API -> BD : UPDATE duplicado (estado = resolvido)\nINSERT reporte_historico\n(mesma transação)
+API --> App : 200 detalhe sem aviso ativo
+deactivate API
+App --> Admin : reporte Resolvido, duplicado do original
+deactivate App
+@enduml

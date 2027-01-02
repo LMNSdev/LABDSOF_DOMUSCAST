@@ -8,8 +8,16 @@ from pydantic import (
     StrictBool,
     StringConstraints,
     field_validator,
+    model_validator,
 )
-from .models import AcaoHistorico, EstadoAta, EstadoReporte, EstadoSyncReuniao, OrigemAta
+from .models import (
+    AcaoHistorico,
+    EstadoAta,
+    EstadoReporte,
+    EstadoSyncReuniao,
+    OrigemAta,
+    PapelIdentidade,
+)
 
 MAX_FRACOES = 200
 
@@ -88,6 +96,31 @@ class IdentidadeResumo(BaseModel):
     id: int
     nome: str
     criado_em: datetime
+    papel: PapelIdentidade
+
+
+class PapelIdentidadeUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    papel: PapelIdentidade
+
+
+class IdentidadePapel(BaseModel):
+    id: int
+    nome: str
+    papel: PapelIdentidade
+
+
+class IdentidadeMe(IdentidadePapel):
+    fracao: str
+
+
+class NomeUpdate(BaseModel):
+    """US-21: o residente corrige o nome, com as regras da US-15."""
+
+    nome: NomeObrigatorio
+
+    model_config = {"extra": "forbid"}
 
 
 class ReporteCreate(BaseModel):
@@ -156,6 +189,8 @@ class ReporteDetalheOut(ReporteOut):
     historico: list[ReporteHistoricoOut]
     # US-22: só o administrador recebe a lista; o residente recebe sempre None.
     co_reporters: Optional[list[CoReporterOut]] = None
+    # US-14: só para o administrador, que com um aviso ativo não pode criar outro.
+    aviso_ativo_id: Optional[int] = None
 
 
 # --- US-22: marcar como duplicado ---
@@ -196,6 +231,17 @@ def _em_utc(value: datetime | None) -> datetime | None:
     if value is None or value.tzinfo:
         return value
     return value.replace(tzinfo=timezone.utc)
+
+
+# --- US-16: indicador de progresso do prédio ---
+
+
+class ProgressoOut(BaseModel):
+    """Só os dois totais do mês (`periodo` em `AAAA-MM`), sem ids, nomes nem frações."""
+
+    periodo: str
+    resolvidos: int
+    abertos: int
 
 
 # --- US-13: reuniões ---
@@ -246,16 +292,35 @@ class AvisoCreate(BaseModel):
 
     titulo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
     texto: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    # US-14: só num aviso de risco, os dois juntos. O máximo é o de um INTEGER do PostgreSQL.
+    reporte_id: Annotated[int, Field(ge=1, le=2_147_483_647)] | None = None
+    local: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    ] | None = None
+
+    @model_validator(mode="after")
+    def reporte_e_local_juntos(self):
+        if (self.reporte_id is None) != (self.local is None):
+            raise ValueError("Um aviso ligado a um reporte tem de ter reporte_id e local.")
+        return self
 
 
 class AvisoOut(BaseModel):
+    """US-06 e US-14. Nunca inclui o autor, os co-reporters nem a fração do reporte.
+
+    `local` só vem preenchido num aviso de risco. `reporte_id` é nulo para os residentes
+    enquanto o reporte está oculto (US-32). `reporte_resolvido` é falso num reporte
+    fechado como duplicado, porque o risco continua no original.
+    """
+
     id: int
     titulo: str
     texto: str
+    local: str | None
+    reporte_id: int | None
+    reporte_resolvido: bool
     publicado_em: datetime
     arquivado_em: datetime | None
-
-    model_config = {"from_attributes": True}
 
     @field_validator("publicado_em", "arquivado_em")
     @classmethod

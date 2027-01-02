@@ -58,7 +58,11 @@ def test_publicar_e_consultar_nos_dois_papeis(client, sessoes):
 
     assert resposta.status_code == 201
     aviso = resposta.json()
-    assert set(aviso) == {"id", "titulo", "texto", "publicado_em", "arquivado_em"}
+    assert set(aviso) == {
+        "id", "titulo", "texto", "local", "reporte_id", "reporte_resolvido", "publicado_em", "arquivado_em",
+    }
+    # Os campos da US-14 só vêm preenchidos num aviso ligado a um reporte.
+    assert (aviso["local"], aviso["reporte_id"], aviso["reporte_resolvido"]) == (None, None, False)
     assert (aviso["titulo"], aviso["texto"], aviso["arquivado_em"]) == ("Corte de água", TEXTO, None)
     publicado = datetime.fromisoformat(aviso["publicado_em"])
     assert abs(datetime.now(timezone.utc) - publicado) < timedelta(minutes=1)

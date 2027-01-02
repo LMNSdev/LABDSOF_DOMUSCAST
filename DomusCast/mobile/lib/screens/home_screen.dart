@@ -9,6 +9,7 @@ import '../local/queue_db.dart';
 import '../local/reportes_cache.dart';
 import '../local/reunioes_cache.dart';
 import '../services/api_service.dart';
+import '../services/preferencias.dart';
 import '../services/sessao_admin.dart';
 import '../services/sessao_residente.dart';
 import 'acesso_removido_screen.dart';
@@ -47,6 +48,9 @@ class HomeScreen extends StatefulWidget {
   /// Lista de reuniões guardada no telemóvel (US-28); o SQLite, se nula.
   final CacheReunioes? cacheReunioes;
 
+  /// Preferências deste telemóvel (US-16); o armazenamento seguro, se nulas.
+  final Preferencias? preferencias;
+
   const HomeScreen({
     super.key,
     required this.api,
@@ -58,6 +62,7 @@ class HomeScreen extends StatefulWidget {
     this.separadorInicial = Separador.reportes,
     this.lembretes,
     this.cacheReunioes,
+    this.preferencias,
   });
 
   @override
@@ -83,6 +88,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// O Reportes, o Reuniões e o envio da fila podem receber o 401 ao mesmo tempo.
   bool _removido = false;
+
+  /// US-21: a sessão do residente, com o nome corrigido.
+  late SessaoResidente? _sessaoResidente = widget.sessaoResidente;
 
   @override
   void initState() {
@@ -183,6 +191,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             fila: _fila,
             cache: _cacheReportes,
             onAcessoRemovido: widget.sessao == null ? _acessoRemovido : null,
+            onNomeAlterado: widget.sessaoResidente == null ? null : _nomeAlterado,
+            preferencias: widget.preferencias,
             ativo: _reportesAtivos,
           ),
         Separador.reunioes => ReunioesScreen(
@@ -235,6 +245,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// guardada é apagada. US-18: os itens por enviar desta identidade ficam
   /// recusados no telemóvel, o aviso diz quantos, e a lista de reportes guardada
   /// desta sessão é apagada.
+  /// US-21: o nome corrigido fica também guardado no telemóvel, para a próxima vez
+  /// que a app abrir sem rede.
+  Future<void> _nomeAlterado(String nome) async {
+    final atual = _sessaoResidente;
+    if (atual == null || atual.nome == nome) return;
+    final nova = SessaoResidente(credencial: atual.credencial, nome: nome, fracao: atual.fracao);
+    _sessaoResidente = nova;
+    try {
+      await (widget.storeResidente ?? SeguraSessaoResidenteStore()).guardar(nova);
+    } catch (_) {
+      // Fica o nome antigo no telemóvel; os Reportes voltam a lê-lo da API ao abrir.
+    }
+  }
+
   Future<void> _acessoRemovido() async {
     if (_removido) return;
     _removido = true;

@@ -7,6 +7,7 @@ import '../services/api_service.dart';
 import '../widgets/estado_badge.dart';
 import 'marcar_duplicado_screen.dart';
 import 'mudar_estado_screen.dart';
+import 'novo_aviso_screen.dart';
 import 'ocultar_reporte_screen.dart';
 
 class ReporteDetalheScreen extends StatefulWidget {
@@ -60,6 +61,9 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
 
   /// Os dados vêm da lista (US-18): sem histórico nem ações até a API responder.
   bool _daLista = false;
+
+  /// US-14: o que ficou por publicar no aviso de risco, para não se perder ao sair.
+  final _rascunhoAviso = RascunhoAviso();
 
   @override
   void initState() {
@@ -182,13 +186,18 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
     }
   }
 
-  /// Abre um ecrã de ação do administrador (US-05, US-22 ou US-32) e, se a API
-  /// confirmou, mostra logo o reporte devolvido e a [confirmacao]. Sem
-  /// confirmação, volta a carregar o detalhe.
+  /// Abre um ecrã de ação do administrador (US-05, US-14, US-22 ou US-32) e, se a
+  /// API confirmou, mostra logo o reporte devolvido e a [confirmacao]. Sem
+  /// confirmação, volta a carregar o detalhe. Se o ecrã não devolve um reporte,
+  /// [aplicar] diz como fica o reporte com o que foi devolvido.
   ///
   /// A confirmação aparece numa barra no fundo do ecrã: por baixo do histórico,
   /// uma foto podia deixá-la fora do ecrã e o TalkBack não a anunciava.
-  Future<void> _abrirAcao(Widget ecra, String confirmacao) async {
+  Future<void> _abrirAcao(
+    Widget ecra,
+    String confirmacao, {
+    Map<String, dynamic> Function(Map<String, dynamic> devolvido)? aplicar,
+  }) async {
     _timer?.cancel();
     _timer = null;
     _formularioAberto = true;
@@ -205,7 +214,7 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
       await _load();
       return;
     }
-    setState(() => _reporte = resultado);
+    setState(() => _reporte = aplicar == null ? resultado : aplicar(resultado));
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(confirmacao), duration: const Duration(seconds: 6)));
@@ -218,6 +227,7 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
       credencial: widget.credencial!,
       reporteId: widget.reporteId,
       estadoAtual: reporte['estado'] as String,
+      temAviso: reporte['aviso_ativo_id'] != null,
     ),
     'Alteração guardada. O histórico não pode ser editado.',
   );
@@ -232,6 +242,18 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
     'Reporte marcado como duplicado. O autor passou a co-reporter do original.',
   );
 
+  /// US-14: publicar um aviso de risco ligado a este reporte.
+  Future<void> _criarAviso() => _abrirAcao(
+    NovoAvisoScreen(
+      api: widget.api,
+      credencial: widget.credencial!,
+      rascunho: _rascunhoAviso,
+      reporteId: widget.reporteId,
+    ),
+    'Aviso publicado. Todos os residentes o podem ver em Avisos.',
+    aplicar: (aviso) => {...?_reporte, 'aviso_ativo_id': aviso['id']},
+  );
+
   /// US-32: ocultar ou repor, com o motivo.
   Future<void> _ocultar(bool ocultar) => _abrirAcao(
     OcultarReporteScreen(
@@ -239,6 +261,7 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
       credencial: widget.credencial!,
       reporteId: widget.reporteId,
       ocultar: ocultar,
+      temAviso: _reporte?['aviso_ativo_id'] != null,
     ),
     ocultar
         ? 'Reporte ocultado. Os residentes deixaram de o ver.'
@@ -362,6 +385,10 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
                     children: [
                       EstadoBadge(r['estado'] as String?, tamanho: 14),
                       if (oculto) const OcultoBadge(tamanho: 14),
+                      // US-14: no topo, porque o histórico pode empurrar o resto para
+                      // fora do ecrã. A API só o indica ao administrador.
+                      if (r['aviso_ativo_id'] != null)
+                        const RiscoBadge(texto: 'Com aviso de risco', tamanho: 14),
                     ],
                   ),
                 ),
@@ -476,8 +503,26 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
                     nota: item['nota'] as String?,
                   ),
                 if (acoesAdmin) ...[
-                  // US-32: em qualquer estado, também num reporte Resolvido.
                   const SizedBox(height: 16),
+                  // US-14: um aviso ativo por reporte, e só por resolver e visível.
+                  if (r['aviso_ativo_id'] != null) ...[
+                    Text(
+                      oculto
+                          ? 'Há um aviso de risco ativo. Os residentes continuam a vê-lo em '
+                                'Avisos, sem o número do reporte.'
+                          : 'Há um aviso de risco ativo. É arquivado quando o reporte for '
+                                'resolvido.',
+                    ),
+                    const SizedBox(height: 12),
+                  ] else if (!oculto && proximoEstado(r['estado'] as String?) != null) ...[
+                    OutlinedButton(
+                      onPressed: _criarAviso,
+                      style: _estiloSecundario,
+                      child: const Text('Criar aviso de risco'),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  // US-32: em qualquer estado, também num reporte Resolvido.
                   OutlinedButton(
                     onPressed: () => _ocultar(!oculto),
                     style: _estiloSecundario,

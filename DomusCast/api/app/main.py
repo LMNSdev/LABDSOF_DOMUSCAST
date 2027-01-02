@@ -14,7 +14,18 @@ from .database import get_db
 from .erros import ErroApi, indisponivel, tratar_erro_api
 from .limite_corpo import LimiteCorpo
 from .observabilidade import configurar_logs, log, middleware_observabilidade
-from .routers import atas, avisos, condominios, feed_ical, fracoes, identidades, qr, reportes, reunioes
+from .routers import (
+    atas,
+    avisos,
+    condominios,
+    feed_ical,
+    fracoes,
+    identidades,
+    progresso,
+    qr,
+    reportes,
+    reunioes,
+)
 
 
 @asynccontextmanager
@@ -117,6 +128,7 @@ app.include_router(qr.router, prefix="/qr", tags=["qr"])
 app.include_router(reunioes.router, prefix="/reunioes", tags=["reunioes"])
 app.include_router(atas.router, prefix="/reunioes", tags=["atas"])
 app.include_router(avisos.router, prefix="/avisos", tags=["avisos"])
+app.include_router(progresso.router, prefix="/progresso", tags=["progresso"])
 
 
 @app.get("/health", tags=["infra"])
