@@ -1,0 +1,38 @@
+@startuml
+title T-03: sem rede, a fila local envia tudo uma vez
+autonumber
+actor Residente
+participant App
+queue "Fila local\n(SQLite no telemóvel)" as Fila
+participant API
+database PostgreSQL as BD
+
+== Síncrono: reportar sem rede ==
+Residente -> App : Reportar avaria (modo de avião)
+activate App
+App ->> Fila : guardar reporte pendente\ncom a Idempotency-Key
+App --> Residente : "Por enviar"
+deactivate App
+
+== Assíncrono: a app tenta de 30 em 30 s, ao voltar à app e a cada item novo ==
+loop enquanto houver itens pendentes
+  App -> Fila : itens pendentes, pela ordem de criação
+  activate App
+  alt sem rede (ou timeout, 5xx, 408, 429)
+    App -> App : falha transitória: parar este tipo;\no item mantém a vez
+  else com rede
+    App -> API : POST /reportes (Idempotency-Key)
+    activate API
+    API -> BD : procurar a chave do autor
+    alt chave nova
+      API -> BD : INSERT reporte
+      API --> App : 201 reporte
+    else já gravado (a resposta anterior perdeu-se)
+      API --> App : 200 o mesmo reporte
+    end
+    deactivate API
+    App -> Fila : tirar o item da fila
+  end
+  deactivate App
+end
+@enduml

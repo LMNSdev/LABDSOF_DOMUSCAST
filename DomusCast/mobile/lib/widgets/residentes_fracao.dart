@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../services/sessao_admin.dart';
 
-/// US-23: residentes ativos da fração, com remover quem saiu.
+/// US-23/US-33: residentes ativos da fração, remoção e papel de comissão.
 ///
 /// Remover apaga o nome, tira o acesso ao telemóvel dessa pessoa e deixa os
 /// reportes como "Residente removido". Pede sempre confirmação.
@@ -32,6 +32,7 @@ String _dia(String iso) {
 
 class _ResidentesFracaoState extends State<ResidentesFracao> {
   List<Map<String, dynamic>> _residentes = [];
+  final Set<int> _aAlterar = {};
   bool _aCarregar = true;
   String? _erro;
 
@@ -66,6 +67,43 @@ class _ResidentesFracaoState extends State<ResidentesFracao> {
   void _mensagem(String texto) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(texto)));
+  }
+
+  Future<void> _alterarPapel(Map<String, dynamic> residente) async {
+    final id = residente['id'] as int;
+    if (_aAlterar.contains(id)) return;
+    final nome = residente['nome'] as String;
+    final dar = residente['papel'] != 'comissao';
+    setState(() => _aAlterar.add(id));
+    try {
+      final atualizado = await widget.api.alterarPapelIdentidade(
+        id,
+        dar ? 'comissao' : 'residente',
+        widget.sessao.credencial,
+      );
+      if (!mounted) return;
+      setState(() {
+        final indice = _residentes.indexWhere((r) => r['id'] == id);
+        if (indice != -1) {
+          _residentes[indice] = {..._residentes[indice], ...atualizado};
+        }
+      });
+      _mensagem(dar
+          ? '$nome passou a ter acesso de comissão.'
+          : '$nome deixou de ter acesso de comissão.');
+    } on ApiException catch (e) {
+      _mensagem(e.statusCode == 404
+          ? 'Esta pessoa já não tem acesso.'
+          : 'Não foi possível alterar o papel. Tente novamente.');
+      if (e.statusCode == 404 && mounted) await _carregar();
+    } catch (_) {
+      // A API pode ter gravado o papel e só a resposta se ter perdido: a app não
+      // diz que nada mudou e volta a ler o papel de cada residente.
+      _mensagem('Sem ligação. A alteração não foi confirmada: veja o papel na lista.');
+      if (mounted) await _carregar();
+    } finally {
+      if (mounted) setState(() => _aAlterar.remove(id));
+    }
   }
 
   Future<void> _remover(Map<String, dynamic> residente) async {
@@ -139,20 +177,59 @@ class _ResidentesFracaoState extends State<ResidentesFracao> {
         margin: EdgeInsets.zero,
         child: Column(children: [
           for (final r in _residentes)
-            ListTile(
-              title: Text(
-                r['nome'] as String,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              subtitle: Text('entrou a ${_dia(r['criado_em'] as String)}'),
-              // A etiqueta vai no texto: um Semantics com excludeSemantics tirava
-              // ao botão a ação de toque e o TalkBack não o conseguia ativar.
-              trailing: TextButton(
-                onPressed: () => _remover(r),
-                style: TextButton.styleFrom(foregroundColor: scheme.error),
-                child: Text('Remover', semanticsLabel: 'Remover ${r['nome']}'),
-              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ListTile(
+                  title: Text(r['nome'] as String,
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: r['papel'] == 'comissao'
+                      ? Wrap(
+                          spacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text('entrou a ${_dia(r['criado_em'] as String)}'),
+                            const Chip(
+                              label: Text('Comissão'),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ],
+                        )
+                      : Text('entrou a ${_dia(r['criado_em'] as String)}'),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: _aAlterar.contains(r['id'])
+                            ? null
+                            : () => _alterarPapel(r),
+                        child: Text(
+                          r['papel'] == 'comissao'
+                              ? 'Retirar acesso de comissão'
+                              : 'Dar acesso de comissão',
+                          semanticsLabel: r['papel'] == 'comissao'
+                              ? 'Retirar acesso de comissão a ${r['nome']}'
+                              : 'Dar acesso de comissão a ${r['nome']}',
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => _remover(r),
+                        style: TextButton.styleFrom(foregroundColor: scheme.error),
+                        child: Text('Remover', semanticsLabel: 'Remover ${r['nome']}'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: Text('A comissão só consulta o relatório de reportes.'),
+          ),
         ]),
       );
     }
