@@ -339,13 +339,15 @@ class ApiService {
 
   // --- US-23: remover identidade ---------------------------------------------
 
-  /// Lista `{id, nome, criado_em}` dos residentes ativos da fração (administrador).
+  /// Lista `{id, nome, criado_em, papel}` dos residentes ativos da fração.
   Future<List<Map<String, dynamic>>> getIdentidadesFracao(
       int fracaoId, String credencial) async {
-    final r = await _client.get(
-      Uri.parse('$baseUrl/fracoes/$fracaoId/identidades'),
-      headers: _auth(credencial),
-    );
+    final r = await _client
+        .get(
+          Uri.parse('$baseUrl/fracoes/$fracaoId/identidades'),
+          headers: _auth(credencial),
+        )
+        .timeout(timeoutIdentidades);
     return (_corpo(r, 200) as List<dynamic>).cast<Map<String, dynamic>>();
   }
 
@@ -356,6 +358,31 @@ class ApiService {
       headers: _auth(credencial),
     );
     if (r.statusCode != 204) throw _apiException(r);
+  }
+
+  /// Tempo máximo à espera das rotas das identidades e do papel (US-33).
+  static const timeoutIdentidades = Duration(seconds: 15);
+
+  /// US-33: atribui ou retira o papel de comissão (administrador).
+  /// Sem resposta, a alteração pode ter sido feita: quem chama volta a ler a lista.
+  Future<Map<String, dynamic>> alterarPapelIdentidade(
+      int identidadeId, String papel, String credencial) async {
+    final r = await _client
+        .put(
+          Uri.parse('$baseUrl/identidades/$identidadeId/papel'),
+          headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+          body: jsonEncode({'papel': papel}),
+        )
+        .timeout(timeoutIdentidades);
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
+  /// Identidade e papel atuais, sempre obtidos do servidor.
+  Future<Map<String, dynamic>> getIdentidadeMe(String credencial) async {
+    final r = await _client
+        .get(Uri.parse('$baseUrl/identidades/me'), headers: _auth(credencial))
+        .timeout(timeoutIdentidades);
+    return _corpo(r, 200) as Map<String, dynamic>;
   }
 
   // --- US-13: reuniões -------------------------------------------------------

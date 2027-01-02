@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from .. import feed_ical, models, rate_limit, schemas
 from ..database import get_db
 from ..erros import ErroApi
-from ..security import admin_do_pedido, gerar_token, hash_token
+from ..security import admin_do_pedido, gerar_token, hash_token, residente_atual
 
 router = APIRouter()
 
@@ -25,6 +25,51 @@ JANELA_S = 3600
 TENTATIVAS_POR_QR = 30
 TOKENS_INVALIDOS_POR_IP = 20
 MENSAGEM_NOME_DUPLICADO = "Já existe alguém com este nome na sua fração."
+
+
+@router.get("/me", response_model=schemas.IdentidadeMe)
+def identidade_atual(
+    identidade: Annotated[models.Identidade, Depends(residente_atual)],
+):
+    return schemas.IdentidadeMe(
+        id=identidade.id,
+        nome=identidade.nome,
+        fracao=identidade.fracao.designacao,
+        papel=identidade.papel,
+    )
+
+
+@router.put("/{identidade_id}/papel", response_model=schemas.IdentidadePapel)
+def alterar_papel(
+    identidade_id: int,
+    dados: schemas.PapelIdentidadeUpdate,
+    admin: Annotated[models.Administrador, Depends(admin_do_pedido)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Dá ou retira o papel de comissão; 404 se não existir, já foi removida ou é de
+    outro condomínio (não revela qual).
+
+    Um só UPDATE condicional, como em `remover_identidade`: se a identidade for
+    removida em simultâneo, o papel não é gravado e a resposta é 404.
+    """
+    do_condominio = db.query(models.Fracao.id).filter(
+        models.Fracao.condominio_id == admin.condominio_id
+    )
+    n = (
+        db.query(models.Identidade)
+        .filter(
+            models.Identidade.id == identidade_id,
+            models.Identidade.removida_em.is_(None),
+            models.Identidade.fracao_id.in_(do_condominio),
+        )
+        .update({"papel": dados.papel}, synchronize_session=False)
+    )
+    if n == 0:
+        raise HTTPException(status_code=404, detail="Identidade não encontrada.")
+    # Lido antes do commit: a linha ainda está bloqueada e o nome não pode ser apagado.
+    nome = db.query(models.Identidade.nome).filter(models.Identidade.id == identidade_id).scalar()
+    db.commit()
+    return schemas.IdentidadePapel(id=identidade_id, nome=nome, papel=dados.papel)
 
 
 def normalizar_nome(nome: str) -> str:
