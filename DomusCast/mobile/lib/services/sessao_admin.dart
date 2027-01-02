@@ -40,6 +40,9 @@ class SessaoAdmin {
 abstract class SessaoAdminStore {
   Future<SessaoAdmin?> ler();
   Future<void> guardar(SessaoAdmin sessao);
+
+  /// Apaga a credencial, quando o administrador foi removido (US-30).
+  Future<void> apagar();
 }
 
 /// Guarda a credencial no armazenamento seguro do sistema (Android Keystore).
@@ -65,6 +68,9 @@ class SeguraSessaoAdminStore implements SessaoAdminStore {
   @override
   Future<void> guardar(SessaoAdmin sessao) =>
       _storage.write(key: _chave, value: jsonEncode(sessao.toJson()));
+
+  @override
+  Future<void> apagar() => _storage.delete(key: _chave);
 }
 
 /// Usado nos testes.
@@ -78,4 +84,7 @@ class MemoriaSessaoAdminStore implements SessaoAdminStore {
 
   @override
   Future<void> guardar(SessaoAdmin sessao) async => _sessao = sessao;
+
+  @override
+  Future<void> apagar() async => _sessao = null;
 }

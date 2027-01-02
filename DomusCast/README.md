@@ -116,6 +116,7 @@ Com a stack a correr, o dashboard abre em http://localhost:3000, sem login e só
 | `GET  /condominios/{id}/administradores` | Listar os administradores do condomínio (administrador, US-19) |
 | `POST /condominios/{id}/convites-admin` | Gerar um código de convite para outro administrador (US-19) |
 | `POST /administradores` | Entrar como administrador com o código de convite (US-19) |
+| `DELETE /administradores/{id}` | Remover um administrador, também o próprio, exceto o último (US-30) |
 | `POST /reunioes/{id}/ata/audio` | Enviar áudio para transcrição assíncrona (administrador; MP3, M4A ou WAV até 200 MB) |
 | `POST /reunioes/{id}/ata/repetir` | Repetir uma transcrição falhada com o áudio já guardado, sem novo upload |
 | `GET /reunioes/{id}/ata` | Consultar a ata: o administrador vê o estado, a transcrição e o rascunho; o residente só recebe a ata aprovada (US-24) |
@@ -383,6 +384,7 @@ docs/                              ← Documentação do projeto (Sprint A, back
 | `GET /condominios/{id}/administradores` | US-19: administradores ativos `{id, nome, criado_em, eu}`; `eu` marca quem fez o pedido; 401 sem credencial, 403 residente, 404 outro condomínio |
 | `POST /condominios/{id}/convites-admin` | US-19: gera um código de convite de 8 caracteres (sem 0/O nem 1/I/L), válido 48 h e de uso único; devolve `{codigo, expira_em}` uma só vez (só o hash fica em `convite_admin`); 401, 403 residente, 404 outro condomínio, 409 `limite_administradores` com 5 administradores |
 | `POST /administradores` | US-19: `{codigo, nome}` cria o administrador do condomínio do convite e devolve `{id, nome, condominio_id, condominio_nome, credencial}`; 404 `convite_invalido` igual para código errado, expirado ou usado; 409 `limite_administradores`; 422; 429 à 21.ª tentativa falhada por hora por IP. O convite é gasto num `UPDATE` condicional |
+| `DELETE /administradores/{id}` | US-30: remove um administrador do mesmo condomínio, também o próprio; preenche `removido_em` e `removido_por` (migração `0013`) e devolve 204; a credencial removida recebe 401 em qualquer pedido; 401, 403 residente, 404 já removido ou de outro condomínio, 409 `ultimo_administrador` (bloqueia a linha do condomínio antes de contar), 503 |
 | `PUT /identidades/{id}/papel` | US-33: administrador atribui ou retira comissão com `{papel: "comissao"\|"residente"}`; devolve `{id, nome, papel}`; 401 sem credencial, 403 residente, 404 identidade removida ou de outro condomínio, 422 papel inválido |
 | `GET /identidades/me` | US-33: residente autenticado obtém `{id, nome, fracao, papel}`; 401 sem credencial válida |
 | `GET /condominios/{id}/calendario` | US-29: `{url}`, o link do feed iCal com o token, para o administrador e os residentes do condomínio; 401 sem credencial, 404 outro condomínio |

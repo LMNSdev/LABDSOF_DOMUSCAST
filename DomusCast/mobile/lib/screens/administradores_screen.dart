@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../local/envio_fila.dart';
+import '../local/queue_db.dart';
 import '../services/api_service.dart';
 import '../services/sessao_admin.dart';
 
@@ -26,11 +28,30 @@ String formatarValidade(String iso) {
 
 /// US-19: Condomínio > Administradores. Lista quem gere o condomínio e gera
 /// o código de convite para outro administrador.
+///
+/// US-30: cada administrador tem "Remover", com confirmação; o último não pode
+/// ser removido.
 class AdministradoresScreen extends StatefulWidget {
   final ApiService api;
   final SessaoAdmin sessao;
 
-  const AdministradoresScreen({super.key, required this.api, required this.sessao});
+  /// A credencial deste telemóvel deixou de ser aceite (401).
+  final VoidCallback? onAcessoRemovido;
+
+  /// Este administrador removeu-se a si próprio.
+  final VoidCallback? onSaiu;
+
+  /// A fila local, para "Sair da gestão" avisar quantos itens por enviar se perdem.
+  final FilaLocal? fila;
+
+  const AdministradoresScreen({
+    super.key,
+    required this.api,
+    required this.sessao,
+    this.onAcessoRemovido,
+    this.onSaiu,
+    this.fila,
+  });
 
   @override
   State<AdministradoresScreen> createState() => _AdministradoresScreenState();
@@ -48,10 +69,10 @@ class _AdministradoresScreenState extends State<AdministradoresScreen> {
     _carregar();
   }
 
-  Future<void> _carregar() async {
+  Future<void> _carregar({bool manterErro = false}) async {
     setState(() {
       _aCarregar = true;
-      _erro = null;
+      if (!manterErro) _erro = null;
     });
     try {
       final admins = await widget.api
@@ -61,12 +82,137 @@ class _AdministradoresScreenState extends State<AdministradoresScreen> {
         _admins = admins;
         _aCarregar = false;
       });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 401 && widget.onAcessoRemovido != null) {
+        widget.onAcessoRemovido!();
+        return;
+      }
+      setState(() {
+        _aCarregar = false;
+        _erro = 'Não foi possível carregar os administradores. Verifique a ligação.';
+      });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _aCarregar = false;
         _erro = 'Não foi possível carregar os administradores. Verifique a ligação.';
       });
+    }
+  }
+
+  /// US-30: confirmação em baixo do ecrã, como no wireframe.
+  Future<bool> _confirmar(Map<String, dynamic> admin) async {
+    final eu = admin['eu'] == true;
+    final nome = admin['nome'] as String;
+    final porEnviar = eu ? await _porEnviar() : 0;
+    if (!mounted) return false;
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        final scheme = Theme.of(ctx).colorScheme;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    eu ? 'Sair da gestão?' : 'Remover $nome?',
+                    style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  eu
+                      ? 'Vai sair da gestão deste condomínio. Este telemóvel perde '
+                          'de imediato o acesso de gestão. Esta ação não se desfaz.'
+                      : 'Perde de imediato o acesso de gestão. Esta ação não se desfaz.',
+                  style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
+                ),
+                if (porEnviar > 0) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    porEnviar == 1
+                        ? 'Tem 1 item por enviar (reunião ou gravação). Se sair, perde-se.'
+                        : 'Tem $porEnviar itens por enviar (reuniões ou gravações). '
+                            'Se sair, perdem-se.',
+                    style: TextStyle(color: scheme.error, height: 1.4),
+                  ),
+                ],
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: scheme.error,
+                    foregroundColor: scheme.onError,
+                  ),
+                  child: Text(eu ? 'Sair da gestão' : 'Remover'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancelar'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    return ok == true;
+  }
+
+  /// Itens na fila desta sessão: depois de sair, já não podem ser enviados.
+  Future<int> _porEnviar() async {
+    final fila = widget.fila;
+    if (fila == null) return 0;
+    final autor = SessaoEnvio(credencial: widget.sessao.credencial, administrador: true).autor;
+    try {
+      return (await fila.itens()).where((i) => i.autor == autor).length;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Future<void> _remover(Map<String, dynamic> admin) async {
+    if (!await _confirmar(admin) || !mounted) return;
+    final eu = admin['eu'] == true;
+    setState(() => _erro = null);
+    try {
+      await widget.api.removerAdministrador(admin['id'] as int, widget.sessao.credencial);
+      if (!mounted) return;
+      if (eu) {
+        widget.onSaiu?.call();
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${admin['nome']} já não tem acesso de gestão.')),
+      );
+      await _carregar();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 401 && widget.onAcessoRemovido != null) {
+        widget.onAcessoRemovido!();
+        return;
+      }
+      setState(() => _erro = switch (e.statusCode) {
+            409 => 'Não pode remover o último administrador do condomínio.',
+            404 => 'Este administrador já tinha sido removido.',
+            _ => 'Não foi possível remover. Tente novamente.',
+          });
+      if (e.statusCode == 404) await _carregar(manterErro: true);
+    } catch (_) {
+      if (!mounted) return;
+      // A API pode ter removido antes de a ligação cair: a lista mostra o que ficou.
+      setState(() => _erro = 'Sem ligação. Não foi possível confirmar a remoção.');
+      await _carregar(manterErro: true);
     }
   }
 
@@ -143,6 +289,16 @@ class _AdministradoresScreenState extends State<AdministradoresScreen> {
                     subtitle: Text(
                       'Desde ${_data(a['criado_em'] as String)}'
                       '${a['eu'] == true ? ' (você)' : ''}',
+                    ),
+                    trailing: TextButton(
+                      onPressed: () => _remover(a),
+                      style: TextButton.styleFrom(foregroundColor: scheme.error),
+                      child: Text(
+                        'Remover',
+                        semanticsLabel: a['eu'] == true
+                            ? 'Sair da gestão, remover-me'
+                            : 'Remover ${a['nome']}',
+                      ),
                     ),
                   ),
                 ),

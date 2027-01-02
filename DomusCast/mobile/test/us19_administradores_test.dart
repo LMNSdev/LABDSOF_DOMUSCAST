@@ -83,6 +83,9 @@ class _StoreQueFalha implements SessaoAdminStore {
 
   @override
   Future<void> guardar(SessaoAdmin sessao) => Future.error(Exception('keystore'));
+
+  @override
+  Future<void> apagar() async {}
 }
 
 void main() {

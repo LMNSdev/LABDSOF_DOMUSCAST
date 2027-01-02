@@ -388,10 +388,13 @@ void main() {
     });
 
     testWidgets('o administrador com 401 não vê o ecrã de residente removido', (tester) async {
-      await tester.pumpWidget(MaterialApp(home: HomeScreen(api: removida(), sessao: _sessao)));
+      // US-30: vê o aviso de administrador removido.
+      await tester.pumpWidget(MaterialApp(
+          home: HomeScreen(
+              api: removida(), sessao: _sessao, storeAdmin: MemoriaSessaoAdminStore(_sessao))));
       await tester.pumpAndSettle();
       expect(find.text('O seu acesso foi removido'), findsNothing);
-      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.text('O seu acesso de administrador foi removido'), findsOneWidget);
     });
   });
 }

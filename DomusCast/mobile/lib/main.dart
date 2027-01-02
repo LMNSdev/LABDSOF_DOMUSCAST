@@ -12,7 +12,9 @@ void main() {
   // US-27: se a app abriu por um lembrete, o ecrã principal mostra as reuniões.
   // Sem notificações no telemóvel, a app funciona na mesma.
   unawaited(PluginLembretes.iniciar().catchError((Object _) {}));
-  runApp(DomusCastApp(links: AppLinks().uriLinkStream));
+  // Broadcast: o ecrã inicial pode voltar a ser criado e a ouvir os links (US-30).
+  linksDaApp = AppLinks().uriLinkStream.asBroadcastStream();
+  runApp(DomusCastApp(links: linksDaApp));
 }
 
 class DomusCastApp extends StatelessWidget {

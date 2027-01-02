@@ -13,6 +13,7 @@ import '../services/preferencias.dart';
 import '../services/sessao_admin.dart';
 import '../services/sessao_residente.dart';
 import 'acesso_removido_screen.dart';
+import 'admin_removido_screen.dart';
 import 'avisos_screen.dart';
 import 'condominio_screen.dart';
 import 'entrar_convite_screen.dart';
@@ -49,7 +50,8 @@ class HomeScreen extends StatefulWidget {
   /// Lista de reuniões guardada no telemóvel (US-28); o SQLite, se nula.
   final CacheReunioes? cacheReunioes;
 
-  /// Onde fica a sessão de administrador de quem usar um convite (US-19).
+  /// Onde fica a sessão de administrador: a de quem usar um convite (US-19) e a
+  /// que é apagada quando o administrador é removido (US-30).
   final SessaoAdminStore? storeAdmin;
 
   /// Preferências deste telemóvel (US-16); o armazenamento seguro, se nulas.
@@ -126,7 +128,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final resultado = await envio.enviar();
     if (!mounted) return;
     if (resultado.acessoRemovido) {
-      if (widget.sessao == null) await _acessoRemovido();
+      if (widget.sessao == null) {
+        await _acessoRemovido();
+      } else {
+        await _adminRemovido();
+      }
       return;
     }
     bool pendentes;
@@ -195,7 +201,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             podeMudarEstado: widget.sessao != null,
             fila: _fila,
             cache: _cacheReportes,
-            onAcessoRemovido: widget.sessao == null ? _acessoRemovido : null,
+            onAcessoRemovido: widget.sessao == null ? _acessoRemovido : _adminRemovido,
             onNomeAlterado: widget.sessaoResidente == null ? null : _nomeAlterado,
             preferencias: widget.preferencias,
             ativo: _reportesAtivos,
@@ -209,17 +215,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             fila: _fila,
             cache: _cacheReunioes,
             lembretes: _lembretes,
-            onAcessoRemovido: widget.sessao == null ? _acessoRemovido : null,
+            onAcessoRemovido: widget.sessao == null ? _acessoRemovido : _adminRemovido,
             ativo: _reunioesAtivas,
           ),
         Separador.avisos => AvisosScreen(
             api: widget.api,
             credencial: widget.sessao?.credencial ?? widget.sessaoResidente?.credencial,
             podeGerir: widget.sessao != null,
-            onAcessoRemovido: widget.sessao == null ? _acessoRemovido : null,
+            onAcessoRemovido: widget.sessao == null ? _acessoRemovido : _adminRemovido,
             ativo: _avisosAtivos,
           ),
-        Separador.condominio => CondominioScreen(api: widget.api, sessao: widget.sessao!),
+        Separador.condominio => CondominioScreen(
+            api: widget.api,
+            sessao: widget.sessao!,
+            onAcessoRemovido: _adminRemovido,
+            onSaiu: () => _adminRemovido(saiu: true),
+            fila: _fila,
+          ),
       };
 
   NavigationDestination _destino(Separador s) => switch (s) {
@@ -289,6 +301,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
       MaterialPageRoute(
         builder: (_) => AcessoRemovidoScreen(api: widget.api, store: store, itensGuardados: itens),
+      ),
+      (_) => false,
+    );
+  }
+
+  /// US-30: outro administrador removeu este (401), ou foi ele que saiu da gestão
+  /// ([saiu]). Apaga a credencial e mostra o aviso em vez da app. A lista guardada
+  /// é apagada e os itens por enviar desta sessão também, com as cópias dos
+  /// áudios (até 200 MB): nenhuma outra sessão os pode enviar. O aviso diz quantos.
+  Future<void> _adminRemovido({bool saiu = false}) async {
+    if (_removido) return;
+    _removido = true;
+    _novaTentativa?.cancel();
+    await (widget.storeAdmin ?? SeguraSessaoAdminStore()).apagar();
+    final sessao = _sessaoEnvio;
+    var itens = 0;
+    if (sessao != null) {
+      unawaited(_cacheReportes.apagarSessao(sessao.autor));
+      try {
+        for (final item in await _fila.itens()) {
+          if (item.autor != sessao.autor) continue;
+          itens++;
+          await descartar(_fila, item);
+        }
+      } catch (_) {
+        // Sem armazenamento local: não há fila a apagar.
+      }
+    }
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (_) => AdminRemovidoScreen(api: widget.api, saiu: saiu, itensApagados: itens),
       ),
       (_) => false,
     );
