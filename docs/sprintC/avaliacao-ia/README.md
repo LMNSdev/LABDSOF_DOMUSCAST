@@ -1,6 +1,6 @@
 # T-01 — Conjunto de avaliação da IA
 
-Este conjunto prepara a [avaliação de 7.4](../../sprintA/sprintA.md#74-abordagem-de-avaliação) e a [T-02](../backlog.md). Os dez guiões descrevem assembleias **inteiramente fictícias** em português europeu. Os ficheiros em `referencias/` são moldes, **não são atas de referência concluídas**. À data de criação, não existem aqui gravações da equipa nem transcrições manuais. Não se devem usar saídas de modelos para preencher as referências.
+Este conjunto prepara a [avaliação de 7.4](../../sprintA/sprintA.md#74-abordagem-de-avaliação) e a [T-02](../backlog.md). Os dez guiões descrevem assembleias **inteiramente fictícias** em português europeu. Os ficheiros em `referencias/` são moldes, **não são atas de referência concluídas**. O utilizador escolheu os [dez áudios TTS](ensaios_tts/README.md) como conjunto de teste e declarou tê-los revisto antes de consultar as saídas da IA. Não existem aqui gravações da equipa nem transcrições manuais. Não se devem usar saídas de modelos para preencher as referências.
 
 ## Inventário
 
@@ -54,6 +54,6 @@ O texto do guião serve para preparar a reunião, mas **não valida** um excerto
 
 ## Estado da entrega
 
-Os guiões e os moldes estão prontos para a equipa gravar. A T-01 só cumpre todos os critérios da [issue #141](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/issues/141) depois de existirem dez gravações de 10–15 minutos, as dez referências anotadas e a revisão cruzada. A execução dos modelos e o relatório de métricas pertencem à T-02.
+Os guiões e os moldes estão preparados. O conjunto TTS tem dez áudios de 10–15 minutos e revisão prévia declarada pelo utilizador, sendo adequado ao ensaio técnico escolhido. A T-01 só cumpre todos os critérios originais da [issue #141](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/issues/141) depois de existirem dez gravações da equipa, as dez referências anotadas manualmente e a revisão cruzada documentada. A execução dos modelos e o relatório de métricas pertencem à T-02.
 
-Há também [dez áudios TTS de ensaio](ensaios_tts/README.md). São auxiliares para testar o percurso técnico; a sua voz artificial, transcrição fonte e ausência de revisão humana impedem que substituam o conjunto formal da T-01.
+A revisão declarada do material de entrada não substitui a avaliação posterior dos rascunhos gerados. O [manifesto TTS](ensaios_tts/manifesto.json) e os textos fonte preservam a origem e os hashes deste conjunto.

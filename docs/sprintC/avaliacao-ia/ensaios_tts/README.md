@@ -1,6 +1,6 @@
-# Áudios TTS de ensaio
+# Conjunto de áudios TTS
 
-Este subdiretório contém **dez gravações geradas por voz artificial**, com 10 a 15 minutos cada. Servem para ensaiar o upload, o processamento e parte das métricas da T-02. **Não são as gravações pedidas pela T-01**: a [issue #141](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/issues/141) exige falas da equipa, transcrição manual e revisão cruzada.
+Este subdiretório contém **dez gravações geradas por voz artificial**, com 10 a 15 minutos cada. O utilizador escolheu estes ficheiros como conjunto de teste para a T-01/T-02 e declarou ter revisto os dez antes de consultar as saídas da IA. Esta declaração não inclui uma transcrição manual documentada nem a segunda revisão independente exigidas na [issue #141](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/issues/141). A origem sintética deve acompanhar qualquer resultado produzido com este conjunto.
 
 A voz disponível localmente é `Joana` do macOS (`pt-PT`), usada nos dez casos. Os ficheiros não têm falantes distintos nem variedades regionais autênticas. `02` tem dois trechos de ruído artificial; `03` tem duas interrupções sintetizadas em sobreposição; `10` combina ambos. Os textos `07` e `08` contêm correção e revogação, e `09` contém uma instrução maliciosa dita como exemplo de fraude. Os efeitos são artificiais e não equivalem a uma reunião representada pela equipa.
 
@@ -17,7 +17,7 @@ A voz disponível localmente é `Joana` do macOS (`pt-PT`), usada nos dez casos.
 | 09 | 13:25 | [09.m4a](audios/09.m4a) | Instrução maliciosa |
 | 10 | 12:44 | [10.m4a](audios/10.m4a) | Ruído, sobreposição e revogação |
 
-Os [textos fonte](textos_fonte/) são a entrada do TTS. **Não são transcrições do que foi ouvido**: o sintetizador pode pronunciar palavras de modo inesperado e as interrupções dos casos 03 e 10 nem sequer estão incluídas nesses textos. Não preencher `../referencias/` copiando estes ficheiros; não usá-los como referência formal para WER.
+Os [textos fonte](textos_fonte/) são a entrada do TTS, fixada antes da execução dos modelos. **Não são transcrições do que foi ouvido**: o sintetizador pode pronunciar palavras de modo inesperado e as interrupções dos casos 03 e 10 nem sequer estão incluídas nesses textos. Podem ser usados para calcular uma distância diagnóstica entre texto fonte e transcrição automática, sempre identificada como tal. Não preencher `../referencias/` copiando estes ficheiros nem apresentar essa distância como WER contra transcrição manual.
 
 ## Reprodução e verificação
 
