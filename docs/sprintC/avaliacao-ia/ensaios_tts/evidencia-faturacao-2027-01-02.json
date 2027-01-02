@@ -21,5 +21,5 @@
   "chamadas_compativeis_com_contagem": "Dez áudios TTS (10 transcrições e 10 rascunhos), ensaio TTS de 60 minutos (4 transcrições e 1 rascunho) e excerto externo de 12 minutos (1 transcrição)",
   "custo_individual_por_caso_usd": null,
   "limite_superior_media_dez_atas_usd": 0.091,
-  "nota": "No mesmo dia e com a mesma chave, Usage mostra 15 transcrições e 11 gerações. A linha de US$ 0,91 para gpt-transcribe agrega essas transcrições; não corresponde comprovadamente a uma única gravação. Pode incluir outra atividade não identificada. O limite superior assume custos não negativos e que todas as chamadas do conjunto estão incluídas no intervalo do painel. O painel não mostra custo individual por ata. A chave anterior devolveu 401 expired_secret_key; após substituição, as consultas à API de custos e utilização devolveram 403 por falta de api.usage.read em 2027-01-02."
+  "nota": "No mesmo dia e com a mesma chave, Usage mostra 15 transcrições e 11 gerações. A linha de US$ 0,91 para gpt-transcribe agrega essas transcrições; não corresponde comprovadamente a uma única gravação. Pode incluir outra atividade não identificada. O limite superior assume custos não negativos e que todas as chamadas do conjunto estão incluídas no intervalo do painel. O painel não mostra custo individual por ata."
 }
