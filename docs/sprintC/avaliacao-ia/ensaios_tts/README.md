@@ -31,6 +31,8 @@ A [auditoria assistida por decisão](auditoria-assistente-2027-01-02.json) compa
 
 O utilizador declarou ter revisto os dez áudios antes de consultar as saídas da IA. Não comunicou tempos ativos e não há avaliação documentada dos rascunhos gerados. O [gasto agregado observado](evidencia-faturacao-2027-01-02.json) consta da captura de faturação fornecida pelo utilizador. O [diagnóstico de texto fonte](diagnostico-texto-fonte-2027-01-02.json) compara as transcrições automáticas com a entrada do sintetizador, com verificação dos hashes. A distância média é 2,10% e a do caso limpo 01 é 1,66%; não são WER contra transcrições manuais ou uma medida de qualidade em vozes humanas.
 
+A [estimativa de custo por gravação](custos-estimados-2027-01-02.json) usa as durações e a tarifa pública de `gpt-transcribe`; o [script](estimar_custos.py) confere que o total é compatível com os segundos do painel. A geração `gpt-4o-mini` só tem custo agregado, sem tokens por resposta. Os valores individuais calculados são estimativas de transcrição, não cobranças individualizadas.
+
 Foi também composto um [ensaio de 60 minutos](resultado-api-60m-2027-01-02.json) com os casos TTS 01–05. Passou pelo mesmo upload e Worker, chegou a `pendente_revisao` em 63,362 segundos após o upload e continuou privado para o residente. O rascunho propôs apenas três decisões; a completude de uma ata longa requer revisão humana e não é demonstrada por esta medição de latência.
 
 Para repetir com uma chave válida no ambiente:
@@ -66,6 +68,13 @@ python docs/sprintC/avaliacao-ia/ensaios_tts/gerar_60m.py \
 python docs/sprintC/avaliacao-ia/executar.py \
   --apenas-audio-60m docs/sprintC/avaliacao-ia/resultados/novo-60m/60.mp3 \
   --saida docs/sprintC/avaliacao-ia/resultados/novo-60m-saidas
+```
+
+Para recalcular a tabela de custos sem chamar a API:
+
+```bash
+python3 docs/sprintC/avaliacao-ia/ensaios_tts/estimar_custos.py \
+  --saida /caminho/privado/custos.json
 ```
 
 ## Reprodução e verificação
