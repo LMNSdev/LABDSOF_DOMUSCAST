@@ -19,6 +19,21 @@ A voz disponível localmente é `Joana` do macOS (`pt-PT`), usada nos dez casos.
 
 Os [textos fonte](textos_fonte/) são a entrada do TTS. **Não são transcrições do que foi ouvido**: o sintetizador pode pronunciar palavras de modo inesperado e as interrupções dos casos 03 e 10 nem sequer estão incluídas nesses textos. Não preencher `../referencias/` copiando estes ficheiros; não usá-los como referência formal para WER.
 
+## Ensaio pela API e Worker da US-10
+
+Em 2 de janeiro de 2027, os dez áudios passaram pelo endpoint `POST /reunioes/{id}/ata/audio` e pelo Worker da US-10, com a API real de transcrição e geração de rascunho. O [resumo verificável](resultado-api-2027-01-02.json) regista, por caso, estado, latência, modelo, hash do prompt, citações presentes ou por confirmar e hashes das saídas. As transcrições e os rascunhos completos ficam em `../resultados/ensaio-tts-api-2027-01-02/`, pasta local ignorada pelo Git.
+
+Os dez casos chegaram a `pendente_revisao`; foram propostas 30 decisões, com 28 citações encontradas na transcrição e duas explicitamente assinaladas por confirmar (casos 02 e 10). O residente recebeu 404 ao consultar cada rascunho antes da aprovação. A latência média observada, do fim do upload ao resultado, foi 17,912 segundos, com máximo de 20,645 segundos. Estes números medem o percurso técnico com TTS e não a qualidade formal da ata.
+
+Para repetir com uma chave válida no ambiente:
+
+```bash
+python docs/sprintC/avaliacao-ia/executar.py --ensaio-tts --saida docs/sprintC/avaliacao-ia/resultados/novo-ensaio
+python docs/sprintC/avaliacao-ia/ensaios_tts/resumir_api.py \
+  --resultados docs/sprintC/avaliacao-ia/resultados/novo-ensaio \
+  --saida docs/sprintC/avaliacao-ia/ensaios_tts/resultado-novo-ensaio.json
+```
+
 ## Reprodução e verificação
 
 Num Mac com a voz `Joana`, `say`, `afconvert` e `afinfo`:

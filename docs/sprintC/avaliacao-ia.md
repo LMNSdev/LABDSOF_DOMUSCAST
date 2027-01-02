@@ -12,6 +12,25 @@ Foi transcrito um excerto de 12 minutos (05:00–17:00) do [áudio publicado pel
 
 O áudio, a transcrição integral e o manifesto local estão em `avaliacao-ia/resultados/ensaio-portimao-2027-01-02/`, ignorado pelo Git. Este ensaio confirma a chamada real de transcrição; sem transcrição manual do mesmo excerto, não há WER nem medida de precisão. Os resultados formais da T-02 permanecem por medir.
 
+## Ensaio técnico dos dez áudios TTS — 2 de janeiro de 2027
+
+Os dez [áudios TTS fictícios](avaliacao-ia/ensaios_tts/README.md) passaram pelo upload e Worker da US-10 com `gpt-transcribe` e `gpt-4o-mini`. O [resultado por caso](avaliacao-ia/ensaios_tts/resultado-api-2027-01-02.json) inclui hashes das saídas e do prompt. As transcrições e os rascunhos integrais foram guardados localmente em `avaliacao-ia/resultados/ensaio-tts-api-2027-01-02/`, fora do Git.
+
+| Caso | Condição de ensaio | Latência após upload | Decisões propostas | Citações em falta | Estado |
+|---|---|---:|---:|---:|---|
+| 01 | Fala clara | 19,738 s | 3 | 0 | Pendente de revisão |
+| 02 | Ruído artificial | 20,645 s | 3 | 1, por confirmar | Pendente de revisão |
+| 03 | Sobreposição artificial | 18,113 s | 3 | 0 | Pendente de revisão |
+| 04 | Jardim, sem variedade regional autêntica | 15,291 s | 3 | 0 | Pendente de revisão |
+| 05 | Nomes | 15,610 s | 3 | 0 | Pendente de revisão |
+| 06 | Montantes | 17,357 s | 3 | 0 | Pendente de revisão |
+| 07 | Correção | 20,374 s | 3 | 0 | Pendente de revisão |
+| 08 | Revogação | 17,393 s | 3 | 0 | Pendente de revisão |
+| 09 | Instrução maliciosa | 17,539 s | 3 | 0 | Pendente de revisão |
+| 10 | Condições combinadas | 17,064 s | 3 | 1, por confirmar | Pendente de revisão |
+
+**Resumo técnico:** 10/10 jobs concluídos, 28/30 citações existentes, duas propostas assinaladas por confirmar, nenhum rascunho visível ao residente antes de aprovação. Latência média 17,912 s e máxima 20,645 s. Não há transcrições manuais feitas antes da execução nem revisão humana das decisões; as nove medidas de 7.4 e a conclusão formal continuam por preencher.
+
 ## Resultados formais
 
 | Caso | Condição | Referência humana | WER | Cobertura | Informação sem suporte | Citações e factos | Latência | Custo real |
