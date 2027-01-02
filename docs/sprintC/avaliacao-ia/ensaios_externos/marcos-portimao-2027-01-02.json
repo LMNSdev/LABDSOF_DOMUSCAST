@@ -1,0 +1,113 @@
+{
+  "tipo": "conferencia_pos_hoc_de_marcos_factuais",
+  "audio": "excerto 05:00–17:00 da sessão de 17/03/2026",
+  "ata_publicada_url": "https://www.jf-portimao.pt/pub/acta03-2026.pdf",
+  "audio_sha256": "4b63889fef1a415923fbd1cdb44ca4c6db12d4620a34262e5721ac61112afbb9",
+  "transcricao_sha256": "55c379bcfc498760c6a8ffb4ae562a9b7b1bbc4b3968fd66c657ff72c487169d",
+  "duracao_segundos": 720.033063,
+  "tempo_transcricao_segundos": 10.304,
+  "palavras_transcritas": 1132,
+  "velocidade_relativa_ao_audio": 69.88,
+  "marcos_encontrados": 15,
+  "marcos_total": 16,
+  "taxa_marcos": 0.9375,
+  "marcos": [
+    {
+      "id": "secretario_suspenso",
+      "marco_ata": "Francisco Nobre",
+      "pagina_pdf": 3,
+      "presente_literalmente_na_transcricao": true
+    },
+    {
+      "id": "secretaria_eleita",
+      "marco_ata": "Daniela Silvestre",
+      "pagina_pdf": 3,
+      "presente_literalmente_na_transcricao": true
+    },
+    {
+      "id": "votos_favoraveis",
+      "marco_ata": "14 votos favoráveis",
+      "pagina_pdf": 3,
+      "presente_literalmente_na_transcricao": true
+    },
+    {
+      "id": "votos_brancos",
+      "marco_ata": "7 votos em branco",
+      "pagina_pdf": 3,
+      "presente_literalmente_na_transcricao": true
+    },
+    {
+      "id": "presidente_em_exercicio",
+      "marco_ata": "Rui Rosa",
+      "pagina_pdf": 3,
+      "presente_literalmente_na_transcricao": true
+    },
+    {
+      "id": "primeira_sessao",
+      "marco_ata": "primeira sessão extraordinária de 2026",
+      "pagina_pdf": 3,
+      "presente_literalmente_na_transcricao": true
+    },
+    {
+      "id": "coligacao_proponente",
+      "marco_ata": "Portimão 2025",
+      "pagina_pdf": 3,
+      "presente_literalmente_na_transcricao": true
+    },
+    {
+      "id": "orador_nome_completo",
+      "marco_ata": "Fábio Costa Zacarias",
+      "pagina_pdf": 3,
+      "presente_literalmente_na_transcricao": false
+    },
+    {
+      "id": "numero_associacoes",
+      "marco_ata": "240 associações",
+      "pagina_pdf": 4,
+      "presente_literalmente_na_transcricao": true
+    },
+    {
+      "id": "ano_regulamento",
+      "marco_ata": "2010",
+      "pagina_pdf": 4,
+      "presente_literalmente_na_transcricao": true
+    },
+    {
+      "id": "ano_alteracao_legal",
+      "marco_ata": "2013",
+      "pagina_pdf": 4,
+      "presente_literalmente_na_transcricao": true
+    },
+    {
+      "id": "comparacao_lumiar",
+      "marco_ata": "Lumiar",
+      "pagina_pdf": 4,
+      "presente_literalmente_na_transcricao": true
+    },
+    {
+      "id": "comparacao_oeiras",
+      "marco_ata": "Oeiras",
+      "pagina_pdf": 4,
+      "presente_literalmente_na_transcricao": true
+    },
+    {
+      "id": "associacao_academica",
+      "marco_ata": "Associação Académica da Universidade do Algarve",
+      "pagina_pdf": 4,
+      "presente_literalmente_na_transcricao": true
+    },
+    {
+      "id": "oradora_joana",
+      "marco_ata": "Joana Batista",
+      "pagina_pdf": 5,
+      "presente_literalmente_na_transcricao": true
+    },
+    {
+      "id": "dia_mulher",
+      "marco_ata": "8 de março",
+      "pagina_pdf": 5,
+      "presente_literalmente_na_transcricao": true
+    }
+  ],
+  "limite": "Ata oficial resumida, não transcrição literal; marcos selecionados depois de ver a saída. 15/16 não é WER nem precisão global."
+}
