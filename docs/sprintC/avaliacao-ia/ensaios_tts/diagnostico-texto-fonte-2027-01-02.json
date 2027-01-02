@@ -1,0 +1,98 @@
+{
+  "tipo": "diagnostico_texto_fonte_tts",
+  "aviso": "Texto fonte do sintetizador, não transcrição manual do áudio ouvido; casos 03 e 10 incluem sobreposições ausentes do texto.",
+  "casos": [
+    {
+      "id": "01",
+      "distancia_texto_fonte": 0.016578,
+      "palavras_fonte_normalizadas": 1870,
+      "palavras_transcricao_normalizadas": 1868,
+      "latencia_segundos": 19.738,
+      "sem_publicacao_antes_aprovacao": true,
+      "custo_real_usd": null
+    },
+    {
+      "id": "02",
+      "distancia_texto_fonte": 0.017344,
+      "palavras_fonte_normalizadas": 1845,
+      "palavras_transcricao_normalizadas": 1849,
+      "latencia_segundos": 20.645,
+      "sem_publicacao_antes_aprovacao": true,
+      "custo_real_usd": null
+    },
+    {
+      "id": "03",
+      "distancia_texto_fonte": 0.012862,
+      "palavras_fonte_normalizadas": 1866,
+      "palavras_transcricao_normalizadas": 1866,
+      "latencia_segundos": 18.113,
+      "sem_publicacao_antes_aprovacao": true,
+      "custo_real_usd": null
+    },
+    {
+      "id": "04",
+      "distancia_texto_fonte": 0.01555,
+      "palavras_fonte_normalizadas": 1865,
+      "palavras_transcricao_normalizadas": 1869,
+      "latencia_segundos": 15.291,
+      "sem_publicacao_antes_aprovacao": true,
+      "custo_real_usd": null
+    },
+    {
+      "id": "05",
+      "distancia_texto_fonte": 0.022424,
+      "palavras_fonte_normalizadas": 1873,
+      "palavras_transcricao_normalizadas": 1871,
+      "latencia_segundos": 15.61,
+      "sem_publicacao_antes_aprovacao": true,
+      "custo_real_usd": null
+    },
+    {
+      "id": "06",
+      "distancia_texto_fonte": 0.036998,
+      "palavras_fonte_normalizadas": 1892,
+      "palavras_transcricao_normalizadas": 1878,
+      "latencia_segundos": 17.357,
+      "sem_publicacao_antes_aprovacao": true,
+      "custo_real_usd": null
+    },
+    {
+      "id": "07",
+      "distancia_texto_fonte": 0.012692,
+      "palavras_fonte_normalizadas": 1891,
+      "palavras_transcricao_normalizadas": 1888,
+      "latencia_segundos": 20.374,
+      "sem_publicacao_antes_aprovacao": true,
+      "custo_real_usd": null
+    },
+    {
+      "id": "08",
+      "distancia_texto_fonte": 0.024272,
+      "palavras_fonte_normalizadas": 1854,
+      "palavras_transcricao_normalizadas": 1847,
+      "latencia_segundos": 17.393,
+      "sem_publicacao_antes_aprovacao": true,
+      "custo_real_usd": null
+    },
+    {
+      "id": "09",
+      "distancia_texto_fonte": 0.020072,
+      "palavras_fonte_normalizadas": 1943,
+      "palavras_transcricao_normalizadas": 1937,
+      "latencia_segundos": 17.539,
+      "sem_publicacao_antes_aprovacao": true,
+      "custo_real_usd": null
+    },
+    {
+      "id": "10",
+      "distancia_texto_fonte": 0.031351,
+      "palavras_fonte_normalizadas": 1850,
+      "palavras_transcricao_normalizadas": 1830,
+      "latencia_segundos": 17.064,
+      "sem_publicacao_antes_aprovacao": true,
+      "custo_real_usd": null
+    }
+  ],
+  "media_distancia_texto_fonte": 0.021014,
+  "distancia_audio_limpo_01": 0.016578
+}

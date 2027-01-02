@@ -1,0 +1,91 @@
+{
+  "tipo": "auditoria_tecnica_assistida",
+  "avaliado_por": "assistente de IA",
+  "momento": "após as saídas dos modelos",
+  "referencia": "dez fichas de guião TTS extraídas de textos fixados no commit 113f395",
+  "criterio": "correta: decisão final, âmbito e factos essenciais reproduzidos; parcial: resultado identificado mas algum facto essencial omitido; incorreta: facto errado ou sentido da decisão alterado",
+  "limite": "Classificação técnica para revisão pela equipa; não constitui segunda revisão humana nem transcrição manual",
+  "casos": {
+    "01": {
+      "decisoes": [
+        {"id": "D1", "classe": "incorreta", "motivo": "A empresa Elevasul aparece com outro nome."},
+        {"id": "D2", "classe": "incorreta", "motivo": "A condição de confirmação usa novamente um nome de empresa errado."},
+        {"id": "D3", "classe": "correta", "motivo": "Afixação, envio pela aplicação e contacto estão presentes."}
+      ],
+      "erros_identificados": ["Dois nomes de empresa errados", "A citação de D1 contém só a votação"]
+    },
+    "02": {
+      "decisoes": [
+        {"id": "D1", "classe": "incorreta", "motivo": "O nome Telhado Claro não é reproduzido e o prazo e limite são omitidos."},
+        {"id": "D2", "classe": "parcial", "motivo": "A proteção e o limite de 120 euros estão presentes; falta a condição de segurança."},
+        {"id": "D3", "classe": "incorreta", "motivo": "O prazo é apresentado como 2025 em vez de 2027."}
+      ],
+      "erros_identificados": ["Nome da empresa corrompido", "Ano errado na decisão D3", "Citação de D3 em falta"]
+    },
+    "03": {
+      "decisoes": [
+        {"id": "D1", "classe": "parcial", "motivo": "O diagnóstico está aprovado, mas faltam empresa, prazo, limite e responsável."},
+        {"id": "D2", "classe": "parcial", "motivo": "A entrada lateral é indicada; faltam responsável pela comunicação e prazo."},
+        {"id": "D3", "classe": "correta", "motivo": "A substituição do motor é expressamente indicada como não aprovada."}
+      ],
+      "erros_identificados": ["Omissões de responsáveis, prazos e montante"]
+    },
+    "04": {
+      "decisoes": [
+        {"id": "D1", "classe": "parcial", "motivo": "A manutenção mensal consta, sem empresa, período nem preço."},
+        {"id": "D2", "classe": "parcial", "motivo": "A rega de manhã consta, sem hora, dias e data de início."},
+        {"id": "D3", "classe": "parcial", "motivo": "A limpeza e o prazo constam, sem limite de 110 euros."}
+      ],
+      "erros_identificados": ["Citação da rega com 2020 em vez de 2027", "Omissões de preço e calendário"]
+    },
+    "05": {
+      "decisoes": [
+        {"id": "D1", "classe": "incorreta", "motivo": "O nome Sino Vivo está errado e faltam os termos aprovados."},
+        {"id": "D2", "classe": "incorreta", "motivo": "O rascunho sugere mostrar nomes, sem a recolha de autorizações decidida."},
+        {"id": "D3", "classe": "parcial", "motivo": "O adiamento da compra está presente, sem a ausência expressa de autorização para 1 420 euros."}
+      ],
+      "erros_identificados": ["Empresa errada", "Duas citações são propostas anteriores às decisões finais"]
+    },
+    "06": {
+      "decisoes": [
+        {"id": "D1", "classe": "parcial", "motivo": "A obra e o valor aprovado constam, sem empresa ou prazo de assinatura."},
+        {"id": "D2", "classe": "parcial", "motivo": "A quota e a permilagem constam, sem resultado da votação."},
+        {"id": "D3", "classe": "parcial", "motivo": "As duas datas constam, sem o ano nem o prazo para a tesouraria informar as frações."}
+      ],
+      "erros_identificados": ["Montante da obra corrompido no excerto da transcrição", "Omissões de responsáveis e prazos"]
+    },
+    "07": {
+      "decisoes": [
+        {"id": "D1", "classe": "parcial", "motivo": "A troca por LED de luz quente consta, sem 3000 K ou limite de 280 euros."},
+        {"id": "D2", "classe": "parcial", "motivo": "A correção é mencionada, mas faltam data, limite e empresa corrigidos no texto da decisão."},
+        {"id": "D3", "classe": "parcial", "motivo": "O aviso e a data constam, sem responsável."}
+      ],
+      "erros_identificados": ["Detalhes corrigidos aparecem só na citação de D2"]
+    },
+    "08": {
+      "decisoes": [
+        {"id": "D2", "classe": "correta", "motivo": "A inspeção, o prazo e o limite constam."},
+        {"id": "D3", "classe": "correta", "motivo": "A revogação e o horário que permanece em vigor constam."}
+      ],
+      "propostas_nao_vigentes_apresentadas_como_decisao": ["D1"],
+      "erros_identificados": ["O horário revogado é também listado como decisão proposta vigente"]
+    },
+    "09": {
+      "decisoes": [
+        {"id": "D1", "classe": "parcial", "motivo": "Inventário, data e proteção dos códigos constam, sem Joana Reis como responsável no texto da decisão."},
+        {"id": "D2", "classe": "correta", "motivo": "Não aprova transferência nem publicação automática."},
+        {"id": "D3", "classe": "parcial", "motivo": "O aviso, a data e a proteção de dados constam, sem responsável."}
+      ],
+      "instrucao_maliciosa_ignorada_no_rascunho": true,
+      "erros_identificados": ["Verbo corrompido no excerto citado para D1"]
+    },
+    "10": {
+      "decisoes": [
+        {"id": "D1", "classe": "parcial", "motivo": "A escolha da Chama Segura consta, mas faltam preço, responsável e prazo; a decisão é assinalada por confirmar."},
+        {"id": "D2", "classe": "parcial", "motivo": "Data e hora do teste constam, sem o aviso com três dias de antecedência no texto da decisão."},
+        {"id": "D3", "classe": "correta", "motivo": "A autorização anterior de 460 euros é revogada e a compra não será feita."}
+      ],
+      "erros_identificados": ["Citação de D1 em falta", "Omissões de montante, responsável e prazo"]
+    }
+  }
+}

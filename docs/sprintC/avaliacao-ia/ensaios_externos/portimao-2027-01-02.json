@@ -1,0 +1,16 @@
+{
+  "tipo": "ensaio_tecnico_transcricao",
+  "origem": "Assembleia de Freguesia de Portimão, sessão extraordinária de 17/03/2026",
+  "url_fonte": "https://jf-portimao.pt/pub/AssembleiaExtraordinariaMar2026.mp3",
+  "inicio_fonte_segundos": 300,
+  "fim_fonte_segundos": 1020,
+  "duracao_excerto_segundos": 720.033063,
+  "audio_sha256": "4b63889fef1a415923fbd1cdb44ca4c6db12d4620a34262e5721ac61112afbb9",
+  "modelo": "gpt-transcribe",
+  "executado_em": "2027-01-02T00:27:21.094242+00:00",
+  "tempo_transcricao_segundos": 10.304,
+  "transcricao_sha256": "55c379bcfc498760c6a8ffb4ae562a9b7b1bbc4b3968fd66c657ff72c487169d",
+  "palavras_transcritas": 1132,
+  "caracteres_transcritos": 6966,
+  "resultado": "concluido"
+}

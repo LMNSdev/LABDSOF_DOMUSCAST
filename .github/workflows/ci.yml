@@ -41,8 +41,11 @@ jobs:
           cache-dependency-path: |
             DomusCast/api/requirements.txt
             DomusCast/api/requirements-dev.txt
+            docs/sprintC/avaliacao-ia/requirements.txt
       - name: Instalar as dependências
         run: pip install -r requirements-dev.txt
+      - name: Instalar dependências da avaliação da IA
+        run: pip install -r ../../docs/sprintC/avaliacao-ia/requirements.txt
       # Regras de lint e de segurança (bandit "S") definidas em ruff.toml
       - name: Lint e regras de segurança (ruff)
         run: ruff check .
@@ -58,6 +61,8 @@ jobs:
           pytest tests/ -v
           --junitxml=resultados/pytest.xml
           --cov=app --cov-report=term --cov-report=xml:resultados/cobertura.xml
+      - name: Testes do protocolo de avaliação da IA
+        run: pytest ../../docs/sprintC/avaliacao-ia/test_*.py -q
       - name: Resumo dos testes
         if: ${{ !cancelled() }}
         run: >
