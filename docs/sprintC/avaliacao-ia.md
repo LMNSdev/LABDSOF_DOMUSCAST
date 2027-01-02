@@ -6,6 +6,12 @@ Os [dez guiões e moldes de referência](avaliacao-ia/README.md) estão preparad
 
 O [executor](avaliacao-ia/executar.py) e o [medidor](avaliacao-ia/medir.py) preparam a T-02. O executor usa a rota de upload e o Worker da US-10 em ambiente de teste isolado. O medidor usa `jiwer` para WER, confere a existência dos excertos citados, preserva a revisão por duas pessoas e recusa referências alteradas após a execução. Os testes unitários cobrem WER, citações e divergência entre revisores. Ainda não há resultados de avaliação formal; a T-02 continua por concluir.
 
+## Ensaio técnico de transcrição — 2 de janeiro de 2027
+
+Foi transcrito um excerto de 12 minutos (05:00–17:00) do [áudio publicado pela Junta de Freguesia de Portimão](https://jf-portimao.pt/pub/AssembleiaExtraordinariaMar2026.mp3), referente à sessão extraordinária de 17/03/2026. A chamada passou pelo `OpenAIProvider.transcrever` da US-10 com `gpt-transcribe` e devolveu 1 132 palavras em 10,304 segundos. O [manifesto do ensaio](avaliacao-ia/ensaios_externos/portimao-2027-01-02.json) regista origem, intervalo, duração, modelo e hashes SHA-256 do áudio e da transcrição.
+
+O áudio, a transcrição integral e o manifesto local estão em `avaliacao-ia/resultados/ensaio-portimao-2027-01-02/`, ignorado pelo Git. Este ensaio confirma a chamada real de transcrição; sem transcrição manual do mesmo excerto, não há WER nem medida de precisão. Os resultados formais da T-02 permanecem por medir.
+
 ## Resultados formais
 
 | Caso | Condição | Referência humana | WER | Cobertura | Informação sem suporte | Citações e factos | Latência | Custo real |
