@@ -131,6 +131,34 @@ Widget _listaEcra() => ReportesListScreen(
       fila: MemoriaFilaLocal(),
     );
 
+/// Lista do administrador: recebe a fração e, com o nome visível, a etiqueta.
+Widget _listaAdminEcra() => ReportesListScreen(
+      api: ApiService(
+        baseUrl: 'http://api.test',
+        client: MockClient((req) async {
+          if (req.url.path == '/reportes') {
+            return _json([
+              {
+                'id': 7,
+                'descricao': 'Elevador parado no 3.º andar',
+                'estado': 'em_curso',
+                'criado_em': '2026-11-19T09:00:00Z',
+                'atualizado_em': '2026-11-20T10:00:00Z',
+                'meu': false,
+                'autor_nome': 'Marta',
+                'fracao': 'A',
+                'mostrar_nome': true,
+              },
+            ]);
+          }
+          return _json({});
+        }),
+      ),
+      credencial: 'cred-admin',
+      podeReportar: false,
+      fila: MemoriaFilaLocal(),
+    );
+
 Widget _detalheEcra() => ReporteDetalheScreen(api: _api(), reporteId: 7, credencial: 'cred');
 
 Future<void> _regras(WidgetTester tester) async {
@@ -210,6 +238,29 @@ void main() {
       expect(autor.maxLines, isNull);
       expect(autor.overflow, isNot(TextOverflow.ellipsis));
     });
+
+    // Na lista do administrador, com o nome visível, o autor partilhava a linha
+    // com as etiquetas "nome visível" e do estado, que não encolhem.
+    for (final largura in [360.0, 320.0]) {
+      testWidgets('lista do administrador a ${largura.toInt()} dp: o autor fica com a largura do cartão',
+          (tester) async {
+        tester.view.physicalSize = Size(largura * 3, 800 * 3);
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(_app(_listaAdminEcra(), escala: 2));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final autor = find.textContaining('Marta, fração A');
+        expect(autor, findsOneWidget);
+        expect(tester.getSize(autor).width, greaterThan(largura * 0.7));
+        expect(find.text('nome visível'), findsOneWidget);
+        expect(
+          find.descendant(of: find.byType(EstadoBadge), matching: find.text('Em curso')),
+          findsOneWidget,
+        );
+      });
+    }
 
     testWidgets('formulário com foto e erros sem overflow', (tester) async {
       await _telemovel(tester);

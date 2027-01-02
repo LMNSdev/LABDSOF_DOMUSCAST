@@ -452,16 +452,18 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    // A fonte dos testes não é a do telemóvel, por isso verifica-se a estrutura:
-    // o texto do autor ocupa todo o espaço até ao selo do estado, que fecha a linha.
+    // A fonte dos testes não é a do telemóvel, por isso verifica-se a estrutura.
+    // Desde a US-08, o selo do estado fica por baixo do autor, para o texto do
+    // autor ter a linha toda também com o texto a 200%.
     final rotulo = find.text('O meu reporte - nome oculto aos vizinhos');
     expect(rotulo, findsOneWidget);
     final selo = find
         .ancestor(of: find.text('Aberto'), matching: find.byType(Container))
         .first;
     final descricao = find.text('Fuga na garagem, junto ao lugar 4');
-    expect(tester.getTopRight(selo).dx, tester.getTopRight(descricao).dx);
-    expect(tester.getTopRight(rotulo).dx + 8, tester.getTopLeft(selo).dx);
+    expect(tester.getTopLeft(rotulo).dx, tester.getTopLeft(descricao).dx);
+    expect(tester.getTopLeft(selo).dx, tester.getTopLeft(rotulo).dx);
+    expect(tester.getTopLeft(selo).dy, greaterThan(tester.getBottomLeft(rotulo).dy));
   });
 
   testWidgets('administrador não vê a ação de criar reporte', (tester) async {

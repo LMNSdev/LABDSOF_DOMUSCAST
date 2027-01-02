@@ -688,18 +688,20 @@ class _ReportesListScreenState extends State<ReportesListScreen>
                 ],
               ),
               const SizedBox(height: 10),
-              Row(
+              // US-08: sem limite de linhas, para o texto a 200% não cortar
+              // "nome oculto aos vizinhos". As etiquetas ficam por baixo, num
+              // Wrap: na mesma linha, não encolhiam e esmagavam o autor.
+              Text(
+                _autorTexto(r, data),
+                style: const TextStyle(fontSize: 12, color: kTextoSecundario),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(
-                    // US-08: sem limite de linhas, para o texto a 200% não
-                    // cortar "nome oculto aos vizinhos".
-                    child: Text(
-                      _autorTexto(r, data),
-                      style: const TextStyle(fontSize: 12, color: kTextoSecundario),
-                    ),
-                  ),
-                  if (nomeVisivelAoAdmin) ...[
-                    const SizedBox(width: 6),
+                  if (nomeVisivelAoAdmin)
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,
@@ -717,8 +719,6 @@ class _ReportesListScreenState extends State<ReportesListScreen>
                         ),
                       ),
                     ),
-                  ],
-                  const SizedBox(width: 8),
                   EstadoBadge(estado),
                 ],
               ),
