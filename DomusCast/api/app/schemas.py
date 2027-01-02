@@ -115,6 +115,14 @@ class IdentidadeMe(IdentidadePapel):
     fracao: str
 
 
+class NomeUpdate(BaseModel):
+    """US-21: o residente corrige o nome, com as regras da US-15."""
+
+    nome: NomeObrigatorio
+
+    model_config = {"extra": "forbid"}
+
+
 class ReporteCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
