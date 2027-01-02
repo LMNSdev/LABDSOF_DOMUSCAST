@@ -39,6 +39,9 @@ class ReportesListScreen extends StatefulWidget {
   /// US-05: o administrador pode mudar o estado a partir do detalhe.
   final bool podeMudarEstado;
 
+  /// US-19: um residente que recebeu um convite entra como administrador.
+  final VoidCallback? onCodigoConvite;
+
   /// US-16: onde fica a preferência do indicador do prédio (só deste telemóvel).
   final Preferencias? preferencias;
 
@@ -57,6 +60,7 @@ class ReportesListScreen extends StatefulWidget {
     this.onAcessoRemovido,
     this.ativo,
     this.podeMudarEstado = false,
+    this.onCodigoConvite,
     this.preferencias,
     this.onNomeAlterado,
   });
@@ -575,6 +579,16 @@ class _ReportesListScreenState extends State<ReportesListScreen>
             onPressed: _atualizar,
             tooltip: 'Atualizar',
           ),
+          if (widget.onCodigoConvite != null)
+            PopupMenuButton<void>(
+              tooltip: 'Mais opções',
+              itemBuilder: (_) => [
+                PopupMenuItem<void>(
+                  onTap: widget.onCodigoConvite,
+                  child: const Text('Tenho um código de convite'),
+                ),
+              ],
+            ),
         ],
       ),
       body: AnimatedPadding(

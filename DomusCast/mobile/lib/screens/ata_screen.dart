@@ -847,6 +847,7 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
   /// US-24: depois da aprovação fica só o texto aprovado.
   List<Widget> _aprovada() {
     final aprovadaEm = _ata?['aprovada_em'] as String?;
+    final aprovadaPor = _ata?['aprovada_por_nome'] as String?;
     // O Worker apaga o áudio na volta seguinte à aprovação (US-10).
     final audioPorApagar = _ata?['audio_guardado'] == true;
     final manual = _ata?['origem'] == 'manual';
@@ -857,7 +858,10 @@ class _AtaScreenState extends State<AtaScreen> with WidgetsBindingObserver {
             : 'Ata aprovada e publicada aos residentes.',
         detalhe: [
           if (aprovadaEm != null)
-            'Aprovada pelo administrador em ${formatarReuniao(aprovadaEm)}.',
+            // US-19: com vários administradores, diz qual aprovou.
+            aprovadaPor != null
+                ? 'Aprovada por $aprovadaPor em ${formatarReuniao(aprovadaEm)}.'
+                : 'Aprovada pelo administrador em ${formatarReuniao(aprovadaEm)}.',
           // Uma ata manual não tem transcrição; só tem áudio se a transcrição
           // tiver falhado antes (US-25).
           if (manual && audioPorApagar)

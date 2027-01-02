@@ -15,6 +15,7 @@ import '../services/sessao_residente.dart';
 import 'acesso_removido_screen.dart';
 import 'avisos_screen.dart';
 import 'condominio_screen.dart';
+import 'entrar_convite_screen.dart';
 import 'reportes_list_screen.dart';
 import 'reunioes_screen.dart';
 
@@ -48,6 +49,9 @@ class HomeScreen extends StatefulWidget {
   /// Lista de reuniões guardada no telemóvel (US-28); o SQLite, se nula.
   final CacheReunioes? cacheReunioes;
 
+  /// Onde fica a sessão de administrador de quem usar um convite (US-19).
+  final SessaoAdminStore? storeAdmin;
+
   /// Preferências deste telemóvel (US-16); o armazenamento seguro, se nulas.
   final Preferencias? preferencias;
 
@@ -62,6 +66,7 @@ class HomeScreen extends StatefulWidget {
     this.separadorInicial = Separador.reportes,
     this.lembretes,
     this.cacheReunioes,
+    this.storeAdmin,
     this.preferencias,
   });
 
@@ -194,6 +199,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             onNomeAlterado: widget.sessaoResidente == null ? null : _nomeAlterado,
             preferencias: widget.preferencias,
             ativo: _reportesAtivos,
+            onCodigoConvite: widget.sessao == null ? _codigoConvite : null,
           ),
         Separador.reunioes => ReunioesScreen(
             api: widget.api,
@@ -286,6 +292,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
       (_) => false,
     );
+  }
+
+  /// US-19: o residente usa um código de convite e passa a administrador.
+  void _codigoConvite() {
+    Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
+      builder: (_) => EntrarConviteScreen(
+        api: widget.api,
+        store: widget.storeAdmin ?? SeguraSessaoAdminStore(),
+        storeResidente: widget.storeResidente ?? SeguraSessaoResidenteStore(),
+        temSessaoResidente: widget.sessaoResidente != null,
+        lembretes: _lembretes,
+        fila: _fila,
+        autorResidente: widget.sessaoResidente != null ? _sessaoEnvio?.autor : null,
+      ),
+    ));
   }
 
   void _escolher(int i) {

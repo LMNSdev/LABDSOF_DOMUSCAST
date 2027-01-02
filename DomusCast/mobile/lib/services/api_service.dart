@@ -270,6 +270,42 @@ class ApiService {
     return _corpo(r, 201) as Map<String, dynamic>;
   }
 
+  // --- US-19: convidar outro administrador -----------------------------------
+
+  /// Administradores ativos `{id, nome, criado_em, eu}`; `eu` marca este telemóvel.
+  Future<List<Map<String, dynamic>>> getAdministradores(
+      int condominioId, String credencial) async {
+    final r = await _client.get(
+      Uri.parse('$baseUrl/condominios/$condominioId/administradores'),
+      headers: _auth(credencial),
+    );
+    return (_corpo(r, 200) as List<dynamic>).cast<Map<String, dynamic>>();
+  }
+
+  /// Gera um código de convite `{codigo, expira_em}`, mostrado uma única vez.
+  /// Erro 409 `limite_administradores` com 5 administradores.
+  Future<Map<String, dynamic>> criarConviteAdmin(
+      int condominioId, String credencial) async {
+    final r = await _client.post(
+      Uri.parse('$baseUrl/condominios/$condominioId/convites-admin'),
+      headers: _auth(credencial),
+    );
+    return _corpo(r, 201) as Map<String, dynamic>;
+  }
+
+  /// Entra como administrador com o código de convite. Devolve
+  /// `{id, nome, condominio_id, condominio_nome, credencial}`.
+  /// Erros: 404 `convite_invalido`, 409 `limite_administradores`, 429.
+  Future<Map<String, dynamic>> entrarComConvite(
+      {required String codigo, required String nome}) async {
+    final r = await _client.post(
+      Uri.parse('$baseUrl/administradores'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'codigo': codigo, 'nome': nome}),
+    );
+    return _corpo(r, 201) as Map<String, dynamic>;
+  }
+
   /// Lista `{id, designacao, n_residentes}` das frações do condomínio.
   Future<List<Map<String, dynamic>>> getFracoes(
       int condominioId, String credencial) async {

@@ -15,6 +15,7 @@ from .erros import ErroApi, indisponivel, tratar_erro_api
 from .limite_corpo import LimiteCorpo
 from .observabilidade import configurar_logs, log, middleware_observabilidade
 from .routers import (
+    administradores,
     atas,
     avisos,
     condominios,
@@ -120,6 +121,7 @@ async def base_de_dados_indisponivel(request: Request, exc: OperationalError):
 app.add_exception_handler(ErroApi, tratar_erro_api)
 
 app.include_router(reportes.router, prefix="/reportes", tags=["reportes"])
+app.include_router(administradores.router, tags=["administradores"])
 app.include_router(condominios.router, prefix="/condominios", tags=["condominios"])
 app.include_router(feed_ical.router, tags=["calendario"])
 app.include_router(fracoes.router, prefix="/fracoes", tags=["fracoes"])

@@ -499,7 +499,10 @@ class _ReporteDetalheScreenState extends State<ReporteDetalheScreen>
                     quando: item['estado_anterior'] == null &&
                             item['autor_tipo'] == 'sistema'
                         ? '${_data(item['criado_em'])}, estado inicial'
-                        : _data(item['criado_em']),
+                        // US-19: só o administrador recebe `autor_nome`.
+                        : item['autor_nome'] != null
+                            ? '${_data(item['criado_em'])}, por ${item['autor_nome']}'
+                            : _data(item['criado_em']),
                     nota: item['nota'] as String?,
                   ),
                 if (acoesAdmin) ...[

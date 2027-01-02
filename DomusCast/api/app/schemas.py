@@ -123,6 +123,38 @@ class NomeUpdate(BaseModel):
     model_config = {"extra": "forbid"}
 
 
+# --- US-19: convidar outro administrador ---
+
+
+class AdministradorResumo(BaseModel):
+    id: int
+    nome: str
+    criado_em: datetime
+    # Para a app marcar quem está a usar este telemóvel ("você").
+    eu: bool
+
+
+class ConviteAdminCriado(BaseModel):
+    codigo: str
+    expira_em: datetime
+
+
+class ConviteAdminUsar(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    codigo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20)]
+    nome: NomeObrigatorio
+
+
+class AdministradorCriado(BaseModel):
+    id: int
+    nome: str
+    condominio_id: int
+    # A app guarda o nome do condomínio na sessão, como depois de criar (US-01).
+    condominio_nome: str
+    credencial: str
+
+
 class ReporteCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -174,6 +206,8 @@ class ReporteHistoricoOut(BaseModel):
     estado_novo: EstadoReporte
     nota: Optional[str] = None
     autor_tipo: str
+    # US-19: nome do administrador que fez a mudança, só na resposta a administradores.
+    autor_nome: Optional[str] = None
     criado_em: datetime
 
 
@@ -360,6 +394,8 @@ class AtaOut(BaseModel):
     texto_aprovado: str | None = None
     aprovada_em: datetime | None = None
     aprovada_por: int | None = None
+    # US-19: com vários administradores, o nome de quem aprovou.
+    aprovada_por_nome: str | None = None
 
     @field_validator("aprovada_em", "proxima_tentativa_em")
     @classmethod

@@ -6,6 +6,7 @@ import '../services/api_service.dart';
 import '../services/sessao_admin.dart';
 import '../services/sessao_residente.dart';
 import 'criar_condominio_screen.dart';
+import 'entrar_convite_screen.dart';
 import 'home_screen.dart';
 import 'ler_qr_screen.dart';
 import 'nome_residente_screen.dart';
@@ -91,6 +92,16 @@ class _LandingScreenState extends State<LandingScreen>
       MaterialPageRoute(
           builder: (_) => CriarCondominioScreen(api: _api, store: _store)),
     );
+  }
+
+  void _codigoConvite() {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => EntrarConviteScreen(
+        api: _api,
+        store: _store,
+        storeResidente: _storeResidente,
+      ),
+    ));
   }
 
   void _enter() {
@@ -227,7 +238,22 @@ class _LandingScreenState extends State<LandingScreen>
                                     'Sou administrador: criar condomínio'),
                               ),
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 4),
+                            SizedBox(
+                              width: double.infinity,
+                              child: TextButton(
+                                onPressed: _codigoConvite,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size.fromHeight(48),
+                                  textStyle: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600),
+                                ),
+                                child: const Text('Tenho um código de convite'),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
                             const Text(
                               'Acesso por QR code da fração',
                               style: TextStyle(
