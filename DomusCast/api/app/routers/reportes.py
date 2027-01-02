@@ -1,15 +1,17 @@
 """US-02/US-09: reportes de avarias com as regras de visibilidade do autor (10.2).
 
-US-03 consulta-os, a US-05 permite ao administrador mudar o estado com histórico e
-a US-22 marcar um reporte como duplicado de outro.
+US-03 consulta-os, a US-05 permite ao administrador mudar o estado com histórico, a
+US-22 marcar um reporte como duplicado de outro e a US-32 ocultá-lo e repô-lo.
 
 O administrador vê sempre o nome e a fração do autor. Os residentes nunca recebem
-a fração e só recebem o nome quando o autor escolheu mostrá-lo nesse reporte.
+a fração e só recebem o nome quando o autor escolheu mostrá-lo nesse reporte. Um
+reporte oculto não existe para os residentes, incluindo o autor.
 """
 
 import io
 import os
 import warnings
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
@@ -42,6 +44,21 @@ def _erro_validacao(mensagem: str) -> HTTPException:
     return HTTPException(status_code=422, detail=mensagem)
 
 
+def _nota_duplicado(original_id: int) -> str:
+    return f"Reporte duplicado do #{original_id}"
+
+
+def _original_escondido(
+    reporte: models.Reporte, quem: models.Administrador | models.Identidade
+) -> bool:
+    """US-32: o residente não fica a saber qual é o original enquanto este está oculto."""
+    return (
+        not isinstance(quem, models.Administrador)
+        and reporte.duplicado_de is not None
+        and reporte.duplicado_de.oculto_em is not None
+    )
+
+
 def _vista(
     reporte: models.Reporte, quem: models.Administrador | models.Identidade
 ) -> schemas.ReporteOut:
@@ -71,7 +88,8 @@ def _vista(
         fracao=fracao,
         meu=meu,
         autor_removido=autor_removido,
-        duplicado_de_id=reporte.duplicado_de_id,
+        duplicado_de_id=None if _original_escondido(reporte, quem) else reporte.duplicado_de_id,
+        oculto=isinstance(quem, models.Administrador) and reporte.oculto_em is not None,
     )
 
 
@@ -317,8 +335,13 @@ def listar_reportes(
     if filtro == "meus" and isinstance(quem, models.Administrador):
         raise HTTPException(status_code=422, detail="O filtro 'meus' é só para residentes.")
     try:
-        query = db.query(models.Reporte).options(joinedload(models.Reporte.autor).joinedload(models.Identidade.fracao))
+        query = db.query(models.Reporte).options(
+            joinedload(models.Reporte.autor).joinedload(models.Identidade.fracao),
+            joinedload(models.Reporte.duplicado_de),
+        )
         query = query.filter(models.Reporte.condominio_id == condominio_id)
+        if not isinstance(quem, models.Administrador):
+            query = query.filter(models.Reporte.oculto_em.is_(None))
         if filtro == "meus":
             query = query.filter(
                 (models.Reporte.autor_id == quem.id)
@@ -341,7 +364,9 @@ def _reporte_do_condominio(db: Session, reporte_id: int, quem: models.Administra
         reporte = (db.query(models.Reporte)
             .options(
                 joinedload(models.Reporte.autor).joinedload(models.Identidade.fracao),
+                joinedload(models.Reporte.duplicado_de),
                 joinedload(models.Reporte.historico),
+                selectinload(models.Reporte.avisos),
                 selectinload(models.Reporte.seguidores)
                 .joinedload(models.ReporteSeguidor.identidade)
                 .joinedload(models.Identidade.fracao),
@@ -350,7 +375,10 @@ def _reporte_do_condominio(db: Session, reporte_id: int, quem: models.Administra
             .first())
     except OperationalError as exc:
         raise indisponivel() from exc
-    if reporte is None:
+    # US-32: para um residente, um reporte oculto dá a mesma resposta de um que não existe.
+    if reporte is None or (
+        reporte.oculto_em is not None and not isinstance(quem, models.Administrador)
+    ):
         raise HTTPException(status_code=404, detail="Reporte não encontrado.")
     return reporte
 
@@ -390,6 +418,9 @@ def registar_mudanca_estado(
     mudança duas vezes. Devolve `False` se outro pedido mudou o estado entretanto.
     Não faz commit, para a US-22 a poder usar na sua própria transação. O histórico
     é só de inserção: nunca se altera nem apaga uma entrada.
+
+    US-14: ao passar a Resolvido, o aviso ativo do reporte é arquivado na mesma
+    transação. Um aviso já arquivado à mão mantém a sua data.
     """
     alterados = (
         db.query(models.Reporte)
@@ -409,6 +440,12 @@ def registar_mudanca_estado(
         autor_tipo="administrador",
         autor_id=admin.id,
     ))
+    if estado_novo == models.EstadoReporte.resolvido:
+        db.query(models.Aviso).filter(
+            models.Aviso.reporte_id == reporte_id, models.Aviso.arquivado_em.is_(None)
+        ).update(
+            {models.Aviso.arquivado_em: datetime.now(timezone.utc)}, synchronize_session=False
+        )
     return True
 
 
@@ -478,6 +515,12 @@ def _validar_duplicado(reporte: models.Reporte, original: models.Reporte) -> Non
             409, "original_ja_duplicado",
             f"O reporte #{original.id} é um duplicado do #{original.duplicado_de_id}; escolha esse como original.",
         )
+    if original.oculto_em is not None:
+        # US-32: o autor passaria a co-reporter de um reporte que não pode ver.
+        raise ErroApi(
+            409, "original_oculto",
+            f"O reporte #{original.id} está oculto aos residentes; reponha-o ou escolha outro original.",
+        )
     if reporte.estado == models.EstadoReporte.resolvido:
         raise ErroApi(409, "reporte_resolvido", f"O reporte #{reporte.id} já está resolvido.")
     if original.estado == models.EstadoReporte.resolvido:
@@ -502,6 +545,28 @@ def _juntar_co_reporter(db: Session, reporte: models.Reporte, original: models.R
         relacao.tipo = models.TipoSeguidor.co_reporter
 
 
+def _passar_aviso_para_o_original(
+    db: Session, reporte: models.Reporte, original: models.Reporte
+) -> None:
+    """US-14: o risco continua no original, por isso o aviso ativo passa para ele.
+
+    Se o original já tem um aviso ativo, ou se o duplicado está oculto (US-32), o aviso
+    fica no duplicado e `registar_mudanca_estado` arquiva-o: o texto pode identificar
+    alguém e, ligado a um original visível, voltava a estar à vista dos residentes.
+    """
+    if reporte.oculto_em is not None:
+        return
+    com_aviso = (
+        db.query(models.Aviso.id)
+        .filter(models.Aviso.reporte_id == original.id, models.Aviso.arquivado_em.is_(None))
+        .first()
+    )
+    if com_aviso is None:
+        db.query(models.Aviso).filter(
+            models.Aviso.reporte_id == reporte.id, models.Aviso.arquivado_em.is_(None)
+        ).update({models.Aviso.reporte_id: original.id}, synchronize_session=False)
+
+
 @router.post("/{reporte_id}/duplicado", response_model=schemas.ReporteDetalheOut)
 def marcar_duplicado(
     reporte_id: int,
@@ -509,7 +574,10 @@ def marcar_duplicado(
     admin: Annotated[models.Administrador, Depends(admin_do_pedido)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    """US-22: fecha o reporte como duplicado de outro e o autor passa a co-reporter do original."""
+    """US-22: fecha o reporte como duplicado de outro e o autor passa a co-reporter do original.
+
+    US-14: o aviso de risco ativo também passa para o original.
+    """
     _reporte_do_condominio(db, reporte_id, admin)
     if dados.original_id == reporte_id:
         raise ErroApi(409, "reporte_igual", "Um reporte não pode ser duplicado de si próprio.")
@@ -521,14 +589,52 @@ def marcar_duplicado(
         estado_anterior = reporte.estado
         reporte.duplicado_de_id = original.id
         db.flush()
+        _passar_aviso_para_o_original(db, reporte, original)
         if not registar_mudanca_estado(
             db, reporte.id, estado_anterior, models.EstadoReporte.resolvido,
-            f"Reporte duplicado do #{original.id}", admin,
+            _nota_duplicado(original.id), admin,
         ):
             # Só acontece sem bloqueio de linhas (SQLite): o estado mudou entretanto.
             db.rollback()
             raise ErroApi(409, "reporte_resolvido", f"O reporte #{reporte_id} mudou de estado entretanto.")
         _juntar_co_reporter(db, reporte, original)
+        db.commit()
+    except OperationalError as exc:
+        db.rollback()
+        raise indisponivel() from exc
+    db.expire_all()
+    return _detalhe(_reporte_do_condominio(db, reporte_id, admin), admin)
+
+
+@router.put("/{reporte_id}/oculto", response_model=schemas.ReporteDetalheOut)
+def ocultar_reporte(
+    reporte_id: int,
+    dados: schemas.OcultarReporteIn,
+    admin: Annotated[models.Administrador, Depends(admin_do_pedido)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """US-32: oculta o reporte aos residentes, ou repõe-no, e regista o motivo no histórico."""
+    _reporte_do_condominio(db, reporte_id, admin)
+    try:
+        # O bloqueio impede duas ocultações em simultâneo e garante que o histórico
+        # fica com o estado atual do reporte.
+        reporte = _bloquear(db, [reporte_id], admin.condominio_id)[reporte_id]
+        if dados.oculto == (reporte.oculto_em is not None):
+            db.rollback()
+            if dados.oculto:
+                raise ErroApi(409, "ja_oculto", "O reporte já está oculto.")
+            raise ErroApi(409, "nao_oculto", "O reporte não está oculto.")
+        reporte.oculto_em = func.now() if dados.oculto else None
+        reporte.oculto_por = admin.id if dados.oculto else None
+        db.add(models.ReporteHistorico(
+            reporte_id=reporte.id,
+            acao=models.AcaoHistorico.ocultado if dados.oculto else models.AcaoHistorico.reposto,
+            estado_anterior=reporte.estado,
+            estado_novo=reporte.estado,
+            nota=dados.motivo,
+            autor_tipo="administrador",
+            autor_id=admin.id,
+        ))
         db.commit()
     except OperationalError as exc:
         db.rollback()
@@ -557,10 +663,22 @@ def _nomes_admins(
 def _detalhe(
     reporte: models.Reporte, quem: models.Administrador | models.Identidade
 ) -> schemas.ReporteDetalheOut:
+    ve_motivos = isinstance(quem, models.Administrador)
+    nota_escondida = _nota_duplicado(reporte.duplicado_de_id) if _original_escondido(reporte, quem) else None
+
+    def nota(h: models.ReporteHistorico) -> str | None:
+        # US-32: o motivo pode identificar o terceiro que a ocultação protege. Depois
+        # de repor, os residentes veem a ação, mas não o motivo.
+        if not ve_motivos and h.acao != models.AcaoHistorico.estado:
+            return None
+        if nota_escondida is not None and h.nota == nota_escondida:
+            return "Reporte duplicado de outro reporte"
+        return h.nota
+
     nomes = _nomes_admins(reporte, quem)
     historico = [schemas.ReporteHistoricoOut.model_validate({
-        "estado_anterior": h.estado_anterior, "estado_novo": h.estado_novo,
-        "nota": h.nota, "autor_tipo": h.autor_tipo, "criado_em": h.criado_em,
+        "acao": h.acao, "estado_anterior": h.estado_anterior, "estado_novo": h.estado_novo,
+        "nota": nota(h), "autor_tipo": h.autor_tipo, "criado_em": h.criado_em,
         "autor_nome": nomes.get(h.autor_id) if h.autor_tipo == "administrador" else None,
     }) for h in sorted(reporte.historico, key=lambda h: (h.criado_em, h.id))]
     if not any(h.estado_anterior is None for h in historico):
@@ -569,6 +687,7 @@ def _detalhe(
             nota=None, autor_tipo="sistema", criado_em=reporte.criado_em,
         ))
     co_reporters = None
+    aviso_ativo_id = None
     if isinstance(quem, models.Administrador):
         # US-22: só o administrador vê quem mais reportou o problema.
         co_reporters = [
@@ -580,8 +699,12 @@ def _detalhe(
             for s in sorted(reporte.seguidores, key=lambda s: s.identidade_id)
             if s.tipo == models.TipoSeguidor.co_reporter
         ]
+        aviso_ativo_id = next((a.id for a in reporte.avisos if a.arquivado_em is None), None)
     return schemas.ReporteDetalheOut(
-        **_vista(reporte, quem).model_dump(), historico=historico, co_reporters=co_reporters
+        **_vista(reporte, quem).model_dump(),
+        historico=historico,
+        co_reporters=co_reporters,
+        aviso_ativo_id=aviso_ativo_id,
     )
 
 

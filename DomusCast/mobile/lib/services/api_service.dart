@@ -73,6 +73,18 @@ class ApiService {
   /// Tempo máximo à espera de `getReportes`.
   static const timeoutReportes = Duration(seconds: 15);
 
+  /// US-16: totais do mês atual no prédio, `{periodo: "AAAA-MM", resolvidos, abertos}`.
+  /// Erros: 401 credencial inválida, 503 base de dados.
+  Future<Map<String, dynamic>> getProgresso({required String credencial}) async {
+    final r = await _client
+        .get(
+          Uri.parse('$baseUrl/progresso').replace(queryParameters: {'periodo': 'mes'}),
+          headers: _auth(credencial),
+        )
+        .timeout(timeoutReportes);
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
   Future<Map<String, dynamic>> getReporte(int id, {String? credencial}) async {
     final r = await _client.get(
       Uri.parse('$baseUrl/reportes/$id'),
@@ -110,7 +122,8 @@ class ApiService {
   /// Devolve o detalhe do reporte, já Resolvido e ligado ao original.
   /// Erros: 403 residente, 404 reporte ou original inexistente ou de outro
   /// condomínio, 409 com `codigo` `reporte_igual`, `reporte_ja_duplicado`,
-  /// `original_ja_duplicado`, `reporte_resolvido` ou `original_resolvido`, 503.
+  /// `original_ja_duplicado`, `original_oculto`, `reporte_resolvido` ou
+  /// `original_resolvido`, 503.
   Future<Map<String, dynamic>> marcarDuplicado({
     required String credencial,
     required int reporteId,
@@ -121,6 +134,26 @@ class ApiService {
           Uri.parse('$baseUrl/reportes/$reporteId/duplicado'),
           headers: {..._auth(credencial), 'Content-Type': 'application/json'},
           body: jsonEncode({'original_id': originalId}),
+        )
+        .timeout(timeoutMudarEstado);
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
+  /// US-32: o administrador oculta o reporte aos residentes, ou repõe-no, com um
+  /// motivo (1 a 500 caracteres). Devolve o detalhe atualizado.
+  /// Erros: 403 residente, 404 reporte de outro condomínio, 409 com `codigo`
+  /// `ja_oculto` ou `nao_oculto`, 422 motivo inválido, 503 base de dados.
+  Future<Map<String, dynamic>> ocultarReporte({
+    required String credencial,
+    required int reporteId,
+    required bool oculto,
+    required String motivo,
+  }) async {
+    final r = await _client
+        .put(
+          Uri.parse('$baseUrl/reportes/$reporteId/oculto'),
+          headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+          body: jsonEncode({'oculto': oculto, 'motivo': motivo}),
         )
         .timeout(timeoutMudarEstado);
     return _corpo(r, 200) as Map<String, dynamic>;
@@ -342,13 +375,15 @@ class ApiService {
 
   // --- US-23: remover identidade ---------------------------------------------
 
-  /// Lista `{id, nome, criado_em}` dos residentes ativos da fração (administrador).
+  /// Lista `{id, nome, criado_em, papel}` dos residentes ativos da fração.
   Future<List<Map<String, dynamic>>> getIdentidadesFracao(
       int fracaoId, String credencial) async {
-    final r = await _client.get(
-      Uri.parse('$baseUrl/fracoes/$fracaoId/identidades'),
-      headers: _auth(credencial),
-    );
+    final r = await _client
+        .get(
+          Uri.parse('$baseUrl/fracoes/$fracaoId/identidades'),
+          headers: _auth(credencial),
+        )
+        .timeout(timeoutIdentidades);
     return (_corpo(r, 200) as List<dynamic>).cast<Map<String, dynamic>>();
   }
 
@@ -359,6 +394,49 @@ class ApiService {
       headers: _auth(credencial),
     );
     if (r.statusCode != 204) throw _apiException(r);
+  }
+
+  /// Tempo máximo à espera das rotas das identidades e do papel (US-33).
+  static const timeoutIdentidades = Duration(seconds: 15);
+
+  /// US-33: atribui ou retira o papel de comissão (administrador).
+  /// Sem resposta, a alteração pode ter sido feita: quem chama volta a ler a lista.
+  Future<Map<String, dynamic>> alterarPapelIdentidade(
+      int identidadeId, String papel, String credencial) async {
+    final r = await _client
+        .put(
+          Uri.parse('$baseUrl/identidades/$identidadeId/papel'),
+          headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+          body: jsonEncode({'papel': papel}),
+        )
+        .timeout(timeoutIdentidades);
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
+  /// Identidade e papel atuais, sempre obtidos do servidor.
+  Future<Map<String, dynamic>> getIdentidadeMe(String credencial) async {
+    final r = await _client
+        .get(Uri.parse('$baseUrl/identidades/me'), headers: _auth(credencial))
+        .timeout(timeoutIdentidades);
+    return _corpo(r, 200) as Map<String, dynamic>;
+  }
+
+  /// US-21: o residente corrige o nome, com as regras da US-15. Devolve
+  /// `{id, nome, fracao, papel}`, como [getIdentidadeMe].
+  /// Erros: 401 (também com a identidade removida), 409 `nome_duplicado`, 422 nome
+  /// vazio ou com mais de 200 caracteres, 503.
+  Future<Map<String, dynamic>> corrigirNome({
+    required String credencial,
+    required String nome,
+  }) async {
+    final r = await _client
+        .patch(
+          Uri.parse('$baseUrl/identidades/me'),
+          headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+          body: jsonEncode({'nome': nome}),
+        )
+        .timeout(timeoutIdentidades);
+    return _corpo(r, 200) as Map<String, dynamic>;
   }
 
   // --- US-13: reuniões -------------------------------------------------------
@@ -405,6 +483,63 @@ class ApiService {
           {'data_hora': dataHora.toUtc().toIso8601String(), 'local': local}),
     );
     return _corpo(r, r.statusCode == 200 ? 200 : 201) as Map<String, dynamic>;
+  }
+
+  // --- US-06: quadro de avisos -----------------------------------------------
+
+  /// Tempo máximo à espera de cada pedido dos avisos.
+  static const timeoutAvisos = Duration(seconds: 15);
+
+  /// Avisos do condomínio, do mais recente para o mais antigo: os ativos ou, com
+  /// [arquivados], os do histórico. `{id, titulo, texto, local, reporte_id,
+  /// reporte_resolvido, publicado_em, arquivado_em}`; `local` só vem preenchido num
+  /// aviso de risco (US-14).
+  Future<List<Map<String, dynamic>>> getAvisos(String credencial,
+      {bool arquivados = false}) async {
+    final r = await _client
+        .get(
+          Uri.parse('$baseUrl/avisos')
+              .replace(queryParameters: {'arquivados': '$arquivados'}),
+          headers: _auth(credencial),
+        )
+        .timeout(timeoutAvisos);
+    return (_corpo(r, 200) as List<dynamic>).cast<Map<String, dynamic>>();
+  }
+
+  /// Publica um aviso (administrador) e devolve-o. Com [reporteId] e [local], é um
+  /// aviso de risco ligado a esse reporte (US-14).
+  /// Erros: 403 residente, 422 título (1 a 120), texto (1 a 2000) ou local (1 a 200)
+  /// inválido, 503. Num aviso de risco, também 404 e 409 `aviso_ja_existe`,
+  /// `reporte_resolvido` ou `reporte_oculto`.
+  Future<Map<String, dynamic>> publicarAviso({
+    required String credencial,
+    required String titulo,
+    required String texto,
+    int? reporteId,
+    String? local,
+  }) async {
+    final r = await _client
+        .post(
+          Uri.parse('$baseUrl/avisos'),
+          headers: {..._auth(credencial), 'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'titulo': titulo,
+            'texto': texto,
+            if (reporteId != null) 'reporte_id': reporteId,
+            if (local != null) 'local': local,
+          }),
+        )
+        .timeout(timeoutAvisos);
+    return _corpo(r, 201) as Map<String, dynamic>;
+  }
+
+  /// Passa um aviso para o histórico (administrador) e devolve-o.
+  /// Erros: 403 residente, 404 de outro condomínio, 409 `aviso_ja_arquivado`, 503.
+  Future<Map<String, dynamic>> arquivarAviso(int id, String credencial) async {
+    final r = await _client
+        .post(Uri.parse('$baseUrl/avisos/$id/arquivar'), headers: _auth(credencial))
+        .timeout(timeoutAvisos);
+    return _corpo(r, 200) as Map<String, dynamic>;
   }
 
   // --- US-10: transcrição privada da ata -----------------------------------

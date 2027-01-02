@@ -26,6 +26,12 @@ class EstadoReporte(str, enum.Enum):
     resolvido = "resolvido"
 
 
+class AcaoHistorico(str, enum.Enum):
+    estado = "estado"
+    ocultado = "ocultado"
+    reposto = "reposto"
+
+
 class PapelIdentidade(str, enum.Enum):
     residente = "residente"
     comissao = "comissao"
@@ -211,6 +217,9 @@ class Reporte(Base):
     )
     duplicado_de_id = Column(Integer, ForeignKey(REPORTE_FK), nullable=True)
     idempotency_key = Column(String(64), nullable=True)  # única por autor (US-09)
+    # US-32: preenchidos enquanto o reporte está oculto aos residentes.
+    oculto_em = Column(DateTime(timezone=True), nullable=True)
+    oculto_por = Column(Integer, ForeignKey("administrador.id"), nullable=True)
     criado_em = Column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -240,6 +249,13 @@ class ReporteHistorico(Base):
 
     id = Column(Integer, primary_key=True)
     reporte_id = Column(Integer, ForeignKey(REPORTE_FK), nullable=False)
+    # US-32: ao ocultar ou repor, o estado anterior e o novo são iguais.
+    acao = Column(
+        Enum(AcaoHistorico, name="acao_historico"),
+        nullable=False,
+        default=AcaoHistorico.estado,
+        server_default="estado",
+    )
     estado_anterior = Column(Enum(EstadoReporte, name="estado_reporte"), nullable=True)
     estado_novo = Column(Enum(EstadoReporte, name="estado_reporte"), nullable=False)
     nota = Column(Text, nullable=True)
