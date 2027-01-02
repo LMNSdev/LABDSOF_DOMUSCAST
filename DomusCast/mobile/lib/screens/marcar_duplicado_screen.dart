@@ -377,11 +377,11 @@ class _ConfirmarDuplicadoScreenState extends State<ConfirmarDuplicadoScreen> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  // US-14: o risco continua no original, mas o aviso sai do quadro.
+                  // US-14: o risco continua no original.
                   if (widget.reporte['aviso_ativo_id'] != null) ...[
                     Text(
-                      'O aviso de risco do #$id sai do quadro. Se o risco se mantiver, '
-                      'confirme que o #$originalId tem um aviso.',
+                      'O aviso de risco do #$id passa para o #$originalId. Se o #$originalId '
+                      'já tiver um aviso, o do #$id é arquivado.',
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 8),

@@ -377,8 +377,10 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('fechar como duplicado avisa que o aviso sai do quadro', (tester) async {
+  testWidgets('fechar como duplicado diz o que acontece ao aviso', (tester) async {
     final original = {..._reporte(), 'id': 15};
+    const texto =
+        'O aviso de risco do #12 passa para o #15. Se o #15 já tiver um aviso, o do #12 é arquivado.';
     for (final (aviso, esperado) in [(7, findsOneWidget), (null, findsNothing)]) {
       _ecraAlto(tester);
       await tester.pumpWidget(MaterialApp(home: EscolherOriginalScreen(
@@ -394,7 +396,7 @@ void main() {
       await tester.tap(find.textContaining('#15'));
       await tester.pumpAndSettle();
       await _tocar(tester, 'Continuar');
-      expect(find.textContaining('O aviso de risco do #12 sai do quadro.'), esperado);
+      expect(find.text(texto), esperado);
       Navigator.of(tester.element(find.text('Confirmar duplicado'))).pop();
       await tester.pumpAndSettle();
     }

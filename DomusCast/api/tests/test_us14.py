@@ -126,7 +126,54 @@ def test_resolver_arquiva_o_aviso(client, cenario):
     assert arquivado == {**aviso, "reporte_resolvido": True, "arquivado_em": arquivado["arquivado_em"]}
 
 
-def test_fechar_como_duplicado_arquiva_o_aviso_mas_nao_o_da_como_resolvido(client, cenario):
+def test_fechar_como_duplicado_passa_o_aviso_para_o_original(client, cenario):
+    admin, _, rui, original = cenario
+    repetido = reportar(client, rui, "Chão partido").json()["id"]
+    aviso = _avisar(client, admin, repetido).json()
+
+    assert _duplicar(client, admin, repetido, original).json()["aviso_ativo_id"] is None
+
+    # O risco continua no original, e o aviso não sai do quadro.
+    assert _detalhe(client, admin, original)["aviso_ativo_id"] == aviso["id"]
+    assert _listar(client, rui) == [{**aviso, "reporte_id": original}]
+    assert _listar(client, rui, arquivados=True) == []
+
+    _resolver(client, admin, original)
+    assert _listar(client, rui) == []
+    [arquivado] = _listar(client, rui, arquivados=True)
+    assert (arquivado["reporte_id"], arquivado["reporte_resolvido"]) == (original, True)
+
+
+def test_fechar_um_duplicado_oculto_arquiva_o_aviso_sem_o_passar(client, cenario):
+    """O texto pode identificar alguém: ligado a um original visível, voltava aos residentes."""
+    admin, marta, rui, original = cenario
+    repetido = reportar(client, rui, "Chão partido").json()["id"]
+    aviso = _avisar(client, admin, repetido).json()
+    _ocultar(client, admin, repetido)
+
+    assert _duplicar(client, admin, repetido, original).status_code == 200
+
+    assert _detalhe(client, admin, original)["aviso_ativo_id"] is None
+    for residente in (marta, rui):
+        assert _listar(client, residente) == []
+        assert _listar(client, residente, arquivados=True) == []
+    [arquivado] = _listar(client, admin, arquivados=True)
+    assert (arquivado["id"], arquivado["reporte_id"]) == (aviso["id"], repetido)
+
+
+def test_fechar_como_duplicado_nao_reativa_um_aviso_arquivado(client, cenario):
+    admin, _, rui, original = cenario
+    repetido = reportar(client, rui, "Chão partido").json()["id"]
+    aviso = _avisar(client, admin, repetido).json()
+    arquivado = client.post(f"/avisos/{aviso['id']}/arquivar", headers=auth(admin)).json()
+
+    assert _duplicar(client, admin, repetido, original).status_code == 200
+
+    assert _listar(client, rui) == []
+    assert _listar(client, rui, arquivados=True) == [arquivado]
+
+
+def test_fechar_como_duplicado_com_aviso_no_original_arquiva_o_do_duplicado(client, cenario):
     admin, _, rui, original = cenario
     repetido = reportar(client, rui, "Chão partido").json()["id"]
     do_original = _avisar(client, admin, original).json()
@@ -363,3 +410,27 @@ def test_avisar_e_resolver_em_simultaneo_nao_deixa_um_aviso_ativo(client, cenari
         assert len(_listar(client, admin, arquivados=True)) == 1
     else:
         _confirmar_409(avisar, "reporte_resolvido")
+
+
+@so_postgresql
+@pytest.mark.parametrize("aviso_primeiro", [True, False])
+def test_avisar_no_original_e_duplicar_em_simultaneo_deixa_um_so_aviso_ativo(client, cenario, aviso_primeiro):
+    admin, _, rui, original = cenario
+    repetido = reportar(client, rui, "Chão partido").json()["id"]
+    do_repetido = _avisar(client, admin, repetido).json()
+    pedidos = [
+        lambda: _avisar(client, admin, original),
+        lambda: _duplicar(client, admin, repetido, original),
+    ]
+
+    respostas = _em_simultaneo(original, *(pedidos if aviso_primeiro else pedidos[::-1]))
+
+    avisar, duplicar = respostas if aviso_primeiro else respostas[::-1]
+    assert duplicar.status_code == 200
+    [ativo] = _listar(client, admin)
+    assert ativo["reporte_id"] == original
+    if aviso_primeiro:
+        assert ativo["id"] == avisar.json()["id"]
+    else:
+        _confirmar_409(avisar, "aviso_ja_existe")
+        assert ativo["id"] == do_repetido["id"]

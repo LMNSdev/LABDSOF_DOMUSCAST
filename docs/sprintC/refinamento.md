@@ -47,7 +47,7 @@ Aqui ficam as sessões de refinamento do Sprint C. Em cada uma, a equipa prepara
 - **Entrada:** "Criar aviso de risco" no detalhe do reporte. Só aparece ao administrador, com o reporte por resolver e sem aviso ativo.
 - **Local obrigatório:** de 1 a 200 caracteres, como o local da reunião (US-13). O critério pede "assunto e local" e o local é o que torna o aviso útil a quem passa.
 - **Um aviso ativo por reporte:** um segundo dá `409 aviso_ja_existe`. Um reporte resolvido dá `409 reporte_resolvido`, porque o aviso seria arquivado logo a seguir.
-- **Arquivo automático:** acontece na mesma transação da mudança para Resolvido, dentro de `registar_mudanca_estado` (US-05). Assim, fechar um reporte como duplicado (US-22) também arquiva o aviso, sem código repetido.
+- **Arquivo automático:** acontece na mesma transação da mudança para Resolvido, dentro de `registar_mudanca_estado` (US-05). Ao fechar um reporte como duplicado (US-22), o aviso passa para o original, onde o risco continua; só é arquivado se o original já tiver um aviso ativo ou se o duplicado estiver oculto (alterado na revisão do [PR #209](https://github.com/LMNSdev/LABDSOF_DOMUSCAST/pull/209); antes era sempre arquivado).
 - **Privacidade:** o aviso mostra o nº do reporte, mas nunca o autor, os co-reporters nem a fração. Os reportes já são visíveis a todos, e o autor continua oculto segundo a US-09.
 
 ### US-32: Ocultar e repor um reporte
