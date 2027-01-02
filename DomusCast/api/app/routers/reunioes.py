@@ -128,9 +128,20 @@ def listar_reunioes(
     Sem filtros, as de hoje em diante (dia de Portugal continental). O admin
     usa `incluir_passadas` para anexar o áudio após a assembleia. Com `desde`,
     as criadas ou alteradas desde essa data (US-28).
+
+    US-26: cada reunião traz `ata_aprovada_em`, para a lista de atas do residente
+    não precisar de um pedido por reunião. O join só apanha a ata aprovada: uma ata
+    por aprovar dá `null`, como não haver ata. A aprovação avança
+    `reuniao.atualizado_em`, e por isso a ata nova aparece em `desde`.
     """
-    consulta = db.query(models.Reuniao).filter(
-        models.Reuniao.condominio_id == condominio_de(quem)
+    consulta = (
+        db.query(models.Reuniao, models.Ata.aprovada_em)
+        .outerjoin(
+            models.Ata,
+            (models.Ata.reuniao_id == models.Reuniao.id)
+            & (models.Ata.estado == models.EstadoAta.aprovada),
+        )
+        .filter(models.Reuniao.condominio_id == condominio_de(quem))
     )
     if incluir_passadas and not isinstance(quem, models.Administrador):
         raise HTTPException(status_code=403, detail="Só o administrador pode consultar reuniões passadas.")
@@ -140,6 +151,13 @@ def listar_reunioes(
     elif desde is not None:
         consulta = consulta.filter(models.Reuniao.atualizado_em >= desde.astimezone(timezone.utc))
     try:
-        return consulta.order_by(models.Reuniao.data_hora, models.Reuniao.id).all()
+        linhas = consulta.order_by(models.Reuniao.data_hora, models.Reuniao.id).all()
     except OperationalError as exc:
         raise indisponivel() from exc
+    # `model_validate` com um dict corre o validador do fuso também em `ata_aprovada_em`.
+    return [
+        schemas.ReuniaoOut.model_validate(
+            {**schemas.ReuniaoOut.model_validate(reuniao).model_dump(), "ata_aprovada_em": aprovada_em}
+        )
+        for reuniao, aprovada_em in linhas
+    ]
