@@ -52,6 +52,23 @@ class OcultoBadge extends StatelessWidget {
   );
 }
 
+/// US-14: um aviso ligado a um reporte. As cores são as do wireframe.
+class RiscoBadge extends StatelessWidget {
+  final String texto;
+  final double tamanho;
+
+  const RiscoBadge({super.key, this.texto = 'Risco', this.tamanho = 12});
+
+  @override
+  Widget build(BuildContext context) => _Etiqueta(
+    bg: const Color(0xFFFDECEA),
+    fg: const Color(0xFF8C1D18),
+    label: texto,
+    icon: Icons.warning_amber_rounded,
+    tamanho: tamanho,
+  );
+}
+
 class _Etiqueta extends StatelessWidget {
   final Color bg;
   final Color fg;

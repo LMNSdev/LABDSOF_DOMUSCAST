@@ -11,6 +11,7 @@ reporte oculto não existe para os residentes, incluindo o autor.
 import io
 import os
 import warnings
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
@@ -365,6 +366,7 @@ def _reporte_do_condominio(db: Session, reporte_id: int, quem: models.Administra
                 joinedload(models.Reporte.autor).joinedload(models.Identidade.fracao),
                 joinedload(models.Reporte.duplicado_de),
                 joinedload(models.Reporte.historico),
+                selectinload(models.Reporte.avisos),
                 selectinload(models.Reporte.seguidores)
                 .joinedload(models.ReporteSeguidor.identidade)
                 .joinedload(models.Identidade.fracao),
@@ -416,6 +418,9 @@ def registar_mudanca_estado(
     mudança duas vezes. Devolve `False` se outro pedido mudou o estado entretanto.
     Não faz commit, para a US-22 a poder usar na sua própria transação. O histórico
     é só de inserção: nunca se altera nem apaga uma entrada.
+
+    US-14: ao passar a Resolvido, o aviso ativo do reporte é arquivado na mesma
+    transação. Um aviso já arquivado à mão mantém a sua data.
     """
     alterados = (
         db.query(models.Reporte)
@@ -435,6 +440,12 @@ def registar_mudanca_estado(
         autor_tipo="administrador",
         autor_id=admin.id,
     ))
+    if estado_novo == models.EstadoReporte.resolvido:
+        db.query(models.Aviso).filter(
+            models.Aviso.reporte_id == reporte_id, models.Aviso.arquivado_em.is_(None)
+        ).update(
+            {models.Aviso.arquivado_em: datetime.now(timezone.utc)}, synchronize_session=False
+        )
     return True
 
 
@@ -534,6 +545,28 @@ def _juntar_co_reporter(db: Session, reporte: models.Reporte, original: models.R
         relacao.tipo = models.TipoSeguidor.co_reporter
 
 
+def _passar_aviso_para_o_original(
+    db: Session, reporte: models.Reporte, original: models.Reporte
+) -> None:
+    """US-14: o risco continua no original, por isso o aviso ativo passa para ele.
+
+    Se o original já tem um aviso ativo, ou se o duplicado está oculto (US-32), o aviso
+    fica no duplicado e `registar_mudanca_estado` arquiva-o: o texto pode identificar
+    alguém e, ligado a um original visível, voltava a estar à vista dos residentes.
+    """
+    if reporte.oculto_em is not None:
+        return
+    com_aviso = (
+        db.query(models.Aviso.id)
+        .filter(models.Aviso.reporte_id == original.id, models.Aviso.arquivado_em.is_(None))
+        .first()
+    )
+    if com_aviso is None:
+        db.query(models.Aviso).filter(
+            models.Aviso.reporte_id == reporte.id, models.Aviso.arquivado_em.is_(None)
+        ).update({models.Aviso.reporte_id: original.id}, synchronize_session=False)
+
+
 @router.post("/{reporte_id}/duplicado", response_model=schemas.ReporteDetalheOut)
 def marcar_duplicado(
     reporte_id: int,
@@ -541,7 +574,10 @@ def marcar_duplicado(
     admin: Annotated[models.Administrador, Depends(admin_do_pedido)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    """US-22: fecha o reporte como duplicado de outro e o autor passa a co-reporter do original."""
+    """US-22: fecha o reporte como duplicado de outro e o autor passa a co-reporter do original.
+
+    US-14: o aviso de risco ativo também passa para o original.
+    """
     _reporte_do_condominio(db, reporte_id, admin)
     if dados.original_id == reporte_id:
         raise ErroApi(409, "reporte_igual", "Um reporte não pode ser duplicado de si próprio.")
@@ -553,6 +589,7 @@ def marcar_duplicado(
         estado_anterior = reporte.estado
         reporte.duplicado_de_id = original.id
         db.flush()
+        _passar_aviso_para_o_original(db, reporte, original)
         if not registar_mudanca_estado(
             db, reporte.id, estado_anterior, models.EstadoReporte.resolvido,
             _nota_duplicado(original.id), admin,
@@ -631,6 +668,7 @@ def _detalhe(
             nota=None, autor_tipo="sistema", criado_em=reporte.criado_em,
         ))
     co_reporters = None
+    aviso_ativo_id = None
     if isinstance(quem, models.Administrador):
         # US-22: só o administrador vê quem mais reportou o problema.
         co_reporters = [
@@ -642,8 +680,12 @@ def _detalhe(
             for s in sorted(reporte.seguidores, key=lambda s: s.identidade_id)
             if s.tipo == models.TipoSeguidor.co_reporter
         ]
+        aviso_ativo_id = next((a.id for a in reporte.avisos if a.arquivado_em is None), None)
     return schemas.ReporteDetalheOut(
-        **_vista(reporte, quem).model_dump(), historico=historico, co_reporters=co_reporters
+        **_vista(reporte, quem).model_dump(),
+        historico=historico,
+        co_reporters=co_reporters,
+        aviso_ativo_id=aviso_ativo_id,
     )
 
 
