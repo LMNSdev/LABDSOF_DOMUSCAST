@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../local/estado_reportes.dart';
 import '../services/api_service.dart';
 import '../services/preferencias.dart';
 import '../widgets/anunciar.dart';
@@ -7,7 +8,8 @@ import '../widgets/estado_badge.dart';
 import 'o_meu_nome_screen.dart';
 
 /// Definições deste telemóvel (engrenagem nos Reportes). A US-16 cria o ecrã com o
-/// indicador do prédio; a US-21 acrescenta "O meu nome" e a US-11 as notificações.
+/// indicador do prédio; a US-21 acrescenta "O meu nome" e a US-11 as notificações
+/// de estado.
 class DefinicoesScreen extends StatefulWidget {
   final Preferencias preferencias;
 
@@ -22,6 +24,9 @@ class DefinicoesScreen extends StatefulWidget {
   /// US-23: a identidade foi removida pelo administrador (401).
   final VoidCallback? onAcessoRemovido;
 
+  /// US-11: com ele, o residente vê o interruptor "Notificações de estado".
+  final NotificacoesEstado? notificacoesEstado;
+
   const DefinicoesScreen({
     super.key,
     required this.preferencias,
@@ -30,6 +35,7 @@ class DefinicoesScreen extends StatefulWidget {
     this.nome,
     this.onNomeAlterado,
     this.onAcessoRemovido,
+    this.notificacoesEstado,
   });
 
   @override
@@ -38,6 +44,7 @@ class DefinicoesScreen extends StatefulWidget {
 
 class _DefinicoesScreenState extends State<DefinicoesScreen> {
   bool? _indicador;
+  bool? _notificacoes;
   late String? _nome = widget.nome;
 
   /// US-21, ecrã 4 do wireframe: a confirmação fica no topo até sair das Definições.
@@ -53,7 +60,28 @@ class _DefinicoesScreenState extends State<DefinicoesScreen> {
 
   Future<void> _ler() async {
     final ligado = await widget.preferencias.indicadorPredio();
-    if (mounted) setState(() => _indicador = ligado);
+    final notificacoes = await widget.notificacoesEstado?.ligadas();
+    if (mounted) {
+      setState(() {
+        _indicador = ligado;
+        _notificacoes = notificacoes;
+      });
+    }
+  }
+
+  /// US-11: desligar pára a tarefa; ligar agenda-a e, se o Android ainda não
+  /// autoriza, pede a autorização.
+  Future<void> _mudarNotificacoes(NotificacoesEstado notificacoes, bool ligadas) async {
+    setState(() => _notificacoes = ligadas);
+    try {
+      await notificacoes.definir(ligadas);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _notificacoes = !ligadas);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Não foi possível guardar a definição.')),
+      );
+    }
   }
 
   Future<void> _mudarIndicador(bool ligado) async {
@@ -94,6 +122,8 @@ class _DefinicoesScreenState extends State<DefinicoesScreen> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final indicador = _indicador;
+    final notificacoes = widget.notificacoesEstado;
+    final notificacoesLigadas = _notificacoes;
     final api = widget.api;
     final credencial = widget.credencial;
     final nome = _nome;
@@ -142,6 +172,18 @@ class _DefinicoesScreenState extends State<DefinicoesScreen> {
                         ],
                       ),
                       onTap: () => _abrirNome(api, credencial, nome),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (notificacoes != null && notificacoesLigadas != null) ...[
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: SwitchListTile(
+                      title: const Text('Notificações de estado'),
+                      subtitle: const Text('Quando um reporte seu muda de estado.'),
+                      value: notificacoesLigadas,
+                      onChanged: (v) => _mudarNotificacoes(notificacoes, v),
                     ),
                   ),
                   const SizedBox(height: 12),

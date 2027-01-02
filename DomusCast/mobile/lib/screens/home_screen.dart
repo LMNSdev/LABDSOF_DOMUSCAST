@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../local/envio_fila.dart';
+import '../local/estado_reportes.dart';
 import '../local/lembretes.dart';
 import '../local/queue_db.dart';
 import '../local/reportes_cache.dart';
@@ -15,6 +16,7 @@ import '../services/sessao_residente.dart';
 import 'acesso_removido_screen.dart';
 import 'avisos_screen.dart';
 import 'condominio_screen.dart';
+import 'reporte_detalhe_screen.dart';
 import 'reportes_list_screen.dart';
 import 'reunioes_screen.dart';
 
@@ -30,6 +32,9 @@ enum Separador { reportes, reunioes, avisos, condominio }
 /// US-18: envia a fila local desta sessão ao arrancar, ao voltar ao primeiro
 /// plano, logo depois de guardar um item e, com itens pendentes e a app aberta,
 /// de 30 em 30 segundos.
+///
+/// US-11: com um residente, agenda a tarefa das notificações de estado; tocar numa
+/// delas abre o reporte no separador Reportes.
 class HomeScreen extends StatefulWidget {
   final ApiService api;
   final SessaoAdmin? sessao;
@@ -51,6 +56,9 @@ class HomeScreen extends StatefulWidget {
   /// Preferências deste telemóvel (US-16); o armazenamento seguro, se nulas.
   final Preferencias? preferencias;
 
+  /// Notificações de estado do residente (US-11); as do telemóvel, se nulas.
+  final NotificacoesEstado? notificacoesEstado;
+
   const HomeScreen({
     super.key,
     required this.api,
@@ -63,6 +71,7 @@ class HomeScreen extends StatefulWidget {
     this.lembretes,
     this.cacheReunioes,
     this.preferencias,
+    this.notificacoesEstado,
   });
 
   @override
@@ -100,7 +109,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _enviarFila();
     // US-27: tocar num lembrete (também quando abriu a app) mostra as reuniões.
     abrirReunioesPedido.addListener(_abrirReunioes);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _abrirReunioes());
+    // US-11: o mesmo para uma notificação de estado, que abre o reporte.
+    abrirReportePedido.addListener(_abrirReporte);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _abrirReunioes();
+      _abrirReporte();
+    });
+    unawaited(_notificacoesEstado?.arrancar());
   }
 
   @override
@@ -162,12 +177,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final Lembretes _lembretes = widget.lembretes ?? PluginLembretes.instancia;
   late final CacheReunioes _cacheReunioes = widget.cacheReunioes ?? SqliteCacheReunioes();
 
+  /// US-11: só o residente recebe notificações de estado.
+  late final NotificacoesEstado? _notificacoesEstado = widget.sessaoResidente == null
+      ? null
+      : widget.notificacoesEstado ??
+          NotificacoesEstado.doTelemovel(preferencias: widget.preferencias, autorizacao: _lembretes);
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _fila.guardados.removeListener(_enviarFila);
     _novaTentativa?.cancel();
     abrirReunioesPedido.removeListener(_abrirReunioes);
+    abrirReportePedido.removeListener(_abrirReporte);
     _reportesAtivos.dispose();
     _reunioesAtivas.dispose();
     _avisosAtivos.dispose();
@@ -179,6 +201,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     abrirReunioesPedido.value = false;
     final i = _separadores.indexOf(Separador.reunioes);
     if (i != _atual) _escolher(i);
+  }
+
+  /// US-11: abre o reporte da notificação por cima da lista, no separador Reportes.
+  /// O administrador não recebe notificações de estado.
+  void _abrirReporte() {
+    final id = abrirReportePedido.value;
+    final sessao = _sessaoResidente;
+    if (id == null || !mounted || sessao == null || _removido) return;
+    abrirReportePedido.value = null;
+    final i = _separadores.indexOf(Separador.reportes);
+    if (i != _atual) _escolher(i);
+    final nav = _navs[Separador.reportes]!.currentState;
+    if (nav == null) return;
+    nav.popUntil((r) => r.isFirst);
+    nav.push(MaterialPageRoute<void>(
+      builder: (_) => ReporteDetalheScreen(
+        api: widget.api,
+        credencial: sessao.credencial,
+        reporteId: id,
+        onAcessoRemovido: _acessoRemovido,
+      ),
+    ));
   }
 
   Widget _raiz(Separador s) => switch (s) {
@@ -193,6 +237,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             onAcessoRemovido: widget.sessao == null ? _acessoRemovido : null,
             onNomeAlterado: widget.sessaoResidente == null ? null : _nomeAlterado,
             preferencias: widget.preferencias,
+            notificacoesEstado: _notificacoesEstado,
             ativo: _reportesAtivos,
           ),
         Separador.reunioes => ReunioesScreen(
@@ -244,7 +289,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// assembleias (US-27): os lembretes são cancelados e a lista de reuniões
   /// guardada é apagada. US-18: os itens por enviar desta identidade ficam
   /// recusados no telemóvel, o aviso diz quantos, e a lista de reportes guardada
-  /// desta sessão é apagada.
+  /// desta sessão é apagada. US-11: a tarefa das notificações de estado pára.
   /// US-21: o nome corrigido fica também guardado no telemóvel, para a próxima vez
   /// que a app abrir sem rede.
   Future<void> _nomeAlterado(String nome) async {
@@ -270,6 +315,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } catch (_) {
       // Sem notificações neste telemóvel: não há lembretes a cancelar.
     }
+    // Sem esperar: a tarefa também pára sozinha no 401 seguinte.
+    if (_notificacoesEstado case final n?) unawaited(n.parar());
     await _cacheReunioes.apagar(kListaResidente);
     final sessao = _sessaoEnvio;
     var itens = 0;
