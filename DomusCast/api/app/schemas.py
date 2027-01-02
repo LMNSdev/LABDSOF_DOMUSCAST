@@ -267,12 +267,15 @@ class ReuniaoOut(BaseModel):
     estado_sync: EstadoSyncReuniao
     criado_em: datetime
     atualizado_em: datetime
+    # US-26: quando a ata foi aprovada; nulo sem ata ou com uma ata por aprovar,
+    # para a lista não revelar que há um rascunho.
+    ata_aprovada_em: datetime | None = None
 
     model_config = {"from_attributes": True}
 
-    @field_validator("data_hora", "criado_em", "atualizado_em")
+    @field_validator("data_hora", "criado_em", "atualizado_em", "ata_aprovada_em")
     @classmethod
-    def com_fuso(cls, value: datetime) -> datetime:
+    def com_fuso(cls, value: datetime | None) -> datetime | None:
         return _em_utc(value)
 
 
@@ -392,7 +395,7 @@ class AtaAprovarIn(BaseModel):
 
 
 class AtaPublicaOut(BaseModel):
-    """Vista do residente (US-24): só a ata aprovada, sem transcrição, rascunho nem quem aprovou.
+    """Vista do residente (US-24, US-26): só a ata aprovada, sem transcrição, rascunho nem quem aprovou.
 
     Inclui a origem, para a app indicar que uma ata é manual e não gerada por IA (US-25).
     """

@@ -292,7 +292,12 @@ def consultar_ata(
     quem: Annotated[models.Administrador | models.Identidade, Depends(utilizador_atual)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    """Administrador: a ata em qualquer estado. Residente: só a ata aprovada (US-24)."""
+    """Administrador: a ata em qualquer estado. Residente: só a ata aprovada (US-24, US-26).
+
+    Ao residente, sem ata aprovada dá `404 ata_nao_publicada`: a mesma resposta para
+    uma reunião sem ata, com uma ata por aprovar, inexistente ou de outro condomínio,
+    para não revelar que há um rascunho (refinamento da US-26).
+    """
     try:
         ata = _ata_da_reuniao(db, condominio_de(quem), reuniao_id)
     except OperationalError as exc:
@@ -304,7 +309,7 @@ def consultar_ata(
         return _resposta(ata, db)
     # Ao residente, uma ata por aprovar é igual a não haver ata: não revela que existe.
     if ata is None or ata.estado != models.EstadoAta.aprovada:
-        raise HTTPException(status_code=404, detail="Ata não encontrada.")
+        raise ErroApi(404, "ata_nao_publicada", "A ata desta reunião ainda não foi publicada.")
     return schemas.AtaPublicaOut.model_validate(ata)
 
 

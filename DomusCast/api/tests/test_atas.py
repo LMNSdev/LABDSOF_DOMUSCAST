@@ -218,7 +218,7 @@ def test_residente_nao_ve_o_rascunho_por_aprovar(client, db, cenario):
     resposta = _get(client, cenario.reuniao.id, cenario.token_residente)
 
     assert resposta.status_code == 404
-    assert resposta.json()["codigo"] == "nao_encontrado"
+    assert resposta.json()["codigo"] == "ata_nao_publicada"  # US-26
     # Nem o rascunho nem a transcrição aparecem em lado nenhum da resposta.
     assert RASCUNHO not in resposta.text
     assert TRANSCRICAO not in resposta.text
