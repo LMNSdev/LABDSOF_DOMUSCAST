@@ -1,0 +1,61 @@
+@startuml
+title US-11: notificação de mudança de estado
+autonumber
+actor Residente
+participant App
+participant "Tarefa em segundo plano\n(workmanager)" as Tarefa
+participant API
+database PostgreSQL as BD
+actor Administrador
+
+== Síncrono: pedir autorização ==
+Residente -> App : envia o primeiro reporte
+activate App
+App -> API : POST /reportes
+API --> App : 201
+opt ligadas, ainda não perguntou\ne o Android ainda não autoriza
+  App --> Residente : "Quer ser avisado quando o estado mudar?"
+  Residente -> App : "Permitir notificações"
+  App --> Residente : pedido do Android 13+ (POST_NOTIFICATIONS)
+end
+deactivate App
+
+== Assíncrono: agendar ==
+App -> Tarefa : ao abrir a app com um residente:\nregisterPeriodicTask, 15 min, com rede\n(keep: não reinicia o intervalo)
+
+== Assíncrono: de 15 em 15 minutos ==
+Administrador -> API : PATCH /reportes/{id}/estado (US-05)
+API -> BD : estado e atualizado_em = now()
+
+Tarefa -> Tarefa : lê a sessão, a preferência e os\nestados conhecidos (armazenamento seguro)
+activate Tarefa
+Tarefa -> API : GET /reportes?filtro=meus\n&atualizado_desde=<maior atualizado_em recebido>
+activate API
+API -> BD : reportes do autor ou co-reporter,\nnão ocultos, atualizado_em >= data
+alt 200
+  API --> Tarefa : reportes alterados
+  Tarefa -> Tarefa : compara com o último estado conhecido\n(um reporte desconhecido compara-se com Aberto);\nguarda os estados e a nova data
+  opt primeira sincronização
+    Tarefa -> Tarefa : só guarda, não notifica
+  end
+  loop cada reporte que mudou de estado
+    Tarefa --> Residente : notificação local\n"Reporte #12: Em curso"
+  end
+else 401 (identidade removida, US-23)
+  API --> Tarefa : 401
+  Tarefa -> Tarefa : apaga os estados e cancela a tarefa
+else sem ligação ou 503
+  API --> Tarefa : erro
+  Tarefa -> Tarefa : nada muda; tenta no intervalo seguinte
+end
+deactivate API
+deactivate Tarefa
+
+== Síncrono: abrir o reporte ==
+Residente -> App : toca na notificação (payload reporte:12)
+activate App
+App -> API : GET /reportes/12
+API --> App : detalhe e histórico
+App --> Residente : Reporte #12, no separador Reportes (US-03)
+deactivate App
+@enduml
