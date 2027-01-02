@@ -14,7 +14,7 @@ O áudio, a transcrição integral e o manifesto local estão em `avaliacao-ia/r
 
 ## Ensaio técnico dos dez áudios TTS — 2 de janeiro de 2027
 
-Os dez [áudios TTS fictícios](avaliacao-ia/ensaios_tts/README.md) passaram pelo upload e Worker da US-10 com `gpt-transcribe` e `gpt-4o-mini`. O [resultado por caso](avaliacao-ia/ensaios_tts/resultado-api-2027-01-02.json) inclui hashes das saídas e do prompt. As transcrições e os rascunhos integrais foram guardados localmente em `avaliacao-ia/resultados/ensaio-tts-api-2027-01-02/`, fora do Git.
+Os dez [áudios TTS fictícios](avaliacao-ia/ensaios_tts/README.md) passaram pelo upload e Worker da US-10 com `gpt-transcribe` e `gpt-4o-mini`. O [resultado por caso](avaliacao-ia/ensaios_tts/resultado-api-2027-01-02.json) inclui hashes das saídas e do prompt. As [transcrições e atas propostas integrais](avaliacao-ia/ensaios_tts/saidas/README.md) estão versionadas para revisão; cada JSON tem os campos `transcricao` e `rascunho`.
 
 | Caso | Condição de ensaio | Distância ao texto fonte | Latência após upload | Decisões propostas | Citações em falta |
 |---|---|---:|---:|---:|---:|
@@ -46,7 +46,7 @@ A inspeção dos rascunhos contra os textos fonte mostrou falhas que a contagem 
 
 Estas observações são inspeção técnica das saídas, não classificações atribuídas à revisão humana declarada pelo utilizador. A pertinência de todas as citações, a cobertura das decisões e os factos críticos continuam sem uma grelha humana preenchida.
 
-Um [ensaio TTS adicional de 60 minutos](avaliacao-ia/ensaios_tts/resultado-api-60m-2027-01-02.json), composto a partir dos casos 01–05, terminou em `pendente_revisao` 63,362 segundos após o upload. A transcrição contém 8 652 palavras, o rascunho propõe três decisões com citações existentes e o residente não viu a ata por aprovar. A medição demonstra o percurso de áudio longo; as três decisões propostas não provam cobertura dos assuntos da hora inteira. O áudio e a saída integral estão guardados localmente em `avaliacao-ia/resultados/ensaio-tts-60m-2027-01-02/`, fora do Git.
+Um [ensaio TTS adicional de 60 minutos](avaliacao-ia/ensaios_tts/resultado-api-60m-2027-01-02.json), composto a partir dos casos 01–05, terminou em `pendente_revisao` 63,362 segundos após o upload. A transcrição contém 8 652 palavras, o rascunho propõe três decisões com citações existentes e o residente não viu a ata por aprovar. A medição demonstra o percurso de áudio longo; as três decisões propostas não provam cobertura dos assuntos da hora inteira. A [saída integral](avaliacao-ia/ensaios_tts/saidas/60.json) está versionada; o áudio composto permanece na pasta local ignorada pelo Git.
 
 ## Custo observado no painel OpenAI
 
