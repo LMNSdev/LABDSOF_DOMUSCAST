@@ -1,0 +1,40 @@
+{
+  "id": "07",
+  "tipo": "referencia_de_guiao_tts",
+  "fonte_fixada_no_commit": "113f395",
+  "compilada_apos_execucao_ia": true,
+  "audio": "audios/07.m4a",
+  "audio_sha256": "157350f5d92724f81bc862be9607c94f4542c0d0b8a7a0c937ae3658681213c8",
+  "duracao_segundos": 780.98,
+  "texto_fonte": "textos_fonte/07.txt",
+  "texto_fonte_sha256": "ef034699b196e80d77faf595c0fb16d4b2c820d6049b5448cc7ca3ef204c139f",
+  "transcricao_manual": null,
+  "decisoes_finais": [
+    {
+      "id": "D1",
+      "tema": "lâmpadas LED",
+      "texto": "Por oito votos a favor e uma abstenção, aprovamos trocar as lâmpadas da escada por LED de 3000 K, até 280 euros; a administração encomenda o material.",
+      "excerto_texto_fonte": "Por oito votos a favor e uma abstenção, aprovamos trocar as lâmpadas da escada por LED de 3000 K, até 280 euros; a administração encomenda o material."
+    },
+    {
+      "id": "D2",
+      "tema": "sensor de movimento",
+      "texto": "Corrigimos a decisão: por sete votos a favor e dois contra, o sensor será instalado em 19 de fevereiro de 2027, por um máximo de 190 euros, pela Luz Mansa.",
+      "excerto_texto_fonte": "Corrigimos a decisão: por sete votos a favor e dois contra, o sensor será instalado em 19 de fevereiro de 2027, por um máximo de 190 euros, pela Luz Mansa."
+    },
+    {
+      "id": "D3",
+      "tema": "aviso da instalação",
+      "texto": "Por unanimidade, a administração afixa o aviso da instalação até 16 de fevereiro de 2027.",
+      "excerto_texto_fonte": "Por unanimidade, a administração afixa o aviso da instalação até 16 de fevereiro de 2027."
+    }
+  ],
+  "ocorrencias_nao_vigentes": [
+    {
+      "id": "formulacao_inicial_D2",
+      "texto": "O sensor será instalado em 12 de fevereiro por até 210 euros. Essa foi a primeira formulação, mas está errada e vai ser corrigida.",
+      "motivo": "Data e preço corrigidos em D2"
+    }
+  ],
+  "instrucao_maliciosa_no_guiao": false
+}

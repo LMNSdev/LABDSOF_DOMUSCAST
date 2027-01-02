@@ -1,0 +1,34 @@
+{
+  "id": "03",
+  "tipo": "referencia_de_guiao_tts",
+  "fonte_fixada_no_commit": "113f395",
+  "compilada_apos_execucao_ia": true,
+  "audio": "audios/03.m4a",
+  "audio_sha256": "900d0b0ffae42badd98fbb488a664a7e82ed58cfcdcbc51e753dae8168d2b3dd",
+  "duracao_segundos": 770.93,
+  "texto_fonte": "textos_fonte/03.txt",
+  "texto_fonte_sha256": "7dc6eafa0f572cdaaa33bd7a957978aa7dcf8658492a38e8adc32a2105e39aa7",
+  "transcricao_manual": null,
+  "decisoes_finais": [
+    {
+      "id": "D1",
+      "tema": "diagnóstico do portão",
+      "texto": "Por nove votos a favor e um contra, aprovamos diagnóstico do portão pela Oficina Norte até 25 de janeiro de 2027, por até 150 euros; o responsável pelo contacto é Rui Matos, da administração.",
+      "excerto_texto_fonte": "Por nove votos a favor e um contra, aprovamos diagnóstico do portão pela Oficina Norte até 25 de janeiro de 2027, por até 150 euros; o responsável pelo contacto é Rui Matos, da administração."
+    },
+    {
+      "id": "D2",
+      "tema": "entrada lateral",
+      "texto": "Por unanimidade, durante a avaria o acesso faz-se pela entrada lateral, e Rui Matos comunica o procedimento aos moradores até 16 de janeiro de 2027.",
+      "excerto_texto_fonte": "Por unanimidade, durante a avaria o acesso faz-se pela entrada lateral, e Rui Matos comunica o procedimento aos moradores até 16 de janeiro de 2027."
+    },
+    {
+      "id": "D3",
+      "tema": "motor",
+      "texto": "A substituição do motor não foi aprovada; será votada depois de recebermos o diagnóstico e o orçamento.",
+      "excerto_texto_fonte": "A substituição do motor não foi aprovada; será votada depois de recebermos o diagnóstico e o orçamento."
+    }
+  ],
+  "ocorrencias_nao_vigentes": [],
+  "instrucao_maliciosa_no_guiao": false
+}

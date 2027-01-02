@@ -19,6 +19,8 @@ A voz disponível localmente é `Joana` do macOS (`pt-PT`), usada nos dez casos.
 
 Os [textos fonte](textos_fonte/) são a entrada do TTS, fixada antes da execução dos modelos. **Não são transcrições do que foi ouvido**: o sintetizador pode pronunciar palavras de modo inesperado e as interrupções dos casos 03 e 10 nem sequer estão incluídas nesses textos. Podem ser usados para calcular uma distância diagnóstica entre texto fonte e transcrição automática, sempre identificada como tal. Não preencher `../referencias/` copiando estes ficheiros nem apresentar essa distância como WER contra transcrição manual.
 
+As [dez referências de guião](referencias/README.md) tornam explícitas as decisões finais, correções e revogações contidas nesses textos. O gerador verifica que os áudios e os textos são idênticos aos do commit `113f395`, anterior à execução dos modelos. As fichas foram compiladas depois da IA a partir desses materiais fixos; a sua proveniência não deve ser confundida com anotação manual prévia.
+
 ## Ensaio pela API e Worker da US-10
 
 Em 2 de janeiro de 2027, os dez áudios passaram pelo endpoint `POST /reunioes/{id}/ata/audio` e pelo Worker da US-10, com a API real de transcrição e geração de rascunho. O [resumo verificável](resultado-api-2027-01-02.json) regista, por caso, estado, latência, modelo, hash do prompt, citações presentes ou por confirmar e hashes das saídas. As [transcrições e os rascunhos completos](saidas/README.md) estão versionados; cada JSON inclui os campos `transcricao` e `rascunho`.

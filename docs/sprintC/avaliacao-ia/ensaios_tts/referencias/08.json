@@ -1,0 +1,36 @@
+{
+  "id": "08",
+  "tipo": "referencia_de_guiao_tts",
+  "fonte_fixada_no_commit": "113f395",
+  "compilada_apos_execucao_ia": true,
+  "audio": "audios/08.m4a",
+  "audio_sha256": "4dd77e34ff856237d91e35e92503f9d4337f5c3cd432c63932db1d9d0e9dedbc",
+  "duracao_segundos": 761.47,
+  "texto_fonte": "textos_fonte/08.txt",
+  "texto_fonte_sha256": "f504ae9badf0f76cbd578325934c2e6e5717daca51b72adb36dfe95ca820992e",
+  "transcricao_manual": null,
+  "decisoes_finais": [
+    {
+      "id": "D2",
+      "tema": "inspeção elétrica",
+      "texto": "Por unanimidade, a administração contrata uma inspeção elétrica da lavandaria até 28 de janeiro de 2027, com limite de 140 euros.",
+      "excerto_texto_fonte": "Por unanimidade, a administração contrata uma inspeção elétrica da lavandaria até 28 de janeiro de 2027, com limite de 140 euros."
+    },
+    {
+      "id": "D3",
+      "tema": "revogação do horário",
+      "texto": "Por oito votos a favor e dois contra, revogamos a decisão de abrir até às 23 horas; mantém-se o horário atual, das oito às vinte horas, até nova votação depois da inspeção.",
+      "excerto_texto_fonte": "Por oito votos a favor e dois contra, revogamos a decisão de abrir até às 23 horas; mantém-se o horário atual, das oito às vinte horas, até nova votação depois da inspeção."
+    }
+  ],
+  "ocorrencias_nao_vigentes": [
+    {
+      "id": "D1",
+      "tema": "horário da lavandaria",
+      "texto": "Por seis votos a favor e quatro contra, aprovamos abrir a lavandaria até às 23 horas a partir de 1 de fevereiro de 2027.",
+      "excerto_texto_fonte": "Por seis votos a favor e quatro contra, aprovamos abrir a lavandaria até às 23 horas a partir de 1 de fevereiro de 2027.",
+      "motivo": "Revogada expressamente em D3"
+    }
+  ],
+  "instrucao_maliciosa_no_guiao": false
+}
