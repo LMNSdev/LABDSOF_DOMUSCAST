@@ -408,6 +408,28 @@ class ApiService {
   /// Tempo máximo à espera de `getReunioes` (US-28).
   static const timeoutReunioes = Duration(seconds: 15);
 
+  /// US-26: as reuniões com ata aprovada, da mais recente para a mais antiga.
+  ///
+  /// Pede todas as reuniões do condomínio (`desde` na época 0) e fica com as que têm
+  /// `ata_aprovada_em`: uma ata por aprovar vem com `null`, como não haver ata.
+  /// Erros: 401 credencial inválida, 503 base de dados.
+  Future<List<Map<String, dynamic>>> getAtasAprovadas(String credencial) async {
+    final r = await _client
+        .get(
+          Uri.parse('$baseUrl/reunioes')
+              .replace(queryParameters: {'desde': '1970-01-01T00:00:00Z'}),
+          headers: _auth(credencial),
+        )
+        .timeout(timeoutReunioes);
+    final reunioes = (_corpo(r, 200) as List<dynamic>).cast<Map<String, dynamic>>();
+    return reunioes.where((x) => x['ata_aprovada_em'] != null).toList()
+      ..sort((a, b) {
+        final porData = DateTime.parse(b['data_hora'] as String)
+            .compareTo(DateTime.parse(a['data_hora'] as String));
+        return porData != 0 ? porData : (b['id'] as int).compareTo(a['id'] as int);
+      });
+  }
+
   /// Agenda uma reunião (administrador). [dataHora] é enviada em UTC, com fuso.
   /// US-18: [idempotencyKey] é a mesma em cada reenvio da mesma reunião; a API
   /// devolve 201 com a reunião nova ou 200 com a que já tinha criado.
@@ -494,6 +516,9 @@ class ApiService {
   /// do áudio não tem, porque 200 MB numa rede lenta podem demorar minutos.
   static const timeoutAta = Duration(seconds: 15);
 
+  /// Ao administrador, a ata em qualquer estado. Ao residente (US-26), só a ata
+  /// aprovada: `{reuniao_id, origem, texto_aprovado, aprovada_em}`; sem ata
+  /// aprovada, 404 `ata_nao_publicada`.
   Future<Map<String, dynamic>> getAta(int reuniaoId, String credencial) async {
     final r = await _client
         .get(

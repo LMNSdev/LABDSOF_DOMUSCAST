@@ -12,6 +12,7 @@ import '../local/queue_db.dart';
 import '../local/reunioes_cache.dart';
 import '../services/api_service.dart';
 import 'ata_screen.dart';
+import 'atas_screen.dart';
 import '../theme.dart';
 import 'calendario_screen.dart';
 import 'nova_reuniao_screen.dart';
@@ -25,8 +26,8 @@ import 'por_enviar_screen.dart';
 /// guardada no telemóvel ([cache]).
 /// Residente (com [credencialResidente]): a lista das reuniões, guardada no
 /// telemóvel em [kListaResidente], com o lembrete local 24 horas antes de cada
-/// uma ([lembretes], US-27), e "Subscrever no calendário" (US-29). Um 401 chama
-/// [onAcessoRemovido] (US-23).
+/// uma ([lembretes], US-27), e "Subscrever no calendário" (US-29). Em "Atas", as
+/// atas aprovadas (US-26). Um 401 chama [onAcessoRemovido] (US-23).
 class ReunioesScreen extends StatelessWidget {
   final ApiService? api;
   final String? credencial;
@@ -614,6 +615,9 @@ class _ReunioesResidenteState extends State<_ReunioesResidente> with WidgetsBind
   /// A explicação está aberta: outra lista que chegue entretanto não a repete.
   bool _aExplicar = false;
 
+  /// US-26: "Atas" escolhido em vez de "Próximas".
+  bool _atas = false;
+
   /// Número do último pedido: ao voltar à app e puxar para atualizar, uma
   /// resposta mais lenta de um pedido anterior é ignorada (como no administrador).
   int _pedido = 0;
@@ -927,8 +931,41 @@ class _ReunioesResidenteState extends State<_ReunioesResidente> with WidgetsBind
 
     return Scaffold(
       appBar: AppBar(title: const Text('Reuniões')),
-      body: corpo,
-      bottomNavigationBar: SafeArea(
+      body: Column(children: [
+        // US-26: o residente já procura a assembleia neste separador (refinamento).
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<bool>(
+              showSelectedIcon: false,
+              style: SegmentedButton.styleFrom(
+                backgroundColor: Colors.white,
+                selectedBackgroundColor: scheme.primary,
+                selectedForegroundColor: scheme.onPrimary,
+              ),
+              segments: const [
+                ButtonSegment(value: false, label: Text('Próximas')),
+                ButtonSegment(value: true, label: Text('Atas')),
+              ],
+              selected: {_atas},
+              onSelectionChanged: (s) => setState(() => _atas = s.single),
+            ),
+          ),
+        ),
+        Expanded(
+          // Sem cópia offline: a lista de atas é pedida sempre que se abre.
+          child: _atas
+              ? AtasAprovadas(
+                  api: widget.api,
+                  credencial: widget.credencial,
+                  onAcessoRemovido: widget.onAcessoRemovido,
+                  ativo: widget.ativo,
+                )
+              : corpo,
+        ),
+      ]),
+      bottomNavigationBar: _atas ? null : SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
           child: OutlinedButton.icon(
