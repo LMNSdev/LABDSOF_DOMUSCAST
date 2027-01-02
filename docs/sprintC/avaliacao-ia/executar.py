@@ -146,28 +146,37 @@ def main() -> int:
     parser.add_argument("--saida", type=Path, required=True)
     parser.add_argument("--ensaio-tts", action="store_true")
     parser.add_argument("--audio-60m", type=Path, help="gravação sintética de 60 minutos, executada após os dez casos")
+    parser.add_argument("--apenas-audio-60m", type=Path, help="ensaio técnico isolado de um áudio sintético de 60 minutos")
     args = parser.parse_args()
+    if args.audio_60m and args.apenas_audio_60m:
+        parser.error("escolha apenas uma das opções de áudio de 60 minutos")
     if not os.getenv("OPENAI_API_KEY"):
         parser.error("OPENAI_API_KEY em falta no ambiente")
     try:
-        caminhos = ([RAIZ / "ensaios_tts" / "audios" / f"{id_}.m4a" for id_ in IDS]
-                    if args.ensaio_tts else audios_formais())
-        ids = IDS.copy()
-        if args.audio_60m:
-            if not args.audio_60m.is_file():
+        if args.apenas_audio_60m:
+            caminhos = [args.apenas_audio_60m]
+            ids = ["60"]
+        else:
+            caminhos = ([RAIZ / "ensaios_tts" / "audios" / f"{id_}.m4a" for id_ in IDS]
+                        if args.ensaio_tts else audios_formais())
+            ids = IDS.copy()
+        caminho_60m = args.apenas_audio_60m or args.audio_60m
+        if caminho_60m:
+            if not caminho_60m.is_file():
                 parser.error("áudio de 60 minutos em falta")
             try:
-                duracao_60m = duracao_audio(args.audio_60m)
+                duracao_60m = duracao_audio(caminho_60m)
             except (subprocess.SubprocessError, ValueError) as exc:
                 raise ValueError("não foi possível ler o áudio de 60 minutos") from exc
             if not 3540 <= duracao_60m <= 3660:
                 parser.error("o áudio adicional deve ter 60 minutos (±1 minuto)")
-            caminhos.append(args.audio_60m)
-            ids.append("60")
+            if args.audio_60m:
+                caminhos.append(args.audio_60m)
+                ids.append("60")
         if args.saida.exists() and any(args.saida.iterdir()):
             parser.error("a pasta de saída deve estar vazia para não misturar execuções")
         args.saida.mkdir(parents=True, mode=0o700, exist_ok=True)
-        executar(caminhos, args.saida, args.ensaio_tts, ids)
+        executar(caminhos, args.saida, args.ensaio_tts or bool(args.apenas_audio_60m), ids)
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"Execução interrompida: {exc}", file=sys.stderr)
         return 1
