@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
-from pydantic import ValidationError
+from pydantic import AwareDatetime, ValidationError
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -327,8 +327,14 @@ def listar_reportes(
     db: Annotated[Session, Depends(get_db)],
     filtro: Literal["todos", "meus"] = "todos",
     estado: models.EstadoReporte | None = None,
+    atualizado_desde: AwareDatetime | None = None,
 ):
-    """US-03: reportes do condomínio, filtrados e ordenados pela última alteração."""
+    """US-03: reportes do condomínio, filtrados e ordenados pela última alteração.
+
+    US-11: `atualizado_desde` (ISO 8601 com fuso; sem fuso dá 422) devolve só os
+    reportes com `atualizado_em` igual ou posterior, para a sincronização em segundo
+    plano da app. Com `filtro=meus`, inclui os reportes de que o residente é co-reporter.
+    """
     condominio_id = (
         quem.condominio_id if isinstance(quem, models.Administrador) else quem.fracao.condominio_id
     )
@@ -352,6 +358,10 @@ def listar_reportes(
             )
         if estado is not None:
             query = query.filter(models.Reporte.estado == estado)
+        if atualizado_desde is not None:
+            query = query.filter(
+                models.Reporte.atualizado_em >= atualizado_desde.astimezone(timezone.utc)
+            )
         reportes = query.order_by(models.Reporte.atualizado_em.desc(), models.Reporte.id.desc()).all()
     except OperationalError as exc:
         raise indisponivel() from exc
@@ -531,7 +541,12 @@ def _validar_duplicado(reporte: models.Reporte, original: models.Reporte) -> Non
 
 
 def _juntar_co_reporter(db: Session, reporte: models.Reporte, original: models.Reporte) -> None:
-    """O autor do duplicado passa a co-reporter do original, sem relações repetidas."""
+    """O autor do duplicado passa a co-reporter do original, sem relações repetidas.
+
+    US-11: um co-reporter novo avança `original.atualizado_em`. Sem isto, o original só
+    chegava ao telemóvel do co-reporter (`atualizado_desde`) na mudança de estado
+    seguinte, sem estado anterior conhecido, e essa mudança não era notificada.
+    """
     autor = reporte.autor
     if autor is None or autor.removida_em is not None or autor.id == original.autor_id:
         return
@@ -543,6 +558,10 @@ def _juntar_co_reporter(db: Session, reporte: models.Reporte, original: models.R
     elif relacao.tipo == models.TipoSeguidor.seguidor:
         # Quem já seguia o original (US-17) passa a co-reporter.
         relacao.tipo = models.TipoSeguidor.co_reporter
+    else:
+        return
+    # Relógio da base de dados, como em `registar_mudanca_estado`.
+    original.atualizado_em = func.now()
 
 
 def _passar_aviso_para_o_original(
