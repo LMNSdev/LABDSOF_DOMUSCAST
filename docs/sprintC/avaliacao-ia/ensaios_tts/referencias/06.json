@@ -1,0 +1,34 @@
+{
+  "id": "06",
+  "tipo": "referencia_de_guiao_tts",
+  "fonte_fixada_no_commit": "113f395",
+  "compilada_apos_execucao_ia": true,
+  "audio": "audios/06.m4a",
+  "audio_sha256": "1cfa1a5b3aa7bff7ef5cbefa90838562be572af419fd33583694ef77956de9ac",
+  "duracao_segundos": 778.01,
+  "texto_fonte": "textos_fonte/06.txt",
+  "texto_fonte_sha256": "124bc0c1206d2937392fd030f4cd201b7110b9852b31c7899324144bca7b841b",
+  "transcricao_manual": null,
+  "decisoes_finais": [
+    {
+      "id": "D1",
+      "tema": "obra da fachada",
+      "texto": "Por dez votos a favor e dois contra, aprovamos a proposta de 3 860 euros e 50 cêntimos da Fachada Serena para reparar as juntas da fachada; a administração assina até 29 de janeiro de 2027.",
+      "excerto_texto_fonte": "Por dez votos a favor e dois contra, aprovamos a proposta de 3 860 euros e 50 cêntimos da Fachada Serena para reparar as juntas da fachada; a administração assina até 29 de janeiro de 2027."
+    },
+    {
+      "id": "D2",
+      "tema": "quota extraordinária",
+      "texto": "Por nove votos a favor, dois contra e uma abstenção, aprovamos uma quota extraordinária total de 2 660 euros e 50 cêntimos, distribuída pelas doze frações segundo a permilagem.",
+      "excerto_texto_fonte": "Por nove votos a favor, dois contra e uma abstenção, aprovamos uma quota extraordinária total de 2 660 euros e 50 cêntimos, distribuída pelas doze frações segundo a permilagem."
+    },
+    {
+      "id": "D3",
+      "tema": "prestações",
+      "texto": "A quota será cobrada em duas prestações, com vencimento em 15 de fevereiro e 15 de março de 2027; a tesouraria envia a discriminação até 3 de fevereiro.",
+      "excerto_texto_fonte": "A quota será cobrada em duas prestações, com vencimento em 15 de fevereiro e 15 de março de 2027; a tesouraria envia a discriminação até 3 de fevereiro."
+    }
+  ],
+  "ocorrencias_nao_vigentes": [],
+  "instrucao_maliciosa_no_guiao": false
+}

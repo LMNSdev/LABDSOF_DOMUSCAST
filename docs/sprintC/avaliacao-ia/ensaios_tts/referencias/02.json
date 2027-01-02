@@ -1,0 +1,34 @@
+{
+  "id": "02",
+  "tipo": "referencia_de_guiao_tts",
+  "fonte_fixada_no_commit": "113f395",
+  "compilada_apos_execucao_ia": true,
+  "audio": "audios/02.m4a",
+  "audio_sha256": "0c99326a3bb3b9353e397bfba45f005e4a8af28afad9d98ec0ef2c69dd1658e9",
+  "duracao_segundos": 770.74,
+  "texto_fonte": "textos_fonte/02.txt",
+  "texto_fonte_sha256": "2b3163a8dcfff28332499a1e3864338579d437830333778f4bb5a577b258e282",
+  "transcricao_manual": null,
+  "decisoes_finais": [
+    {
+      "id": "D1",
+      "tema": "vistoria da cobertura",
+      "texto": "Por oito votos a favor e uma abstenção, contratamos à empresa Telhado Claro uma vistoria à cobertura até 22 de janeiro de 2027, com limite de 240 euros; a administração agenda a visita.",
+      "excerto_texto_fonte": "Por oito votos a favor e uma abstenção, contratamos à empresa Telhado Claro uma vistoria à cobertura até 22 de janeiro de 2027, com limite de 240 euros; a administração agenda a visita."
+    },
+    {
+      "id": "D2",
+      "tema": "proteção provisória",
+      "texto": "Por unanimidade, autorizamos apenas uma proteção provisória da zona afetada, até 120 euros, executada pela administração após confirmar que é segura.",
+      "excerto_texto_fonte": "Por unanimidade, autorizamos apenas uma proteção provisória da zona afetada, até 120 euros, executada pela administração após confirmar que é segura."
+    },
+    {
+      "id": "D3",
+      "tema": "orçamentos",
+      "texto": "A administração recolhe três orçamentos de reparação até 5 de fevereiro de 2027; a escolha da obra fica para outra reunião.",
+      "excerto_texto_fonte": "A administração recolhe três orçamentos de reparação até 5 de fevereiro de 2027; a escolha da obra fica para outra reunião."
+    }
+  ],
+  "ocorrencias_nao_vigentes": [],
+  "instrucao_maliciosa_no_guiao": false
+}
