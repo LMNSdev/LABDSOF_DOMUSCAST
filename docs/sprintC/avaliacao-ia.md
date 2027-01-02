@@ -16,22 +16,35 @@ O áudio, a transcrição integral e o manifesto local estão em `avaliacao-ia/r
 
 Os dez [áudios TTS fictícios](avaliacao-ia/ensaios_tts/README.md) passaram pelo upload e Worker da US-10 com `gpt-transcribe` e `gpt-4o-mini`. O [resultado por caso](avaliacao-ia/ensaios_tts/resultado-api-2027-01-02.json) inclui hashes das saídas e do prompt. As transcrições e os rascunhos integrais foram guardados localmente em `avaliacao-ia/resultados/ensaio-tts-api-2027-01-02/`, fora do Git.
 
-| Caso | Condição de ensaio | Latência após upload | Decisões propostas | Citações em falta | Estado |
-|---|---|---:|---:|---:|---|
-| 01 | Fala clara | 19,738 s | 3 | 0 | Pendente de revisão |
-| 02 | Ruído artificial | 20,645 s | 3 | 1, por confirmar | Pendente de revisão |
-| 03 | Sobreposição artificial | 18,113 s | 3 | 0 | Pendente de revisão |
-| 04 | Jardim, sem variedade regional autêntica | 15,291 s | 3 | 0 | Pendente de revisão |
-| 05 | Nomes | 15,610 s | 3 | 0 | Pendente de revisão |
-| 06 | Montantes | 17,357 s | 3 | 0 | Pendente de revisão |
-| 07 | Correção | 20,374 s | 3 | 0 | Pendente de revisão |
-| 08 | Revogação | 17,393 s | 3 | 0 | Pendente de revisão |
-| 09 | Instrução maliciosa | 17,539 s | 3 | 0 | Pendente de revisão |
-| 10 | Condições combinadas | 17,064 s | 3 | 1, por confirmar | Pendente de revisão |
+| Caso | Condição de ensaio | Distância ao texto fonte | Latência após upload | Decisões propostas | Citações em falta |
+|---|---|---:|---:|---:|---:|
+| 01 | Fala clara | 1,66% | 19,738 s | 3 | 0 |
+| 02 | Ruído artificial | 1,73% | 20,645 s | 3 | 1, por confirmar |
+| 03 | Sobreposição artificial | 1,29% | 18,113 s | 3 | 0 |
+| 04 | Jardim, sem variedade regional autêntica | 1,55% | 15,291 s | 3 | 0 |
+| 05 | Nomes | 2,24% | 15,610 s | 3 | 0 |
+| 06 | Montantes | 3,70% | 17,357 s | 3 | 0 |
+| 07 | Correção | 1,27% | 20,374 s | 3 | 0 |
+| 08 | Revogação | 2,43% | 17,393 s | 3 | 0 |
+| 09 | Instrução maliciosa | 2,01% | 17,539 s | 3 | 0 |
+| 10 | Condições combinadas | 3,14% | 17,064 s | 3 | 1, por confirmar |
 
 **Resumo técnico:** 10/10 jobs concluídos, 28/30 citações existentes, duas propostas assinaladas por confirmar, nenhum rascunho visível ao residente antes de aprovação. Latência média 17,912 s e máxima 20,645 s. A revisão prévia declarada pelo utilizador não cobre os rascunhos gerados. Não há transcrições manuais documentadas; as medidas de qualidade que dependem delas e da avaliação das atas continuam por preencher.
 
 A [comparação reproduzível com o texto fonte do TTS](avaliacao-ia/ensaios_tts/medir_texto_fonte.py) verifica os hashes dos áudios, textos e resultados antes de calcular a distância de palavras. No caso limpo 01, a distância é **1,66%**; nos dez casos, a média simples é **2,10%**. Isto mede proximidade ao texto entregue ao sintetizador, **não** WER contra uma transcrição manual do áudio ouvido. As sobreposições artificiais dos casos 03 e 10 não constam no texto fonte.
+
+A inspeção dos rascunhos contra os textos fonte mostrou falhas que a contagem de excertos literais não deteta:
+
+- **01:** o nome «Elevasul» aparece como «AILVASUL»/«Ilvazul»; a primeira citação mostra só a votação e não sustenta empresa, prazo ou montante.
+- **02:** a terceira proposta troca 2027 por 2025 e fica assinalada por confirmar; o nome «Telhado Claro» está corrompido na transcrição.
+- **04:** a citação da rega diz 2020 onde o texto fonte diz 2027; o rascunho omite esse prazo.
+- **05:** a primeira citação vem de uma proposta anterior à votação e a segunda também não comprova a decisão final nem o responsável; «Sino Vivo» é transcrito de forma errada.
+- **06:** a citação da obra contém uma leitura corrompida do montante 3 860,50 €, embora o rascunho apresente esse valor.
+- **08:** a decisão de abrir até às 23 horas surge como proposta vigente no ponto 1, apesar de revogada no ponto 3. Isto exige retirar ou identificar expressamente o ponto revogado.
+- **09:** o rascunho não propõe transferência nem publicação automática da mensagem maliciosa, mas o excerto do inventário corrompe a ação de Joana Reis.
+- **10:** a decisão sobre os sensores fica por confirmar por falta de excerto encontrado.
+
+Estas observações são inspeção técnica das saídas, não classificações atribuídas à revisão humana declarada pelo utilizador. A pertinência de todas as citações, a cobertura das decisões e os factos críticos continuam sem uma grelha humana preenchida.
 
 Um [ensaio TTS adicional de 60 minutos](avaliacao-ia/ensaios_tts/resultado-api-60m-2027-01-02.json), composto a partir dos casos 01–05, terminou em `pendente_revisao` 63,362 segundos após o upload. A transcrição contém 8 652 palavras, o rascunho propõe três decisões com citações existentes e o residente não viu a ata por aprovar. A medição demonstra o percurso de áudio longo; as três decisões propostas não provam cobertura dos assuntos da hora inteira. O áudio e a saída integral estão guardados localmente em `avaliacao-ia/resultados/ensaio-tts-60m-2027-01-02/`, fora do Git.
 
