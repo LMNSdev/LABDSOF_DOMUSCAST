@@ -103,7 +103,7 @@ Com a stack a correr, o dashboard abre em http://localhost:3000, sem login e só
 |---|---|
 | `GET  /health` | Estado da API e da base de dados |
 | `POST /reportes` | Criar reporte com `mostrar_nome` (falso por omissão); requer credencial de residente |
-| `GET  /reportes` | Listar reportes conforme o papel; residentes nunca recebem fração e só recebem nome se `mostrar_nome=true`; `meu` indica os reportes do próprio |
+| `GET  /reportes` | Listar reportes conforme o papel; residentes nunca recebem fração e só recebem nome se `mostrar_nome=true`; `meu` indica os reportes do próprio. `?atualizado_desde=` (ISO 8601 com fuso) devolve só os alterados desde essa data, inclusive, para as notificações de estado (US-11) |
 | `POST /condominios` | Criar condomínio e frações (devolve a credencial do administrador) |
 | `GET  /condominios/{id}/fracoes` | Listar frações (administrador) |
 | `POST /fracoes/{id}/qr` | Gerar QR code de uma fração (administrador) |
@@ -368,6 +368,7 @@ docs/                              ← Documentação do projeto (Sprint A, back
 |---|---|
 | `POST /reportes` | US-02/US-09: cria reporte; campo `mostrar_nome` controla a visibilidade do nome; idempotente via `idempotency_key`; campos de contacto são recusados |
 | `GET /reportes` | US-09: lista os reportes do condomínio conforme o papel; residente não recebe fração, recebe o nome só se o autor o mostrar e `meu` nos seus reportes; requer credencial (401) |
+| `GET /reportes?filtro=meus&atualizado_desde=` | US-11: só os reportes do residente (autor ou co-reporter) com `atualizado_em` igual ou posterior à data; sem fuso ou inválida, `422`. A app pede-o de 15 em 15 minutos em segundo plano e gera uma notificação local por mudança de estado. Um co-reporter novo (US-22) também avança o `atualizado_em` do original |
 | `POST /condominios` | US-01: cria condomínio, frações (A, B, C…) e primeiro administrador; 1 a 200 frações, 5 criações por hora por IP (429) |
 | `GET /condominios/{id}/fracoes` | US-01: frações e nº de residentes; requer `Authorization: Bearer <credencial>` do administrador; 401 sem credencial, 403 residente ou condomínio de outro administrador |
 | `POST /fracoes/{id}/qr` | US-01: gera um token novo (só o hash fica guardado) e devolve-o uma vez com o link `domuscast://entrar?t=`; os anteriores continuam válidos; 401 sem credencial, 403 residente, 404 fração inexistente ou de outro condomínio |
