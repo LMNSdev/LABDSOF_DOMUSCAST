@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../local/envio_fila.dart';
+import '../local/queue_db.dart';
 import '../services/api_service.dart';
 import '../services/sessao_admin.dart';
 
@@ -39,12 +41,16 @@ class AdministradoresScreen extends StatefulWidget {
   /// Este administrador removeu-se a si próprio.
   final VoidCallback? onSaiu;
 
+  /// A fila local, para "Sair da gestão" avisar quantos itens por enviar se perdem.
+  final FilaLocal? fila;
+
   const AdministradoresScreen({
     super.key,
     required this.api,
     required this.sessao,
     this.onAcessoRemovido,
     this.onSaiu,
+    this.fila,
   });
 
   @override
@@ -99,6 +105,8 @@ class _AdministradoresScreenState extends State<AdministradoresScreen> {
   Future<bool> _confirmar(Map<String, dynamic> admin) async {
     final eu = admin['eu'] == true;
     final nome = admin['nome'] as String;
+    final porEnviar = eu ? await _porEnviar() : 0;
+    if (!mounted) return false;
     final ok = await showModalBottomSheet<bool>(
       context: context,
       showDragHandle: true,
@@ -128,6 +136,16 @@ class _AdministradoresScreenState extends State<AdministradoresScreen> {
                       : 'Perde de imediato o acesso de gestão. Esta ação não se desfaz.',
                   style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
                 ),
+                if (porEnviar > 0) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    porEnviar == 1
+                        ? 'Tem 1 item por enviar (reunião ou gravação). Se sair, perde-se.'
+                        : 'Tem $porEnviar itens por enviar (reuniões ou gravações). '
+                            'Se sair, perdem-se.',
+                    style: TextStyle(color: scheme.error, height: 1.4),
+                  ),
+                ],
                 const SizedBox(height: 20),
                 FilledButton(
                   onPressed: () => Navigator.pop(ctx, true),
@@ -149,6 +167,18 @@ class _AdministradoresScreenState extends State<AdministradoresScreen> {
       },
     );
     return ok == true;
+  }
+
+  /// Itens na fila desta sessão: depois de sair, já não podem ser enviados.
+  Future<int> _porEnviar() async {
+    final fila = widget.fila;
+    if (fila == null) return 0;
+    final autor = SessaoEnvio(credencial: widget.sessao.credencial, administrador: true).autor;
+    try {
+      return (await fila.itens()).where((i) => i.autor == autor).length;
+    } catch (_) {
+      return 0;
+    }
   }
 
   Future<void> _remover(Map<String, dynamic> admin) async {
@@ -180,7 +210,9 @@ class _AdministradoresScreenState extends State<AdministradoresScreen> {
       if (e.statusCode == 404) await _carregar(manterErro: true);
     } catch (_) {
       if (!mounted) return;
-      setState(() => _erro = 'Sem ligação. Ninguém foi removido.');
+      // A API pode ter removido antes de a ligação cair: a lista mostra o que ficou.
+      setState(() => _erro = 'Sem ligação. Não foi possível confirmar a remoção.');
+      await _carregar(manterErro: true);
     }
   }
 

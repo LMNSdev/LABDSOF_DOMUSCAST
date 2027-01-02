@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../local/queue_db.dart';
 import '../services/api_service.dart';
 import '../services/sessao_admin.dart';
 import 'administradores_screen.dart';
@@ -15,12 +16,16 @@ class CondominioScreen extends StatelessWidget {
   final VoidCallback? onAcessoRemovido;
   final VoidCallback? onSaiu;
 
+  /// Para avisar, antes de sair da gestão, quantos itens por enviar se perdem.
+  final FilaLocal? fila;
+
   const CondominioScreen({
     super.key,
     required this.api,
     required this.sessao,
     this.onAcessoRemovido,
     this.onSaiu,
+    this.fila,
   });
 
   @override
@@ -49,6 +54,7 @@ class CondominioScreen extends StatelessWidget {
                 sessao: sessao,
                 onAcessoRemovido: onAcessoRemovido,
                 onSaiu: onSaiu,
+                fila: fila,
               ),
             )),
           ),

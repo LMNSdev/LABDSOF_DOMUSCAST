@@ -1,5 +1,9 @@
 // US-30: remover um administrador que saiu.
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:domuscast/local/envio_fila.dart';
 
 import 'package:domuscast/local/queue_db.dart';
 import 'package:domuscast/screens/admin_removido_screen.dart';
@@ -36,11 +40,13 @@ class _Servidor {
   ];
   int? estadoRemover;
   bool semLigacao = false;
+  int listagens = 0;
   final removidos = <int>[];
 
   ApiService get api => ApiService(client: MockClient((req) async {
         final path = req.url.path;
         if (req.method == 'GET' && path == '/condominios/7/administradores') {
+          listagens++;
           return _json(admins, 200);
         }
         final um = RegExp(r'^/administradores/(\d+)$').firstMatch(path);
@@ -60,14 +66,18 @@ class _Servidor {
       }));
 }
 
+/// O autor da fila local deste telemóvel de administrador.
+final _autorAna = const SessaoEnvio(credencial: 'cred-ana', administrador: true).autor;
+
 Future<void> _abrir(WidgetTester tester, _Servidor s,
-    {VoidCallback? onSaiu, VoidCallback? onAcessoRemovido}) async {
+    {VoidCallback? onSaiu, VoidCallback? onAcessoRemovido, FilaLocal? fila}) async {
   await tester.pumpWidget(MaterialApp(
     home: AdministradoresScreen(
       api: s.api,
       sessao: _sessao,
       onSaiu: onSaiu,
       onAcessoRemovido: onAcessoRemovido,
+      fila: fila,
     ),
   ));
   await tester.pumpAndSettle();
@@ -154,15 +164,29 @@ void main() {
       expect(find.text('Rui Matos'), findsNothing);
     });
 
-    testWidgets('sem ligação, ninguém é removido', (tester) async {
+    testWidgets('sem ligação, a remoção fica por confirmar e a lista é recarregada',
+        (tester) async {
+      // A API pode ter removido o Rui antes de a ligação cair: a app não sabe.
       final s = _Servidor()..semLigacao = true;
       await _abrir(tester, s);
+      final antes = s.listagens;
       await tester.tap(find.bySemanticsLabel('Remover Rui Matos'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Remover'));
       await tester.pumpAndSettle();
-      expect(find.text('Sem ligação. Ninguém foi removido.'), findsOneWidget);
-      expect(find.text('Rui Matos'), findsOneWidget);
+      expect(find.text('Sem ligação. Não foi possível confirmar a remoção.'), findsOneWidget);
+      expect(find.textContaining('Ninguém foi removido'), findsNothing);
+      expect(s.listagens, antes + 1);
+    });
+
+    testWidgets('sair da gestão avisa quantos itens por enviar se perdem', (tester) async {
+      final fila = MemoriaFilaLocal();
+      await fila.guardar(TipoFila.reuniao, autor: _autorAna, dados: {'titulo': 'Assembleia'});
+      await fila.guardar(TipoFila.reporte, autor: 'residente:outro', dados: {'descricao': 'x'});
+      await _abrir(tester, _Servidor(), fila: fila);
+      await tester.tap(find.bySemanticsLabel('Sair da gestão, remover-me'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1 item por enviar'), findsOneWidget);
     });
 
     testWidgets('401 ao carregar a lista chama o acesso removido', (tester) async {
@@ -204,6 +228,53 @@ void main() {
       await tester.tap(find.text('Voltar ao início'));
       await tester.pumpAndSettle();
       expect(find.byType(LandingScreen), findsOneWidget);
+    });
+
+    testWidgets('os itens por enviar desta sessão são apagados e contados', (tester) async {
+      final fila = MemoriaFilaLocal();
+      await fila.guardar(TipoFila.reuniao, autor: _autorAna, dados: {'titulo': 'Assembleia'});
+      await fila.guardar(TipoFila.reuniao, autor: _autorAna, dados: {'titulo': 'Obras'});
+      await fila.guardar(TipoFila.reporte, autor: 'residente:outro', dados: {'descricao': 'x'});
+      await tester.pumpWidget(MaterialApp(
+        home: HomeScreen(
+          api: removida(),
+          sessao: _sessao,
+          storeAdmin: MemoriaSessaoAdminStore(_sessao),
+          fila: fila,
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('O seu acesso de administrador foi removido'), findsOneWidget);
+      expect(find.textContaining('2 itens por enviar'), findsOneWidget);
+      expect((await fila.itens()).map((i) => i.autor), ['residente:outro']);
+    });
+
+    // Os itens são apagados com `descartar`, que também apaga a cópia do áudio.
+    // Fora de testWidgets, para o IO real do ficheiro avançar.
+    test('descartar um áudio apaga a cópia do ficheiro', () async {
+      final pasta = await Directory.systemTemp.createTemp('us30');
+      addTearDown(() => pasta.delete(recursive: true));
+      final audio = File('${pasta.path}/gravacao.m4a')..writeAsStringSync('audio');
+      final fila = MemoriaFilaLocal();
+      await fila.guardar(TipoFila.audio, autor: _autorAna, dados: {'ficheiro': audio.path});
+
+      await descartar(fila, (await fila.itens()).single);
+
+      expect(await fila.itens(), isEmpty);
+      expect(audio.existsSync(), isFalse);
+    });
+
+    testWidgets('Voltar ao início liga o ecrã inicial aos links da app', (tester) async {
+      final links = StreamController<Uri>.broadcast();
+      addTearDown(links.close);
+      final stream = links.stream;
+      linksDaApp = stream;
+      addTearDown(() => linksDaApp = null);
+      await tester.pumpWidget(MaterialApp(home: AdminRemovidoScreen(api: removida())));
+      await tester.tap(find.text('Voltar ao início'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<LandingScreen>(find.byType(LandingScreen)).links, same(stream));
     });
 
     testWidgets('quem sai da gestão vê "Saiu da gestão deste condomínio"', (tester) async {

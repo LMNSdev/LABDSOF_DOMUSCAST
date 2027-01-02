@@ -11,6 +11,11 @@ import 'home_screen.dart';
 import 'ler_qr_screen.dart';
 import 'nome_residente_screen.dart';
 
+/// Os links `domuscast://entrar?t=` da app, guardados pelo `main.dart`. Um
+/// [LandingScreen] criado mais tarde, como o de "Voltar ao início" (US-30), não
+/// tem o stream no construtor e usa este.
+Stream<Uri>? linksDaApp;
+
 class LandingScreen extends StatefulWidget {
   final SessaoAdminStore? store;
   final SessaoResidenteStore? storeResidente;

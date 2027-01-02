@@ -230,6 +230,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             sessao: widget.sessao!,
             onAcessoRemovido: _adminRemovido,
             onSaiu: () => _adminRemovido(saiu: true),
+            fila: _fila,
           ),
       };
 
@@ -306,25 +307,33 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   /// US-30: outro administrador removeu este (401), ou foi ele que saiu da gestão
-  /// ([saiu]). Apaga a credencial e mostra o aviso em vez da app. Como na US-23, os
-  /// itens por enviar desta sessão ficam recusados e a lista guardada é apagada.
+  /// ([saiu]). Apaga a credencial e mostra o aviso em vez da app. A lista guardada
+  /// é apagada e os itens por enviar desta sessão também, com as cópias dos
+  /// áudios (até 200 MB): nenhuma outra sessão os pode enviar. O aviso diz quantos.
   Future<void> _adminRemovido({bool saiu = false}) async {
     if (_removido) return;
     _removido = true;
     _novaTentativa?.cancel();
     await (widget.storeAdmin ?? SeguraSessaoAdminStore()).apagar();
     final sessao = _sessaoEnvio;
+    var itens = 0;
     if (sessao != null) {
       unawaited(_cacheReportes.apagarSessao(sessao.autor));
       try {
-        await recusarDoAutor(_fila, sessao);
+        for (final item in await _fila.itens()) {
+          if (item.autor != sessao.autor) continue;
+          itens++;
+          await descartar(_fila, item);
+        }
       } catch (_) {
-        // Sem armazenamento local: não há fila a recusar.
+        // Sem armazenamento local: não há fila a apagar.
       }
     }
     if (!mounted) return;
     Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => AdminRemovidoScreen(api: widget.api, saiu: saiu)),
+      MaterialPageRoute(
+        builder: (_) => AdminRemovidoScreen(api: widget.api, saiu: saiu, itensApagados: itens),
+      ),
       (_) => false,
     );
   }
