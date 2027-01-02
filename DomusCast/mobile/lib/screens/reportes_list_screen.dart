@@ -494,27 +494,34 @@ class _ReportesListScreenState extends State<ReportesListScreen>
         if (widget.podeReportar)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Row(
-              children: [
-                ChoiceChip(
-                  label: const Text('Todos'),
-                  selected: _filtro == 'todos',
-                  onSelected: (_) => _setFiltro('todos'),
-                ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: const Text('Os meus'),
-                  selected: _filtro == 'meus',
-                  onSelected: (_) => _setFiltro('meus'),
-                ),
-              ],
+            // US-08: com o texto a 200%, os filtros passam à linha seguinte. A
+            // largura toda mantém-nos à esquerda, como estavam numa Row.
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  ChoiceChip(
+                    label: const Text('Todos'),
+                    selected: _filtro == 'todos',
+                    onSelected: (_) => _setFiltro('todos'),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Os meus'),
+                    selected: _filtro == 'meus',
+                    onSelected: (_) => _setFiltro('meus'),
+                  ),
+                ],
+              ),
             ),
           ),
-        SizedBox(
-          height: 56,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+        // US-08: sem altura fixa, para os filtros não ficarem cortados com o
+        // texto a 200%; continuam a deslizar na horizontal.
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          child: Row(
             children: [
               for (final (value, label) in [
                 (null, 'Qualquer estado'),
@@ -681,18 +688,20 @@ class _ReportesListScreenState extends State<ReportesListScreen>
                 ],
               ),
               const SizedBox(height: 10),
-              Row(
+              // US-08: sem limite de linhas, para o texto a 200% não cortar
+              // "nome oculto aos vizinhos". As etiquetas ficam por baixo, num
+              // Wrap: na mesma linha, não encolhiam e esmagavam o autor.
+              Text(
+                _autorTexto(r, data),
+                style: const TextStyle(fontSize: 12, color: kTextoSecundario),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(
-                    child: Text(
-                      _autorTexto(r, data),
-                      style: const TextStyle(fontSize: 12, color: Colors.grey),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (nomeVisivelAoAdmin) ...[
-                    const SizedBox(width: 6),
+                  if (nomeVisivelAoAdmin)
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,
@@ -710,15 +719,13 @@ class _ReportesListScreenState extends State<ReportesListScreen>
                         ),
                       ),
                     ),
-                  ],
-                  const SizedBox(width: 8),
                   EstadoBadge(estado),
                 ],
               ),
               const SizedBox(height: 6),
               Text(
                 'Criado: $data · Atualizado: $atualizacao',
-                style: const TextStyle(fontSize: 12, color: Colors.grey),
+                style: const TextStyle(fontSize: 12, color: kTextoSecundario),
               ),
               if (r['oculto'] == true) ...[
                 // US-32: só o administrador recebe reportes ocultos.
@@ -766,14 +773,14 @@ class _ReportesListScreenState extends State<ReportesListScreen>
             const SizedBox(height: 16),
             Text(
               _error!,
-              style: TextStyle(color: Colors.grey.shade600, fontSize: 16),
+              style: const TextStyle(color: kTextoSecundario, fontSize: 16),
               textAlign: TextAlign.center,
             ),
             if (_semGuardada) ...[
               const SizedBox(height: 8),
-              Text(
+              const Text(
                 'Sem lista guardada para este filtro.',
-                style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
+                style: TextStyle(color: kTextoSecundario, fontSize: 14),
                 textAlign: TextAlign.center,
               ),
             ],
@@ -808,17 +815,17 @@ class _ReportesListScreenState extends State<ReportesListScreen>
                   : _estado != null
                   ? 'Nenhum reporte neste estado.'
                   : 'Nenhum reporte ainda',
-              style: TextStyle(
-                color: Colors.grey.shade600,
+              style: const TextStyle(
+                color: kTextoSecundario,
                 fontSize: 18,
                 fontWeight: FontWeight.w500,
               ),
             ),
             const SizedBox(height: 8),
             if (widget.podeReportar)
-              Text(
+              const Text(
                 'Toque em "Reportar avaria" para submeter o primeiro.',
-                style: TextStyle(color: Colors.grey.shade500, fontSize: 14),
+                style: TextStyle(color: kTextoSecundario, fontSize: 14),
                 textAlign: TextAlign.center,
               ),
           ],

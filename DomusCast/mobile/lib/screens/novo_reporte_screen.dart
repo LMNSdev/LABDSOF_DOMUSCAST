@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import '../local/envio_fila.dart';
 import '../local/queue_db.dart';
 import '../services/api_service.dart';
+import '../theme.dart';
 import '../widgets/aviso_popup.dart';
 
 /// Aviso do estado 4c do wireframe, mostrado depois de guardar o reporte na fila.
@@ -335,11 +336,14 @@ class _NovoReporteScreenState extends State<NovoReporteScreen> {
                           Icon(Icons.report_problem_outlined,
                               color: scheme.primary),
                           const SizedBox(width: 8),
-                          Text(
-                            'Descrição do problema',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: scheme.primary),
+                          // US-08: com o texto a 200%, o título passa à linha seguinte.
+                          Expanded(
+                            child: Text(
+                              'Descrição do problema',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: scheme.primary),
+                            ),
                           ),
                         ],
                       ),
@@ -367,8 +371,8 @@ class _NovoReporteScreenState extends State<NovoReporteScreen> {
                         alignment: Alignment.centerRight,
                         child: Text(
                           '${_descricaoController.text.length}/2000',
-                          style: TextStyle(
-                              fontSize: 12, color: Colors.grey.shade500),
+                          style: const TextStyle(
+                              fontSize: 12, color: kTextoSecundario),
                         ),
                       ),
                       const SizedBox(height: 8),
