@@ -31,6 +31,8 @@ Os dez [áudios TTS fictícios](avaliacao-ia/ensaios_tts/README.md) passaram pel
 
 **Resumo técnico:** 10/10 jobs concluídos, 28/30 citações existentes, duas propostas assinaladas por confirmar, nenhum rascunho visível ao residente antes de aprovação. Latência média 17,912 s e máxima 20,645 s. Não há transcrições manuais feitas antes da execução nem revisão humana das decisões; as nove medidas de 7.4 e a conclusão formal continuam por preencher.
 
+Um [ensaio TTS adicional de 60 minutos](avaliacao-ia/ensaios_tts/resultado-api-60m-2027-01-02.json), composto a partir dos casos 01–05, terminou em `pendente_revisao` 63,362 segundos após o upload. A transcrição contém 8 652 palavras, o rascunho propõe três decisões com citações existentes e o residente não viu a ata por aprovar. A medição demonstra o percurso de áudio longo; as três decisões propostas não provam cobertura dos assuntos da hora inteira. O áudio e a saída integral estão guardados localmente em `avaliacao-ia/resultados/ensaio-tts-60m-2027-01-02/`, fora do Git.
+
 ## Resultados formais
 
 | Caso | Condição | Referência humana | WER | Cobertura | Informação sem suporte | Citações e factos | Latência | Custo real |

@@ -25,6 +25,8 @@ Em 2 de janeiro de 2027, os dez áudios passaram pelo endpoint `POST /reunioes/{
 
 Os dez casos chegaram a `pendente_revisao`; foram propostas 30 decisões, com 28 citações encontradas na transcrição e duas explicitamente assinaladas por confirmar (casos 02 e 10). O residente recebeu 404 ao consultar cada rascunho antes da aprovação. A latência média observada, do fim do upload ao resultado, foi 17,912 segundos, com máximo de 20,645 segundos. Estes números medem o percurso técnico com TTS e não a qualidade formal da ata.
 
+Foi também composto um [ensaio de 60 minutos](resultado-api-60m-2027-01-02.json) com os casos TTS 01–05. Passou pelo mesmo upload e Worker, chegou a `pendente_revisao` em 63,362 segundos após o upload e continuou privado para o residente. O rascunho propôs apenas três decisões; a completude de uma ata longa requer revisão humana e não é demonstrada por esta medição de latência.
+
 Para repetir com uma chave válida no ambiente:
 
 ```bash
@@ -32,6 +34,16 @@ python docs/sprintC/avaliacao-ia/executar.py --ensaio-tts --saida docs/sprintC/a
 python docs/sprintC/avaliacao-ia/ensaios_tts/resumir_api.py \
   --resultados docs/sprintC/avaliacao-ia/resultados/novo-ensaio \
   --saida docs/sprintC/avaliacao-ia/ensaios_tts/resultado-novo-ensaio.json
+```
+
+Para repetir o ensaio de 60 minutos, criar o MP3 de teste e executar só esse áudio:
+
+```bash
+python docs/sprintC/avaliacao-ia/ensaios_tts/gerar_60m.py \
+  --saida docs/sprintC/avaliacao-ia/resultados/novo-60m/60.mp3
+python docs/sprintC/avaliacao-ia/executar.py \
+  --apenas-audio-60m docs/sprintC/avaliacao-ia/resultados/novo-60m/60.mp3 \
+  --saida docs/sprintC/avaliacao-ia/resultados/novo-60m-saidas
 ```
 
 ## Reprodução e verificação
