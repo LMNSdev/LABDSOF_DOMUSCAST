@@ -105,18 +105,27 @@ class _ReportesListScreenState extends State<ReportesListScreen>
   bool _detailOpen = false;
   bool _foreground = true;
   int _filterVersion = 0;
+
+  /// US-33: o residente tem o papel de comissão, confirmado pela API.
   bool _comissao = false;
 
+  /// O último pedido do papel falhou: volta a ser feito quando a lista voltar.
+  bool _papelFalhou = false;
+
+  /// Ao abrir, ao voltar aos Reportes ou à app e ao atualizar; não de 30 em 30 s.
   Future<void> _carregarPapel() async {
     final credencial = widget.credencial;
     if (!widget.podeReportar || credencial == null || credencial.isEmpty) return;
     try {
       final identidade = await _api.getIdentidadeMe(credencial);
+      _papelFalhou = false;
       if (mounted) setState(() => _comissao = identidade['papel'] == 'comissao');
     } on ApiException catch (e) {
+      _papelFalhou = true;
       if (e.statusCode == 401) widget.onAcessoRemovido?.call();
     } catch (_) {
       // Sem ligação: a entrada só aparece depois de confirmar o papel com a API.
+      _papelFalhou = true;
     }
   }
 
@@ -138,6 +147,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
   void _onAtivo() {
     _updateTimer();
     if (_foreground && widget.ativo?.value == true) {
+      _carregarPapel();
       _load();
       _carregarProgresso();
     }
@@ -228,6 +238,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
     final version = _filterVersion;
     // US-16: os totais já tinham falhado quando este pedido da lista começou.
     final progressoFalhou = _progressoFalhou;
+    final papelFalhou = _papelFalhou;
     setState(() {
       _loading = _reportes.isEmpty;
       _error = null;
@@ -253,6 +264,8 @@ class _ReportesListScreenState extends State<ReportesListScreen>
       // US-16: a lista voltou depois de os totais falharem; o indicador volta com ela.
       // Num "Atualizar", os totais já foram pedidos ao mesmo tempo e não se repetem.
       if (progressoFalhou && _progressoFalhou) unawaited(_carregarProgresso());
+      // US-33: o mesmo para o papel de comissão.
+      if (papelFalhou && _papelFalhou) unawaited(_carregarPapel());
     } on ApiException catch (e) {
       if (!mounted || version != _filterVersion) return;
       final aoRemover = widget.onAcessoRemovido;

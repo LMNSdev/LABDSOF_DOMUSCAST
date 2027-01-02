@@ -1,6 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:domuscast/local/queue_db.dart';
+import 'package:domuscast/local/reportes_cache.dart';
 import 'package:domuscast/services/api_service.dart';
+import 'package:domuscast/services/preferencias.dart';
 import 'package:domuscast/services/sessao_admin.dart';
 import 'package:domuscast/widgets/residentes_fracao.dart';
 import 'package:domuscast/screens/reportes_list_screen.dart';
@@ -48,6 +52,110 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Relatório da comissão'), findsNothing);
   });
+
+  testWidgets('sem ligação ao abrir, a entrada aparece quando a lista volta',
+      (tester) async {
+    var comRede = false;
+    final api = ApiService(client: MockClient((req) async {
+      if (!comRede) throw http.ClientException('sem rede');
+      if (req.url.path == '/identidades/me') {
+        return http.Response(
+            jsonEncode({'id': 1, 'nome': 'Marta', 'fracao': 'A', 'papel': 'comissao'}), 200);
+      }
+      return http.Response('[]', 200);
+    }));
+    await tester.pumpWidget(MaterialApp(
+      home: ReportesListScreen(
+        api: api,
+        credencial: 'residente',
+        nomeResidente: 'Marta',
+        fila: MemoriaFilaLocal(),
+        cache: MemoriaCacheReportes(),
+        preferencias: MemoriaPreferencias(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Relatório da comissão'), findsNothing);
+
+    comRede = true;
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(find.text('Relatório da comissão'), findsOneWidget);
+  });
+
+  testWidgets('voltar ao separador dos Reportes atualiza o papel', (tester) async {
+    var papel = 'comissao';
+    final ativo = ValueNotifier(true);
+    addTearDown(ativo.dispose);
+    final api = ApiService(client: MockClient((req) async {
+      if (req.url.path == '/identidades/me') {
+        return http.Response(
+            jsonEncode({'id': 1, 'nome': 'Marta', 'fracao': 'A', 'papel': papel}), 200);
+      }
+      return http.Response('[]', 200);
+    }));
+    await tester.pumpWidget(MaterialApp(
+      home: ReportesListScreen(
+        api: api,
+        credencial: 'residente',
+        nomeResidente: 'Marta',
+        fila: MemoriaFilaLocal(),
+        cache: MemoriaCacheReportes(),
+        preferencias: MemoriaPreferencias(),
+        ativo: ativo,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Relatório da comissão'), findsOneWidget);
+
+    papel = 'residente';
+    ativo.value = false;
+    ativo.value = true;
+    await tester.pumpAndSettle();
+    expect(find.text('Relatório da comissão'), findsNothing);
+  });
+
+  for (final semResposta in [false, true]) {
+    testWidgets(
+        'papel gravado mas ${semResposta ? 'API sem resposta' : 'resposta perdida'}: '
+        'não diz que nada mudou e mostra o papel real', (tester) async {
+      var papel = 'residente';
+      final api = ApiService(client: MockClient((req) async {
+        if (req.method == 'PUT') {
+          papel = 'comissao';
+          if (semResposta) return Completer<http.Response>().future;
+          throw http.ClientException('ligação perdida');
+        }
+        return http.Response(
+            jsonEncode([
+              {'id': 1, 'nome': 'Marta', 'criado_em': '2026-11-16T09:00:00Z', 'papel': papel}
+            ]),
+            200);
+      }));
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: ResidentesFracao(
+            api: api,
+            sessao: const SessaoAdmin(
+                condominioId: 1, nomeCondominio: 'Prédio', credencial: 'admin'),
+            fracaoId: 1,
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dar acesso de comissão'));
+      await tester.pump();
+      if (semResposta) await tester.pump(ApiService.timeoutIdentidades);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sem ligação. A alteração não foi confirmada: veja o papel na lista.'),
+          findsOneWidget);
+      expect(find.text('Comissão'), findsOneWidget);
+      final botao = tester.widget<TextButton>(
+          find.widgetWithText(TextButton, 'Retirar acesso de comissão'));
+      expect(botao.onPressed, isNotNull);
+    });
+  }
 
   testWidgets('administrador dá e retira comissão; etiqueta e ação acessíveis',
       (tester) async {

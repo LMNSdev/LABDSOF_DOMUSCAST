@@ -97,7 +97,10 @@ class _ResidentesFracaoState extends State<ResidentesFracao> {
           : 'Não foi possível alterar o papel. Tente novamente.');
       if (e.statusCode == 404 && mounted) await _carregar();
     } catch (_) {
-      _mensagem('Sem ligação. O papel não foi alterado.');
+      // A API pode ter gravado o papel e só a resposta se ter perdido: a app não
+      // diz que nada mudou e volta a ler o papel de cada residente.
+      _mensagem('Sem ligação. A alteração não foi confirmada: veja o papel na lista.');
+      if (mounted) await _carregar();
     } finally {
       if (mounted) setState(() => _aAlterar.remove(id));
     }

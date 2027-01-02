@@ -1,5 +1,16 @@
 """US-33: papel de comissão, limitado à consulta do relatório."""
 
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+
+import pytest
+from sqlalchemy import text
+
+from app import models
+from app.database import get_db
+from app.main import app
+from tests.conftest import TEST_DATABASE_URL, TestingSession, engine_test
 from tests.test_remover_identidade import entrar, gerar_qr, listar, novo_condominio, remover
 from tests.test_reportes import auth, reportar
 
@@ -62,3 +73,43 @@ def test_validacao_autorizacao_e_isolamento(client):
     assert remover(client, residente["id"], admin).status_code == 204
     assert alterar(client, residente["id"], admin, "residente").status_code == 404
     assert client.get("/identidades/me", headers=auth(residente["credencial"])).status_code == 401
+
+
+@pytest.mark.skipif(
+    not TEST_DATABASE_URL.startswith("postgresql"),
+    reason="O SQLite não bloqueia linhas; o job de PostgreSQL do PR corre este teste.",
+)
+def test_dar_papel_durante_a_remocao_da_404_e_nao_grava(client):
+    condominio = novo_condominio(client)
+    residente = entrar(client, gerar_qr(client, condominio), "Marta").json()
+
+    def sessao_por_pedido():
+        with TestingSession() as sessao:
+            yield sessao
+
+    app.dependency_overrides[get_db] = sessao_por_pedido
+    a_espera = text(
+        "SELECT count(*) FROM pg_stat_activity"
+        " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    )
+    with ThreadPoolExecutor(1) as executor, TestingSession() as remocao:
+        # A remoção já alterou a linha, mas ainda não fez commit.
+        remocao.query(models.Identidade).filter_by(id=residente["id"]).update(
+            {"nome": None, "nome_normalizado": None, "removida_em": datetime.now(timezone.utc)}
+        )
+        try:
+            pedido = executor.submit(
+                alterar, client, residente["id"], condominio["credencial_admin"], "comissao"
+            )
+            limite = time.monotonic() + 10
+            with engine_test.connect().execution_options(isolation_level="AUTOCOMMIT") as ligacao:
+                while ligacao.scalar(a_espera) < 1:
+                    assert time.monotonic() < limite, "O pedido não ficou à espera da linha."
+                    time.sleep(0.05)
+            remocao.commit()
+        finally:
+            remocao.rollback()
+        assert pedido.result(timeout=10).status_code == 404
+
+    with TestingSession() as sessao:
+        assert sessao.get(models.Identidade, residente["id"]).papel == models.PapelIdentidade.residente
