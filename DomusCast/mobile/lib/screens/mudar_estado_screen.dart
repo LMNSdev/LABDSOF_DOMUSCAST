@@ -27,12 +27,16 @@ class MudarEstadoScreen extends StatefulWidget {
   final int reporteId;
   final String estadoAtual;
 
+  /// US-14: o reporte tem um aviso de risco ativo, que é arquivado ao resolver.
+  final bool temAviso;
+
   const MudarEstadoScreen({
     super.key,
     required this.api,
     required this.credencial,
     required this.reporteId,
     required this.estadoAtual,
+    this.temAviso = false,
   });
 
   @override
@@ -255,6 +259,13 @@ class _MudarEstadoScreenState extends State<MudarEstadoScreen> {
             ),
           ),
           const SizedBox(height: 16),
+          if (widget.temAviso && novo == 'resolvido') ...[
+            const Text(
+              'O aviso de risco deste reporte sai do quadro e passa para o Histórico.',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 16),
+          ],
           FilledButton(
             onPressed: _aEnviar || novo == null ? null : _guardar,
             child: _aEnviar

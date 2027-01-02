@@ -215,6 +215,39 @@ def test_publicar_e_arquivar_um_aviso(api, condominio, residente):
     assert (r.status_code, r.json()["codigo"]) == (409, "aviso_ja_arquivado")
 
 
+def test_aviso_de_risco_arquivado_ao_resolver_o_reporte(api, condominio, residente):
+    """US-14: o aviso ligado a um reporte sai do quadro quando o reporte é resolvido."""
+    admin = _auth(condominio["admin"])
+    morador = _auth(residente["credencial"])
+    r = api.post(
+        "/reportes",
+        headers={**morador, "Idempotency-Key": uuid4().hex},
+        files={"descricao": (None, "Buraco junto à garagem")},
+    )
+    assert r.status_code == 201, r.text
+    reporte = r.json()["id"]
+    corpo = {"titulo": "Buraco no chão", "texto": "Cuidado.", "local": "Garagem", "reporte_id": reporte}
+
+    def avisos(arquivados: bool) -> list[dict]:
+        r = api.get("/avisos", headers=morador, params={"arquivados": arquivados})
+        assert r.status_code == 200, r.text
+        return [a for a in r.json() if a["reporte_id"] == reporte]
+
+    r = api.post("/avisos", headers=admin, json=corpo)
+    assert r.status_code == 201, r.text
+    assert avisos(False) == [r.json()]
+    r = api.post("/avisos", headers=admin, json=corpo)
+    assert (r.status_code, r.json()["codigo"]) == (409, "aviso_ja_existe")
+
+    for estado in ("em_curso", "resolvido"):
+        r = api.patch(f"/reportes/{reporte}/estado", headers=admin, json={"estado": estado, "nota": "Nota"})
+        assert r.status_code == 200, r.text
+    assert avisos(False) == []
+    assert [a["reporte_resolvido"] for a in avisos(True)] == [True]
+    r = api.post("/avisos", headers=admin, json=corpo)
+    assert (r.status_code, r.json()["codigo"]) == (409, "reporte_resolvido")
+
+
 def _agendar(api, condominio) -> dict:
     data_hora = (datetime.now(timezone.utc) + timedelta(days=7)).replace(microsecond=0)
     r = api.post(

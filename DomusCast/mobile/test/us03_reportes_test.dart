@@ -25,6 +25,10 @@ void main() {
     final api = ApiService(
       baseUrl: 'http://api.test',
       client: MockClient((request) async {
+        // US-33: o papel é pedido à parte; `requested` guarda só os pedidos dos reportes.
+        if (request.url.path == '/identidades/me') {
+          return jsonResponse({'id': 1, 'nome': 'Marta', 'fracao': 'A', 'papel': 'residente'});
+        }
         requested.add(request.url);
         if (request.url.path == '/reportes/7') {
           return jsonResponse({

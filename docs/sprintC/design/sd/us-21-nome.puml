@@ -1,0 +1,46 @@
+@startuml
+title US-21: corrigir o meu nome
+autonumber
+actor Residente
+participant App
+database "Sessão\n(telemóvel)" as Sessao
+participant API
+database PostgreSQL as BD
+
+== Síncrono: guardar o nome nas Definições ==
+Residente -> App : Definições > O meu nome > Guardar
+activate App
+alt nome vazio
+  App --> Residente : "Indique o seu nome." (sem pedido)
+else nome igual ao atual
+  App --> Residente : volta às Definições (sem pedido)
+else nome novo
+  App -> API : PATCH /identidades/me {nome}
+  activate API
+  API -> BD : outro residente ativo da fração com o mesmo\nnome normalizado (maiúsculas, acentos e espaços)?
+  alt não há
+    API -> BD : UPDATE identidade SET nome, nome_normalizado\nWHERE id = a própria AND removida_em IS NULL
+    API --> App : 200 {id, nome, fracao, papel}
+    App -> Sessao : guardar o nome novo
+    App --> Residente : Definições: "Nome atualizado."
+  else já há, ou a restrição única falha
+    API --> App : 409 nome_duplicado
+    App --> Residente : erro no campo; o texto fica
+  else identidade removida entretanto
+    API --> App : 401
+    App --> Residente : "O seu acesso foi removido" (US-23)
+  end
+  deactivate API
+end
+deactivate App
+
+opt sem ligação ou serviço indisponível
+  App --> Residente : aviso junto ao botão; o texto fica no campo
+end
+
+== Síncrono: os reportes mostram o novo nome ==
+Residente -> App : Reportes (outro residente)
+App -> API : GET /reportes
+API -> BD : reportes com o autor (nome lido da identidade)
+API --> App : autor_nome = nome novo, só onde mostrar_nome
+@enduml
