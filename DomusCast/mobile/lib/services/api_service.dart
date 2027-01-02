@@ -50,14 +50,18 @@ class ApiService {
 
   /// US-09: o residente recebe `autor_nome` só se o autor o mostrou e nunca a
   /// `fracao`; `meu` indica os seus reportes. O administrador recebe nome e fração.
+  /// US-11: com [atualizadoDesde], só os reportes alterados desde esse instante
+  /// (inclusive), para a sincronização em segundo plano.
   Future<List<Map<String, dynamic>>> getReportes({
     String? credencial,
     String filtro = 'todos',
     String? estado,
+    DateTime? atualizadoDesde,
   }) async {
     final query = <String, String>{
       if (filtro != 'todos') 'filtro': filtro,
       if (estado != null) 'estado': estado,
+      if (atualizadoDesde != null) 'atualizado_desde': atualizadoDesde.toUtc().toIso8601String(),
     };
     final r = await _client
         .get(

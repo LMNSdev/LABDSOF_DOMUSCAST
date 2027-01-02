@@ -13,6 +13,28 @@ const antecedenciaLembrete = Duration(hours: 24);
 /// O ecrã principal muda de separador e volta a pô-lo a `false`.
 final abrirReunioesPedido = ValueNotifier<bool>(false);
 
+/// US-11: as notificações de estado têm o payload `reporte:<id>`; tocar numa pede
+/// para abrir esse reporte. O ecrã principal abre-o e volta a pô-lo a `null`.
+final abrirReportePedido = ValueNotifier<int?>(null);
+
+const kPrefixoPayloadReporte = 'reporte:';
+
+/// O reporte de uma notificação de estado (US-11), ou `null` num lembrete (US-27).
+int? reporteDoPayload(String? payload) {
+  if (payload == null || !payload.startsWith(kPrefixoPayloadReporte)) return null;
+  return int.tryParse(payload.substring(kPrefixoPayloadReporte.length));
+}
+
+/// Um toque numa notificação: um reporte (US-11) ou, nos lembretes, as reuniões.
+void tratarToqueNotificacao(String? payload) {
+  final reporte = reporteDoPayload(payload);
+  if (reporte != null) {
+    abrirReportePedido.value = reporte;
+  } else {
+    abrirReunioesPedido.value = true;
+  }
+}
+
 class LembreteReuniao {
   /// O id da reunião: agendar de novo substitui o lembrete, sem o duplicar.
   final int id;
@@ -106,20 +128,22 @@ class PluginLembretes implements Lembretes {
   /// voltava a pedir o separador Reuniões depois de o residente ter saído dele.
   static bool _arranqueTratado = false;
 
-  /// Prepara o plugin; tocar num lembrete pede para abrir o separador Reuniões,
-  /// também quando o toque abriu a app.
+  /// Prepara o plugin; tocar num lembrete pede para abrir o separador Reuniões e
+  /// numa notificação de estado (US-11) o reporte, também quando o toque abriu a app.
   static Future<void> iniciar() async {
     if (_iniciado) return;
     await _plugin.initialize(
       settings: const InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
       ),
-      onDidReceiveNotificationResponse: (_) => abrirReunioesPedido.value = true,
+      onDidReceiveNotificationResponse: (r) => tratarToqueNotificacao(r.payload),
     );
     if (!_arranqueTratado) {
       _arranqueTratado = true;
       final arranque = await _plugin.getNotificationAppLaunchDetails();
-      if (arranque?.didNotificationLaunchApp ?? false) abrirReunioesPedido.value = true;
+      if (arranque?.didNotificationLaunchApp ?? false) {
+        tratarToqueNotificacao(arranque?.notificationResponse?.payload);
+      }
     }
     _iniciado = true;
   }
@@ -160,6 +184,7 @@ class PluginLembretes implements Lembretes {
     for (final pendente in await _plugin.pendingNotificationRequests()) {
       final l = porId[pendente.id];
       if (l == null) {
+        // US-11: as notificações de estado são mostradas logo, nunca ficam pendentes.
         await _plugin.cancel(id: pendente.id);
       } else if (pendente.title == l.titulo &&
           pendente.body == l.corpo &&

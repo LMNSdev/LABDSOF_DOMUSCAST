@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../local/envio_fila.dart';
+import '../local/estado_reportes.dart';
 import '../local/queue_db.dart';
 import '../local/reportes_cache.dart';
 import '../services/api_service.dart';
@@ -16,6 +17,10 @@ import 'definicoes_screen.dart';
 import 'novo_reporte_screen.dart';
 import 'por_enviar_screen.dart';
 import 'reporte_detalhe_screen.dart';
+
+/// US-11: textos do pedido de autorização, como no wireframe.
+const kPerguntaNotificacoes = 'Quer ser avisado quando o estado mudar?';
+const kExplicacaoNotificacoes = 'A app verifica de 15 em 15 minutos. Pode desligar nas Definições.';
 
 class ReportesListScreen extends StatefulWidget {
   final ApiService? api;
@@ -46,6 +51,10 @@ class ReportesListScreen extends StatefulWidget {
   /// (se não ficou guardado no telemóvel da vez anterior).
   final ValueChanged<String>? onNomeAlterado;
 
+  /// US-11: só com um residente. Depois do primeiro reporte enviado, a app pergunta
+  /// se quer ser avisado; o interruptor fica nas Definições.
+  final NotificacoesEstado? notificacoesEstado;
+
   const ReportesListScreen({
     super.key,
     this.api,
@@ -59,6 +68,7 @@ class ReportesListScreen extends StatefulWidget {
     this.podeMudarEstado = false,
     this.preferencias,
     this.onNomeAlterado,
+    this.notificacoesEstado,
   });
 
   @override
@@ -215,10 +225,40 @@ class _ReportesListScreenState extends State<ReportesListScreen>
           nome: _nome,
           onNomeAlterado: _nomeAlterado,
           onAcessoRemovido: widget.onAcessoRemovido,
+          notificacoesEstado: widget.notificacoesEstado,
         ),
       ),
     );
     if (mounted) await _lerPreferencia();
+  }
+
+  /// US-11, ecrã 1 do wireframe: depois do primeiro reporte enviado, quando o
+  /// residente percebe para que serve. A seguir aparece o pedido do Android 13+.
+  Future<void> _perguntarNotificacoes() async {
+    final notificacoes = widget.notificacoesEstado;
+    if (notificacoes == null || !await notificacoes.devePerguntar() || !mounted) return;
+    final permitir = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text(kPerguntaNotificacoes),
+        content: const Text(kExplicacaoNotificacoes),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Agora não'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Permitir notificações'),
+          ),
+        ],
+      ),
+    );
+    try {
+      await notificacoes.responder(permitir: permitir ?? false);
+    } catch (_) {
+      // Sem armazenamento seguro: a pergunta volta no reporte seguinte.
+    }
   }
 
   /// US-21: guarda o nome novo para o formulário do reporte e avisa o ecrã principal.
@@ -612,6 +652,7 @@ class _ReportesListScreenState extends State<ReportesListScreen>
                       if (mounted) setState(() => _avisoVisivel = false);
                     },
                   );
+                  await _perguntarNotificacoes();
                 }
               },
               backgroundColor: scheme.primary,

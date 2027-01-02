@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'local/estado_reportes.dart';
 import 'local/lembretes.dart';
 import 'theme.dart';
 import 'screens/landing_screen.dart';
@@ -12,6 +13,8 @@ void main() {
   // US-27: se a app abriu por um lembrete, o ecrã principal mostra as reuniões.
   // Sem notificações no telemóvel, a app funciona na mesma.
   unawaited(PluginLembretes.iniciar().catchError((Object _) {}));
+  // US-11: liga o Workmanager à tarefa das notificações de estado.
+  unawaited(WorkmanagerAgendador.iniciar().catchError((Object _) {}));
   runApp(DomusCastApp(links: AppLinks().uriLinkStream));
 }
 
