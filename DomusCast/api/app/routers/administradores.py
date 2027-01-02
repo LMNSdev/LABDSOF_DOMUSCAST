@@ -18,15 +18,15 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from .. import models, rate_limit, schemas
+from .. import feed_ical, models, rate_limit, schemas
 from ..database import get_db
 from ..erros import ErroApi, indisponivel
-from ..security import admin_do_pedido, gerar_token, hash_token
+from ..security import CREDENCIAL_INVALIDA, admin_do_pedido, gerar_token, hash_token
 
 router = APIRouter()
 
@@ -197,13 +197,23 @@ def remover_administrador(
 ):
     """US-30: remove um administrador do mesmo condomínio, também o próprio.
 
-    As linhas `administrador` do condomínio ficam bloqueadas antes de contar os ativos:
-    com dois administradores a removerem-se um ao outro ao mesmo tempo, o segundo pedido
-    espera pelo primeiro, conta só um e recebe 409. O condomínio nunca fica sem nenhum.
+    A linha do condomínio fica bloqueada antes de contar os ativos: com dois
+    administradores a removerem-se um ao outro ao mesmo tempo, o segundo pedido espera
+    pelo primeiro. Quando continua, já foi removido e recebe 401, como qualquer
+    credencial removida; com dois, o condomínio nunca fica sem nenhum (409 ao último).
     404 se não existir, já foi removido ou é de outro condomínio (não revela qual).
+
+    Na mesma transação, os convites por usar de quem sai deixam de servir (senão podia
+    voltar a entrar com um deles) e o link do calendário muda, como ao remover um
+    residente (US-23).
     """
     try:
         ativos = n_ativos(db, admin.condominio_id, bloquear=True)
+        # A credencial foi validada antes do bloqueio: quem pede pode ter sido removido
+        # entretanto por um pedido que terminou enquanto este esperava.
+        if _ativos(db, admin.condominio_id).filter(models.Administrador.id == admin.id).count() == 0:
+            db.rollback()
+            raise HTTPException(status_code=401, detail=CREDENCIAL_INVALIDA)
         alvo = (
             _ativos(db, admin.condominio_id)
             .filter(models.Administrador.id == administrador_id)
@@ -215,8 +225,15 @@ def remover_administrador(
         if ativos <= 1:
             db.rollback()
             raise ErroApi(409, "ultimo_administrador", MENSAGEM_ULTIMO)
-        alvo.removido_em = datetime.now(timezone.utc)
+        agora = datetime.now(timezone.utc)
+        alvo.removido_em = agora
         alvo.removido_por = admin.id
+        db.query(models.ConviteAdmin).filter(
+            models.ConviteAdmin.criado_por == alvo.id,
+            models.ConviteAdmin.usado_em.is_(None),
+            models.ConviteAdmin.expira_em > agora,
+        ).update({models.ConviteAdmin.expira_em: agora}, synchronize_session=False)
+        feed_ical.invalidar_link(db, admin.condominio_id)
         db.commit()
     except OperationalError as exc:
         db.rollback()

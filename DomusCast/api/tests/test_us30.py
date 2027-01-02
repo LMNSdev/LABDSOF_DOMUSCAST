@@ -3,13 +3,16 @@
 import threading
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy.exc import OperationalError
 
 from app import models, rate_limit
 from app.routers import administradores as router
 from tests.conftest import TEST_DATABASE_URL, TestingSession
+from app import feed_ical
+from tests.test_feed_ical import SEGREDO, _caminho, _link
 from tests.test_reportes import auth
-from tests.test_us19 import _condominio, _listar, _novo_admin
+from tests.test_us19 import _condominio, _convidar, _entrar, _listar, _novo_admin
 
 
 @pytest.fixture(autouse=True)
@@ -131,6 +134,36 @@ def test_remover_liberta_lugar_para_novo_convite(client):
     ).status_code == 201
 
 
+def test_convites_por_usar_de_quem_foi_removido_deixam_de_servir(client):
+    """O Rui gera um código, é removido e não pode usá-lo para voltar a entrar."""
+    condominio = _condominio(client)
+    rui = _novo_admin(client, condominio)
+    codigo_do_rui = _convidar(client, condominio, rui["credencial"]).json()["codigo"]
+    codigo_da_ana = _convidar(client, condominio).json()["codigo"]
+
+    assert _remover(client, rui["id"], condominio["credencial_admin"]).status_code == 204
+
+    r = _entrar(client, codigo_do_rui, "Rui Matos")
+    assert r.status_code == 404
+    assert r.json()["codigo"] == "convite_invalido"
+    # Os convites de quem continua administrador não mudam.
+    assert _entrar(client, codigo_da_ana, "Paula").status_code == 201
+
+
+def test_remover_administrador_muda_o_link_do_calendario(client, monkeypatch):
+    """Como ao remover um residente (US-23): quem saiu deixa de receber as reuniões."""
+    monkeypatch.setenv(feed_ical.VARIAVEL_SEGREDO, SEGREDO)
+    condominio = _condominio(client)
+    rui = _novo_admin(client, condominio)
+    ana = condominio["credencial_admin"]
+    antigo = _link(client, ana)
+
+    assert _remover(client, rui["id"], ana).status_code == 204
+
+    assert _link(client, ana) != antigo
+    assert client.get(_caminho(antigo)).status_code == 404
+
+
 def test_base_de_dados_em_baixo_da_503(client, monkeypatch):
     condominio = _condominio(client)
     rui = _novo_admin(client, condominio)
@@ -150,7 +183,11 @@ def test_base_de_dados_em_baixo_da_503(client, monkeypatch):
     reason="O SQLite ignora o FOR UPDATE; o CI corre este teste em PostgreSQL.",
 )
 def test_dois_pedidos_cruzados_em_simultaneo_deixam_um_administrador(client):
-    """Ana remove o Rui e o Rui remove a Ana, ao mesmo tempo, em ligações diferentes."""
+    """Ana remove o Rui e o Rui remove a Ana, ao mesmo tempo, em ligações diferentes.
+
+    O segundo pedido espera pelo primeiro e, quando continua, quem o fez já foi
+    removido: recebe 401, como qualquer credencial removida. Fica um administrador.
+    """
     condominio = _condominio(client)
     rui = _novo_admin(client, condominio)
     ana_id = _id_de(client, condominio, "Ana")
@@ -166,6 +203,8 @@ def test_dois_pedidos_cruzados_em_simultaneo_deixam_um_administrador(client):
             resultados[quem_id] = 204
         except router.ErroApi as erro:
             resultados[quem_id] = erro.status
+        except HTTPException as erro:
+            resultados[quem_id] = erro.status_code
         finally:
             sessao.close()
 
@@ -178,7 +217,7 @@ def test_dois_pedidos_cruzados_em_simultaneo_deixam_um_administrador(client):
     for t in threads:
         t.join(timeout=10)
 
-    assert sorted(resultados.values()) == [204, 409]
+    assert sorted(resultados.values()) == [204, 401]
     sessao = TestingSession()
     try:
         ativos = sessao.query(models.Administrador).filter(
@@ -188,3 +227,55 @@ def test_dois_pedidos_cruzados_em_simultaneo_deixam_um_administrador(client):
     finally:
         sessao.close()
     assert ativos == 1
+
+
+@pytest.mark.skipif(
+    TEST_DATABASE_URL.startswith("sqlite"),
+    reason="O SQLite ignora o FOR UPDATE; o CI corre este teste em PostgreSQL.",
+)
+def test_removido_enquanto_esperava_nao_remove_ninguem(client):
+    """Com três, a Ana remove o Rui enquanto o Rui remove a Ana: só um dos dois conta.
+
+    O pedido que espera pelo bloqueio já foi removido quando continua, por isso recebe
+    401 e a Ana fica. Antes, contava 2 ativos e removia-a na mesma.
+    """
+    condominio = _condominio(client)
+    rui = _novo_admin(client, condominio)
+    _novo_admin(client, condominio, "Paula")
+    ana_id = _id_de(client, condominio, "Ana")
+    inicio = threading.Barrier(2)
+    resultados = {}
+
+    def remover(quem_id, alvo_id):
+        sessao = TestingSession()
+        try:
+            quem = sessao.get(models.Administrador, quem_id)
+            inicio.wait()
+            router.remover_administrador(alvo_id, quem, sessao)
+            resultados[quem_id] = 204
+        except router.ErroApi as erro:
+            resultados[quem_id] = erro.status
+        except HTTPException as erro:
+            resultados[quem_id] = erro.status_code
+        finally:
+            sessao.close()
+
+    threads = [
+        threading.Thread(target=remover, args=(ana_id, rui["id"])),
+        threading.Thread(target=remover, args=(rui["id"], ana_id)),
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=10)
+
+    assert sorted(resultados.values()) == [204, 401]
+    sessao = TestingSession()
+    try:
+        ativos = sessao.query(models.Administrador).filter(
+            models.Administrador.condominio_id == condominio["id"],
+            models.Administrador.removido_em.is_(None),
+        ).count()
+    finally:
+        sessao.close()
+    assert ativos == 2
