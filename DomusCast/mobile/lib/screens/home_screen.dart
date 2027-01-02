@@ -303,6 +303,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         storeResidente: widget.storeResidente ?? SeguraSessaoResidenteStore(),
         temSessaoResidente: widget.sessaoResidente != null,
         lembretes: _lembretes,
+        fila: _fila,
+        autorResidente: widget.sessaoResidente != null ? _sessaoEnvio?.autor : null,
       ),
     ));
   }

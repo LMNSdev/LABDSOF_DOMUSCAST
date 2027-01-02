@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../local/lembretes.dart';
+import '../local/queue_db.dart';
 import '../services/api_service.dart';
 import '../services/sessao_admin.dart';
 import '../services/sessao_residente.dart';
@@ -15,6 +16,10 @@ const kConviteInvalido = 'Código inválido ou expirado. Peça um novo ao admini
 /// administrador termina-a: a credencial de residente é apagada e os lembretes
 /// das reuniões (US-27) são cancelados. A identidade continua na API e o
 /// administrador pode removê-la (US-23).
+///
+/// Os reportes por enviar dessa sessão já não podem ser enviados: a fila só os
+/// envia com a credencial de quem os criou. O ecrã diz quantos são, pede
+/// confirmação e, depois de entrar, apaga-os.
 class EntrarConviteScreen extends StatefulWidget {
   final ApiService api;
   final SessaoAdminStore store;
@@ -24,6 +29,11 @@ class EntrarConviteScreen extends StatefulWidget {
   final bool temSessaoResidente;
   final Lembretes? lembretes;
 
+  /// A fila local e o autor da sessão de residente (`SessaoEnvio.autor`), para
+  /// contar os reportes que se perdem ao entrar como administrador.
+  final FilaLocal? fila;
+  final String? autorResidente;
+
   const EntrarConviteScreen({
     super.key,
     required this.api,
@@ -31,6 +41,8 @@ class EntrarConviteScreen extends StatefulWidget {
     required this.storeResidente,
     this.temSessaoResidente = false,
     this.lembretes,
+    this.fila,
+    this.autorResidente,
   });
 
   @override
@@ -43,6 +55,57 @@ class _EntrarConviteScreenState extends State<EntrarConviteScreen> {
   final _nome = TextEditingController();
   bool _aEnviar = false;
   String? _erro;
+  List<ItemFila> _porEnviar = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _contarPorEnviar();
+  }
+
+  Future<void> _contarPorEnviar() async {
+    final fila = widget.fila;
+    final autor = widget.autorResidente;
+    if (fila == null || autor == null) return;
+    try {
+      final itens = (await fila.itens()).where((i) => i.autor == autor).toList();
+      if (mounted) setState(() => _porEnviar = itens);
+    } catch (_) {
+      // Sem armazenamento local: não há fila a perder.
+    }
+  }
+
+  String get _reportes => _porEnviar.length == 1 ? '1 reporte' : '${_porEnviar.length} reportes';
+
+  Future<bool> _confirmarPerda() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Perder $_reportes por enviar?'),
+        content: const Text(
+          'Como administrador, este telemóvel já não os pode enviar. '
+          'Para não os perder, espere que sejam enviados e use o código depois.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Entrar e perder')),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
+  Future<void> _apagarPorEnviar() async {
+    final fila = widget.fila;
+    if (fila == null) return;
+    for (final item in _porEnviar) {
+      try {
+        await fila.remover(item);
+      } catch (_) {
+        // Fica na fila, sem ser enviado nem mostrado: o mesmo que antes.
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -53,6 +116,8 @@ class _EntrarConviteScreenState extends State<EntrarConviteScreen> {
 
   Future<void> _entrar() async {
     if (_aEnviar || !_form.currentState!.validate()) return;
+    if (_porEnviar.isNotEmpty && !await _confirmarPerda()) return;
+    if (!mounted) return;
     setState(() {
       _aEnviar = true;
       _erro = null;
@@ -67,8 +132,18 @@ class _EntrarConviteScreenState extends State<EntrarConviteScreen> {
         nomeCondominio: r['condominio_nome'] as String,
         credencial: r['credencial'] as String,
       );
-      await widget.store.guardar(sessao);
-      if (widget.temSessaoResidente) {
+      // O convite já foi gasto. Se a sessão não ficar guardada, entra-se na mesma
+      // com ela em memória, em vez de dizer "Sem ligação" (repetir daria "Código
+      // inválido"). A sessão de residente fica, para a app não ficar sem nenhuma
+      // depois de reiniciar.
+      var guardada = true;
+      try {
+        await widget.store.guardar(sessao);
+      } catch (_) {
+        guardada = false;
+      }
+      if (widget.temSessaoResidente && guardada) {
+        await _apagarPorEnviar();
         await widget.storeResidente.apagar();
         try {
           await (widget.lembretes ?? PluginLembretes.instancia).cancelarTodos();
@@ -164,6 +239,14 @@ class _EntrarConviteScreenState extends State<EntrarConviteScreen> {
                 Text(
                   'Este telemóvel deixa de estar ligado à sua identidade de residente.',
                   style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
+                ),
+              ],
+              if (_porEnviar.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Tem $_reportes por enviar neste telemóvel. '
+                  'Se entrar como administrador, perdem-se.',
+                  style: TextStyle(color: scheme.error, height: 1.4),
                 ),
               ],
               const SizedBox(height: 24),
