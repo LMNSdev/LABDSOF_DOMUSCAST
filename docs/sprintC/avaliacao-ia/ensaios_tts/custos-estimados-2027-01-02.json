@@ -1,0 +1,88 @@
+{
+  "tipo": "estimativas_de_custo_por_ensaio_nao_faturas_individuais",
+  "tarifa_gpt_transcribe_usd_por_minuto": 0.0045,
+  "fonte_tarifa": "https://platform.openai.com/pricing/",
+  "metodo": "Duração do ficheiro multiplicada pela tarifa pública aproximada de gpt-transcribe. Sem imputar o custo agregado da geração de texto a cada ata.",
+  "atas_tts": [
+    {
+      "id": "01",
+      "duracao_segundos": 775.28,
+      "estimativa_transcricao_usd": 0.058146,
+      "custo_real_individual_usd": null
+    },
+    {
+      "id": "02",
+      "duracao_segundos": 770.74,
+      "estimativa_transcricao_usd": 0.057806,
+      "custo_real_individual_usd": null
+    },
+    {
+      "id": "03",
+      "duracao_segundos": 770.93,
+      "estimativa_transcricao_usd": 0.05782,
+      "custo_real_individual_usd": null
+    },
+    {
+      "id": "04",
+      "duracao_segundos": 771.21,
+      "estimativa_transcricao_usd": 0.057841,
+      "custo_real_individual_usd": null
+    },
+    {
+      "id": "05",
+      "duracao_segundos": 777.19,
+      "estimativa_transcricao_usd": 0.058289,
+      "custo_real_individual_usd": null
+    },
+    {
+      "id": "06",
+      "duracao_segundos": 778.01,
+      "estimativa_transcricao_usd": 0.058351,
+      "custo_real_individual_usd": null
+    },
+    {
+      "id": "07",
+      "duracao_segundos": 780.98,
+      "estimativa_transcricao_usd": 0.058573,
+      "custo_real_individual_usd": null
+    },
+    {
+      "id": "08",
+      "duracao_segundos": 761.47,
+      "estimativa_transcricao_usd": 0.05711,
+      "custo_real_individual_usd": null
+    },
+    {
+      "id": "09",
+      "duracao_segundos": 805.03,
+      "estimativa_transcricao_usd": 0.060377,
+      "custo_real_individual_usd": null
+    },
+    {
+      "id": "10",
+      "duracao_segundos": 764.07,
+      "estimativa_transcricao_usd": 0.057305,
+      "custo_real_individual_usd": null
+    },
+    {
+      "id": "60",
+      "duracao_segundos": 3599.493,
+      "estimativa_transcricao_usd": 0.269962,
+      "custo_real_individual_usd": null
+    }
+  ],
+  "ensaio_externo_apenas_transcricao": {
+    "duracao_segundos": 720.033,
+    "estimativa_transcricao_usd": 0.054002
+  },
+  "conferencia_com_painel": {
+    "pedidos_transcricao": 15,
+    "pedidos_geracao": 11,
+    "duracao_total_ficheiros_segundos": 12074.436,
+    "segundos_transcricao_painel": 12083,
+    "diferenca_segundos": 8.564,
+    "estimativa_transcricao_pelos_segundos_do_painel_usd": 0.906225,
+    "gasto_real_agregado_exibido_usd": 0.91
+  },
+  "limite": "Não há custo faturado individual nem tokens da geração por resposta. A tarifa por minuto é publicada como estimativa; 8,564 s de diferença entre ficheiros e painel podem resultar de processamento, cortes e arredondamento."
+}
